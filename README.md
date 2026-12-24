@@ -4,7 +4,7 @@ Temporary repository name for a standalone, local-first personal productivity & 
 
 ## Status
 
-- **Phase 0:** Product foundation, audit, and architecture plan (completed).
+- **Phase 0:** Audit and architecture plan: [docs/phase-0-plan.md](docs/phase-0-plan.md) (awaiting approval; lists known defects in the current core).
 - **Phase 1:** Core Swift Package (`Packages/Core`) with `Domain`, `RecurrenceEngine`, `SchedulingEngine`, `Application`, unit tests, and GitHub Actions macOS CI workflow.
 - **No SwiftUI interface yet:** UI and persistence layers are scheduled for later phases.
 
@@ -27,4 +27,4 @@ swift build
 swift test
 ```
 
-> Note: This repository was developed on a Linux host without `swift`/`xcodebuild` installed. Actual compilation and test execution happen on macOS or in GitHub Actions (`macos-15`).
+> `Packages/Core` also builds and passes its tests on Linux with the swift.org toolchain (checked with Swift 6.2). App targets will need macOS and Xcode.
