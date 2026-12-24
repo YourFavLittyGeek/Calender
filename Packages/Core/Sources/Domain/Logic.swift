@@ -43,7 +43,73 @@ public enum DependencyValidator {
     }
 }
 
+/// Validates the relationships between tasks, which no single task can check for itself.
+/// Terminates even if the stored data already contains a cycle.
+public enum TaskHierarchyValidator {
+    /// Checks that `taskID` may be placed under `parentID`.
+    public static func validateParent(
+        _ parentID: UUID?,
+        for taskID: UUID,
+        in tasks: [TaskItem],
+        dependencies: [TaskDependency] = []
+    ) throws {
+        guard let parentID else { return }
+        if parentID == taskID { throw DomainError.selfParent(taskID: taskID) }
+
+        var parents = parentMap(tasks)
+        let newAncestors = ancestors(of: parentID, parents: parents).union([parentID])
+        if newAncestors.contains(taskID) { throw DomainError.parentCycle(taskID: taskID, parentID: parentID) }
+
+        parents[taskID] = parentID
+        for dependency in dependencies { try validate(dependency, parents: parents) }
+    }
+
+    /// Checks that a dependency does not join a task to its own ancestor or descendant.
+    public static func validate(_ dependency: TaskDependency, in tasks: [TaskItem]) throws {
+        try validate(dependency, parents: parentMap(tasks))
+    }
+
+    /// Checks a complete set, for example after an import.
+    public static func validateAll(tasks: [TaskItem], dependencies: [TaskDependency]) throws {
+        let parents = parentMap(tasks)
+        for task in tasks {
+            if let parentID = task.parentTaskID, ancestors(of: task.id, parents: parents).contains(task.id) {
+                throw DomainError.parentCycle(taskID: task.id, parentID: parentID)
+            }
+        }
+        var accepted: [TaskDependency] = []
+        for dependency in dependencies {
+            try DependencyValidator.validateAdding(dependency, to: accepted)
+            try validate(dependency, parents: parents)
+            accepted.append(dependency)
+        }
+    }
+
+    private static func validate(_ dependency: TaskDependency, parents: [UUID: UUID]) throws {
+        let (task, target) = (dependency.taskID, dependency.dependsOnTaskID)
+        if ancestors(of: task, parents: parents).contains(target)
+            || ancestors(of: target, parents: parents).contains(task) {
+            throw DomainError.dependencyWithinHierarchy(taskID: task, dependsOnTaskID: target)
+        }
+    }
+
+    private static func parentMap(_ tasks: [TaskItem]) -> [UUID: UUID] {
+        var parents: [UUID: UUID] = [:]
+        for task in tasks { parents[task.id] = task.parentTaskID }
+        return parents
+    }
+
+    /// Contains `taskID` itself only when it is part of a cycle.
+    private static func ancestors(of taskID: UUID, parents: [UUID: UUID]) -> Set<UUID> {
+        var found: Set<UUID> = []
+        var current = parents[taskID]
+        while let id = current, found.insert(id).inserted { current = parents[id] }
+        return found
+    }
+}
+
 /// Calculates project progress according to the project's configured `ProjectProgressMethod`.
+/// Archived tasks still count, so archiving a task never changes progress.
 public enum ProjectProgressCalculator {
     /// Returns a value in `0.0...1.0`.
     public static func progress(
@@ -52,42 +118,33 @@ public enum ProjectProgressCalculator {
         milestones: [Milestone]
     ) -> Double {
         let projectTasks = tasks.filter { $0.projectID == project.id && $0.deletedAt == nil }
-        let projectMilestones = milestones.filter { $0.projectID == project.id && $0.deletedAt == nil }
 
         switch project.progressMethod {
         case .manual:
             return min(max(project.manualProgress ?? 0.0, 0.0), 1.0)
 
         case .taskCount:
-            guard !projectTasks.isEmpty else { return 0.0 }
-            let completed = projectTasks.filter { $0.status == .completed || $0.status == .archived }.count
-            return Double(completed) / Double(projectTasks.count)
+            return completedShare(of: projectTasks) { _ in 1 }
 
         case .priorityWeighted:
-            let totalWeight = projectTasks.reduce(0.0) { $0 + $1.priority.weight }
-            guard totalWeight > 0 else { return 0.0 }
-            let completedWeight = projectTasks
-                .filter { $0.status == .completed || $0.status == .archived }
-                .reduce(0.0) { $0 + $1.priority.weight }
-            return completedWeight / totalWeight
+            return completedShare(of: projectTasks, weight: \.priority.weight)
 
         case .durationWeighted:
-            let totalDuration = projectTasks.reduce(0.0) { $0 + ($1.estimatedDuration ?? 0.0) }
-            guard totalDuration > 0 else {
-                // Fall back to equal task count if no task carries a duration estimate.
-                guard !projectTasks.isEmpty else { return 0.0 }
-                let completed = projectTasks.filter { $0.status == .completed || $0.status == .archived }.count
-                return Double(completed) / Double(projectTasks.count)
-            }
-            let completedDuration = projectTasks
-                .filter { $0.status == .completed || $0.status == .archived }
-                .reduce(0.0) { $0 + ($1.estimatedDuration ?? 0.0) }
-            return completedDuration / totalDuration
+            // A task without an estimate counts as an average one, so it cannot be overlooked.
+            let estimates = projectTasks.compactMap(\.estimatedDuration)
+            let average = estimates.isEmpty ? 1 : estimates.reduce(0, +) / Double(estimates.count)
+            return completedShare(of: projectTasks) { $0.estimatedDuration ?? average }
 
         case .milestoneBased:
+            let projectMilestones = milestones.filter { $0.projectID == project.id && $0.deletedAt == nil }
             guard !projectMilestones.isEmpty else { return 0.0 }
-            let completed = projectMilestones.filter(\.isCompleted).count
-            return Double(completed) / Double(projectMilestones.count)
+            return Double(projectMilestones.filter(\.isCompleted).count) / Double(projectMilestones.count)
         }
+    }
+
+    private static func completedShare(of tasks: [TaskItem], weight: (TaskItem) -> Double) -> Double {
+        let total = tasks.reduce(0) { $0 + weight($1) }
+        guard total > 0 else { return 0 }
+        return tasks.filter(\.isCompleted).reduce(0) { $0 + weight($1) } / total
     }
 }

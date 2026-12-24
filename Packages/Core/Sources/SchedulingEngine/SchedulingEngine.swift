@@ -72,7 +72,8 @@ public struct SchedulingEngine: Sendable {
                 }
             }
             guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { break }
-            dayStart = nextDay
+            // Where a clock change skips midnight, adding a day alone would drift off the start of later days.
+            dayStart = calendar.startOfDay(for: nextDay)
         }
 
         return windows

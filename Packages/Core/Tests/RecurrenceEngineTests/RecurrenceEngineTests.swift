@@ -37,7 +37,7 @@ final class RecurrenceEngineTests: XCTestCase {
         XCTAssertEqual(cal.component(.day, from: occs[3].effectiveDate), 10)
     }
 
-    func testSkippedAndRescheduledExceptionsAvoidDuplicates() throws {
+    func testSkippedOccurrenceIsOmittedAndMovedOccurrenceKeepsBoth() throws {
         let cal = makeUTC()
         let engine = RecurrenceEngine(calendar: cal)
         let start = date(2026, 3, 1, calendar: cal)
@@ -45,8 +45,8 @@ final class RecurrenceEngineTests: XCTestCase {
         let ownerID = UUID()
 
         let exceptions = [
-            RecurrenceException(ownerID: ownerID, originalDate: date(2026, 3, 2, calendar: cal), kind: .skipped),
-            RecurrenceException(ownerID: ownerID, originalDate: date(2026, 3, 3, calendar: cal), kind: .rescheduled, overrideDate: date(2026, 3, 4, 15, 0, calendar: cal))
+            RecurrenceException(ownerID: ownerID, originalDate: date(2026, 3, 2, calendar: cal), kind: .skipped, timeZone: cal.timeZone),
+            RecurrenceException(ownerID: ownerID, originalDate: date(2026, 3, 3, calendar: cal), kind: .rescheduled, overrideDate: date(2026, 3, 4, 15, 0, calendar: cal), timeZone: cal.timeZone)
         ]
 
         let rule = RecurrenceRule(frequency: .daily, interval: 1)
@@ -58,8 +58,10 @@ final class RecurrenceEngineTests: XCTestCase {
         )
 
         let days = occs.map { cal.component(.day, from: $0.effectiveDate) }
-        // Day 2 skipped; day 3 rescheduled onto day 4 (deduplicated against natural day 4)
-        XCTAssertEqual(days, [1, 4, 5])
+        // Day 2 skipped; day 3 moved onto day 4, which keeps its own occurrence.
+        XCTAssertEqual(days, [1, 4, 4, 5])
+        XCTAssertEqual(occs.map(\.id.originalDay.day), [1, 4, 3, 5])
+        XCTAssertEqual(occs.map(\.isRescheduled), [false, false, true, false])
     }
 
     func testDSTTransitionPreservesLocalWallClockHour() throws {
@@ -92,7 +94,8 @@ final class RecurrenceEngineTests: XCTestCase {
                 date(2026, 5, 1, calendar: cal),
                 date(2026, 5, 3, calendar: cal),
                 date(2026, 5, 4, calendar: cal)
-            ]
+            ],
+            timeZone: cal.timeZone
         )
 
         let streak = try engine.currentStreak(for: routine, asOf: date(2026, 5, 4, 23, 0, calendar: cal))
@@ -135,7 +138,7 @@ final class RecurrenceEngineTests: XCTestCase {
         let ownerID = UUID()
         let rule = RecurrenceRule(frequency: .daily, interval: 1, occurrenceLimit: 3)
         let exceptions = [
-            RecurrenceException(ownerID: ownerID, originalDate: date(2026, 4, 2, calendar: cal), kind: .skipped)
+            RecurrenceException(ownerID: ownerID, originalDate: date(2026, 4, 2, calendar: cal), kind: .skipped, timeZone: cal.timeZone)
         ]
 
         let occs = try engine.occurrences(

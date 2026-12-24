@@ -1,19 +1,35 @@
 import Foundation
 import Domain
 
+/// Permanent identity of an occurrence. Unaffected by moving it, completing it or changing time zone.
+public struct OccurrenceID: Hashable, Sendable {
+    public let ownerID: UUID?
+    public let originalDay: LocalDay
+
+    public init(ownerID: UUID?, originalDay: LocalDay) {
+        self.ownerID = ownerID
+        self.originalDay = originalDay
+    }
+}
+
 /// A single generated occurrence of a recurring task or routine.
-public struct RecurrenceOccurrence: Equatable, Hashable, Sendable {
+public struct RecurrenceOccurrence: Identifiable, Equatable, Hashable, Sendable {
+    public let id: OccurrenceID
+    /// When the rule placed the occurrence, in the engine's time zone.
     public let originalDate: Date
+    /// When it takes place after any move, in the engine's time zone.
     public let effectiveDate: Date
     public let isRescheduled: Bool
     public let isCompleted: Bool
 
     public init(
+        id: OccurrenceID,
         originalDate: Date,
         effectiveDate: Date,
         isRescheduled: Bool = false,
         isCompleted: Bool = false
     ) {
+        self.id = id
         self.originalDate = originalDate
         self.effectiveDate = effectiveDate
         self.isRescheduled = isRescheduled
@@ -21,278 +37,231 @@ public struct RecurrenceOccurrence: Equatable, Hashable, Sendable {
     }
 }
 
-/// Generates recurrence occurrences with DST safety, month-end anchoring, exception handling, and deduplication.
+/// Expands recurrence rules. Rules work on local calendar days and wall-clock times; `calendar.timeZone` turns them
+/// into instants, so a 9:00 occurrence stays at 9:00 across clock changes and travel.
 public struct RecurrenceEngine: Sendable {
+    /// Only the time zone is used. Rules always follow the Gregorian calendar.
     public let calendar: Calendar
     /// First weekday used to align calendar weeks for `selectedWeekdays` intervals. Defaults to Monday.
     public let firstWeekday: Weekday
+
+    public static let defaultMaximumOccurrences = 10_000
 
     public init(calendar: Calendar = .autoupdatingCurrent, firstWeekday: Weekday = .monday) {
         self.calendar = calendar
         self.firstWeekday = firstWeekday
     }
 
-    /// Generates occurrences for a `RecurrenceRule` starting at `startDate`, bounded by `range`.
-    /// Note: `.skipped` exceptions still count toward `rule.occurrenceLimit`, matching RFC 5545 `COUNT` semantics.
+    // MARK: - Expansion
+
+    /// Returns every occurrence whose effective date is within `range`, including both ends, in date order.
+    ///
+    /// - An occurrence moved onto a day that already has one does not replace it; both are returned.
+    /// - Skipped occurrences are omitted but still count toward `rule.occurrenceLimit`, as `COUNT` does in RFC 5545.
+    /// - `completionHistory` holds completions without identity. Each one completes a single occurrence on its day,
+    ///   preferring an unmoved one.
+    /// - Throws `recurrenceExpansionLimitExceeded` rather than returning part of the answer.
+    public func occurrences(
+        for rule: RecurrenceRule,
+        start: LocalDateTime,
+        within range: DateInterval,
+        ownerID: UUID? = nil,
+        exceptions: [RecurrenceException] = [],
+        completionHistory: [Date] = [],
+        maximumOccurrences: Int = defaultMaximumOccurrences
+    ) throws -> [RecurrenceOccurrence] {
+        // One extra day on each side covers times that a clock change pushes across midnight.
+        let firstDay = localDay(range.start).adding(days: -1)
+        let lastDay = localDay(range.end).adding(days: 1)
+        return try resolve(
+            rule: rule,
+            start: start,
+            days: firstDay...lastDay,
+            ownerID: ownerID,
+            exceptions: exceptions,
+            completionHistory: completionHistory,
+            maximumOccurrences: maximumOccurrences,
+            isIncluded: range.contains
+        )
+    }
+
+    /// Convenience for a start given as an instant, read as wall-clock time in the engine's time zone.
     public func occurrences(
         for rule: RecurrenceRule,
         startDate: Date,
         within range: DateInterval,
         exceptions: [RecurrenceException] = [],
         completionHistory: [Date] = [],
-        maxSafetyIterations: Int = 5_000
+        maximumOccurrences: Int = defaultMaximumOccurrences
     ) throws -> [RecurrenceOccurrence] {
-        try rule.validate()
-
-        let effectiveEndDate: Date
-        if let ruleEnd = rule.endDate {
-            effectiveEndDate = min(ruleEnd, range.end)
-        } else {
-            effectiveEndDate = range.end
-        }
-        guard effectiveEndDate >= startDate else { return [] }
-
-        let timeComponents = calendar.dateComponents([.hour, .minute, .second], from: startDate)
-        let anchorDay = rule.anchorDayOfMonth ?? calendar.component(.day, from: startDate)
-
-        // Index exceptions by startOfDay of originalDate for deterministic lookup.
-        var exceptionByDay: [Date: RecurrenceException] = [:]
-        for exception in exceptions {
-            let key = calendar.startOfDay(for: exception.originalDate)
-            exceptionByDay[key] = exception
-        }
-
-        let completedDays: Set<Date> = Set(completionHistory.map { calendar.startOfDay(for: $0) })
-
-        var results: [RecurrenceOccurrence] = []
-        var seenEffectiveDays: Set<Date> = []
-        var generatedCount = 0
-
-        func recordCandidate(_ candidate: Date) {
-            let dayKey = calendar.startOfDay(for: candidate)
-            if let exception = exceptionByDay[dayKey] {
-                switch exception.kind {
-                case .skipped:
-                    return
-                case .rescheduled:
-                    guard let override = exception.overrideDate else { return }
-                    let effectiveDay = calendar.startOfDay(for: override)
-                    if range.contains(override) && seenEffectiveDays.insert(effectiveDay).inserted {
-                        let isDone = completedDays.contains(effectiveDay) || exception.completedAt != nil
-                        results.append(RecurrenceOccurrence(
-                            originalDate: candidate,
-                            effectiveDate: override,
-                            isRescheduled: true,
-                            isCompleted: isDone
-                        ))
-                    }
-                    return
-                case .completed:
-                    if range.contains(candidate) && seenEffectiveDays.insert(dayKey).inserted {
-                        results.append(RecurrenceOccurrence(
-                            originalDate: candidate,
-                            effectiveDate: candidate,
-                            isRescheduled: false,
-                            isCompleted: true
-                        ))
-                    }
-                    return
-                }
-            }
-
-            if range.contains(candidate) && seenEffectiveDays.insert(dayKey).inserted {
-                let isDone = completedDays.contains(dayKey)
-                results.append(RecurrenceOccurrence(
-                    originalDate: candidate,
-                    effectiveDate: candidate,
-                    isRescheduled: false,
-                    isCompleted: isDone
-                ))
-            }
-        }
-
-        switch rule.frequency {
-        case .selectedWeekdays:
-            let targetWeekdays = rule.weekdays ?? []
-            guard !targetWeekdays.isEmpty else { return [] }
-            let startWeek = startOfWeek(for: startDate)
-            var current = startDate
-            var iterations = 0
-            while current <= effectiveEndDate && iterations < maxSafetyIterations {
-                iterations += 1
-                if let limit = rule.occurrenceLimit, generatedCount >= limit { break }
-
-                let weekdayRaw = calendar.component(.weekday, from: current)
-                let daysSinceStart = calendar.dateComponents([.day], from: startWeek, to: calendar.startOfDay(for: current)).day ?? 0
-                let weekIndex = daysSinceStart / 7
-                if weekIndex % rule.interval == 0,
-                   let wd = Weekday(rawValue: weekdayRaw),
-                   targetWeekdays.contains(wd) {
-                    generatedCount += 1
-                    recordCandidate(current)
-                }
-
-                guard let next = advanceDayPreservingTime(current, by: 1, timeComponents: timeComponents) else { break }
-                current = next
-            }
-
-        case .daily, .everyXDays, .custom:
-            var current = startDate
-            var iterations = 0
-            while current <= effectiveEndDate && iterations < maxSafetyIterations {
-                iterations += 1
-                if let limit = rule.occurrenceLimit, generatedCount >= limit { break }
-                generatedCount += 1
-                recordCandidate(current)
-                guard let next = advanceDayPreservingTime(current, by: rule.interval, timeComponents: timeComponents) else { break }
-                current = next
-            }
-
-        case .weekly:
-            var current = startDate
-            var iterations = 0
-            while current <= effectiveEndDate && iterations < maxSafetyIterations {
-                iterations += 1
-                if let limit = rule.occurrenceLimit, generatedCount >= limit { break }
-                generatedCount += 1
-                recordCandidate(current)
-                guard let next = advanceDayPreservingTime(current, by: 7 * rule.interval, timeComponents: timeComponents) else { break }
-                current = next
-            }
-
-        case .monthly:
-            var step = 0
-            while step < maxSafetyIterations {
-                if let limit = rule.occurrenceLimit, generatedCount >= limit { break }
-                guard let candidate = dateByAddingMonths(
-                    step * rule.interval,
-                    to: startDate,
-                    anchorDay: anchorDay,
-                    timeComponents: timeComponents
-                ) else { break }
-                if candidate > effectiveEndDate { break }
-                generatedCount += 1
-                recordCandidate(candidate)
-                step += 1
-            }
-
-        case .quarterly:
-            var step = 0
-            while step < maxSafetyIterations {
-                if let limit = rule.occurrenceLimit, generatedCount >= limit { break }
-                guard let candidate = dateByAddingMonths(
-                    step * 3 * rule.interval,
-                    to: startDate,
-                    anchorDay: anchorDay,
-                    timeComponents: timeComponents
-                ) else { break }
-                if candidate > effectiveEndDate { break }
-                generatedCount += 1
-                recordCandidate(candidate)
-                step += 1
-            }
-
-        case .yearly:
-            var step = 0
-            while step < maxSafetyIterations {
-                if let limit = rule.occurrenceLimit, generatedCount >= limit { break }
-                guard let candidate = dateByAddingYears(
-                    step * rule.interval,
-                    to: startDate,
-                    anchorDay: anchorDay,
-                    timeComponents: timeComponents
-                ) else { break }
-                if candidate > effectiveEndDate { break }
-                generatedCount += 1
-                recordCandidate(candidate)
-                step += 1
-            }
-        }
-
-        return results.sorted { $0.effectiveDate < $1.effectiveDate }
+        try occurrences(
+            for: rule,
+            start: LocalDateTime(startDate, in: calendar.timeZone),
+            within: range,
+            exceptions: exceptions,
+            completionHistory: completionHistory,
+            maximumOccurrences: maximumOccurrences
+        )
     }
 
-    /// Convenience helper for `Routine` occurrences.
+    /// Occurrences of a routine. Paused and deleted routines have none.
     public func occurrences(for routine: Routine, within range: DateInterval) throws -> [RecurrenceOccurrence] {
         guard routine.isActive && routine.deletedAt == nil else { return [] }
         return try occurrences(
             for: routine.recurrenceRule,
-            startDate: routine.startDate,
+            start: routine.start,
             within: range,
+            ownerID: routine.id,
             exceptions: routine.exceptions,
             completionHistory: routine.completionHistory
         )
     }
 
-    /// Computes the current streak of consecutive completed occurrences up to `referenceDate`.
+    /// Occurrences of a recurring task. Non-recurring, archived and deleted tasks have none.
+    public func occurrences(for task: TaskItem, within range: DateInterval) throws -> [RecurrenceOccurrence] {
+        guard let rule = task.recurrenceRule, !task.isArchived, task.deletedAt == nil else { return [] }
+        guard let start = task.recurrenceStart else { throw DomainError.missingRecurrenceStart(taskID: task.id) }
+        return try occurrences(
+            for: rule, start: start, within: range, ownerID: task.id, exceptions: task.exceptions
+        )
+    }
+
+    // MARK: - Streaks
+
+    /// Counts consecutive completed occurrences, ending today.
+    /// A missed day ends the streak. Skipped occurrences are ignored, and today's stay pending until the day ends.
     public func currentStreak(for routine: Routine, asOf referenceDate: Date) throws -> Int {
-        guard routine.startDate <= referenceDate else { return 0 }
-        let range = DateInterval(start: routine.startDate, end: referenceDate)
-        let occs = try occurrences(for: routine, within: range)
+        guard routine.isActive && routine.deletedAt == nil else { return 0 }
+        let today = localDay(referenceDate)
+        // An occurrence may have been moved to before the routine's first day.
+        let earliest = routine.exceptions.compactMap(\.overrideStart?.day).reduce(routine.start.day, min)
+
         var streak = 0
-        for occ in occs.reversed() {
-            if occ.isCompleted {
-                streak += 1
-            } else {
-                break
+        var lastDay = today
+        // Walk back a year at a time so that old routines cost no more than their streak.
+        while lastDay >= earliest {
+            let firstDay = max(earliest, lastDay.adding(days: -365))
+            let occurrences = try resolve(
+                rule: routine.recurrenceRule,
+                start: routine.start,
+                days: firstDay...lastDay,
+                ownerID: routine.id,
+                exceptions: routine.exceptions,
+                completionHistory: routine.completionHistory,
+                maximumOccurrences: .max,
+                isIncluded: { _ in true }
+            )
+            for occurrence in occurrences.reversed() {
+                if occurrence.isCompleted {
+                    streak += 1
+                } else if localDay(occurrence.effectiveDate) < today {
+                    return streak
+                }
             }
+            guard firstDay > earliest else { break }
+            lastDay = firstDay.adding(days: -1)
         }
         return streak
     }
 
-    // MARK: - DST-safe & month-end-safe helpers
+    // MARK: - Implementation
 
-    private func startOfWeek(for date: Date) -> Date {
-        let dayStart = calendar.startOfDay(for: date)
-        let weekday = calendar.component(.weekday, from: dayStart)
-        let offset = (weekday - firstWeekday.rawValue + 7) % 7
-        guard offset > 0 else { return dayStart }
-        return calendar.date(byAdding: .day, value: -offset, to: dayStart) ?? dayStart
+    private struct Candidate {
+        let originalDay: LocalDay
+        let effective: LocalDateTime
+        let isRescheduled: Bool
+        let isCompleted: Bool
     }
 
-    private func advanceDayPreservingTime(
-        _ date: Date,
-        by days: Int,
-        timeComponents: DateComponents
-    ) -> Date? {
-        guard let nextDay = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: date)) else {
-            return nil
+    /// Resolves whole local days, so completions without identity match the same occurrence whatever the window.
+    private func resolve(
+        rule: RecurrenceRule,
+        start: LocalDateTime,
+        days: ClosedRange<LocalDay>,
+        ownerID: UUID?,
+        exceptions: [RecurrenceException],
+        completionHistory: [Date],
+        maximumOccurrences: Int,
+        isIncluded: (Date) -> Bool
+    ) throws -> [RecurrenceOccurrence] {
+        let timeZone = calendar.timeZone
+        let sequence = try OccurrenceSequence(rule: rule, start: start.day, firstWeekday: firstWeekday)
+
+        func isBeforeRuleEnd(_ day: LocalDay) -> Bool {
+            guard let endDate = rule.endDate else { return true }
+            return start.on(day).date(in: timeZone) <= endDate
         }
-        var comps = calendar.dateComponents([.year, .month, .day], from: nextDay)
-        comps.hour = timeComponents.hour
-        comps.minute = timeComponents.minute
-        comps.second = timeComponents.second
-        return calendar.date(from: comps)
-    }
 
-    private func dateByAddingMonths(
-        _ months: Int,
-        to startDate: Date,
-        anchorDay: Int,
-        timeComponents: DateComponents
-    ) -> Date? {
-        var base = calendar.dateComponents([.year, .month], from: startDate)
-        base.day = 1
-        guard let firstOfStartMonth = calendar.date(from: base),
-              let firstOfTargetMonth = calendar.date(byAdding: .month, value: months, to: firstOfStartMonth),
-              let dayRange = calendar.range(of: .day, in: .month, for: firstOfTargetMonth) else {
-            return nil
+        var exceptionByDay: [LocalDay: RecurrenceException] = [:]
+        for exception in exceptions { exceptionByDay[exception.originalDay] = exception }
+
+        var includedCount = 0
+        var candidates: [Candidate] = []
+        func append(_ candidate: Candidate) throws {
+            if isIncluded(candidate.effective.date(in: timeZone)) {
+                includedCount += 1
+                if includedCount > maximumOccurrences {
+                    throw DomainError.recurrenceExpansionLimitExceeded(limit: maximumOccurrences)
+                }
+            }
+            candidates.append(candidate)
         }
-        let clampedDay = min(anchorDay, dayRange.count)
-        var comps = calendar.dateComponents([.year, .month], from: firstOfTargetMonth)
-        comps.day = clampedDay
-        comps.hour = timeComponents.hour
-        comps.minute = timeComponents.minute
-        comps.second = timeComponents.second
-        return calendar.date(from: comps)
+
+        // Occurrences that stay where the rule put them.
+        if var index = sequence.firstIndex(onOrAfter: days.lowerBound) {
+            while let day = sequence.day(at: index), day <= days.upperBound, isBeforeRuleEnd(day) {
+                index += 1
+                let exception = exceptionByDay[day]
+                if exception?.kind == .skipped { continue }
+                if exception?.kind == .rescheduled, exception?.overrideStart != nil { continue }
+                try append(Candidate(
+                    originalDay: day,
+                    effective: start.on(day),
+                    isRescheduled: false,
+                    isCompleted: exception?.isCompleted ?? false
+                ))
+            }
+        }
+
+        // Occurrences moved into these days, wherever they came from.
+        for exception in exceptionByDay.values where exception.kind == .rescheduled {
+            guard let override = exception.overrideStart, days.contains(override.day),
+                  sequence.contains(exception.originalDay), isBeforeRuleEnd(exception.originalDay) else { continue }
+            try append(Candidate(
+                originalDay: exception.originalDay,
+                effective: override,
+                isRescheduled: true,
+                isCompleted: exception.isCompleted
+            ))
+        }
+
+        var unmatchedCompletions: [LocalDay: Int] = [:]
+        for date in completionHistory { unmatchedCompletions[localDay(date), default: 0] += 1 }
+
+        // Unmoved first, so that completions without identity go to them first; then a fixed order.
+        candidates.sort { ($0.isRescheduled ? 1 : 0, $0.originalDay) < ($1.isRescheduled ? 1 : 0, $1.originalDay) }
+
+        var results: [RecurrenceOccurrence] = []
+        for candidate in candidates {
+            var isCompleted = candidate.isCompleted
+            if let remaining = unmatchedCompletions[candidate.effective.day], remaining > 0 {
+                unmatchedCompletions[candidate.effective.day] = remaining - 1
+                isCompleted = true
+            }
+            let effectiveDate = candidate.effective.date(in: timeZone)
+            guard isIncluded(effectiveDate) else { continue }
+            results.append(RecurrenceOccurrence(
+                id: OccurrenceID(ownerID: ownerID, originalDay: candidate.originalDay),
+                originalDate: start.on(candidate.originalDay).date(in: timeZone),
+                effectiveDate: effectiveDate,
+                isRescheduled: candidate.isRescheduled,
+                isCompleted: isCompleted
+            ))
+        }
+        return results.sorted { ($0.effectiveDate, $0.id.originalDay) < ($1.effectiveDate, $1.id.originalDay) }
     }
 
-    private func dateByAddingYears(
-        _ years: Int,
-        to startDate: Date,
-        anchorDay: Int,
-        timeComponents: DateComponents
-    ) -> Date? {
-        return dateByAddingMonths(years * 12, to: startDate, anchorDay: anchorDay, timeComponents: timeComponents)
+    private func localDay(_ date: Date) -> LocalDay {
+        LocalDay(containing: date, in: calendar.timeZone)
     }
 }

@@ -14,6 +14,19 @@ public enum DomainError: Error, Equatable, Sendable {
     case invalidWorkingHours(weekday: Weekday, startMinutes: Int, endMinutes: Int)
     case invalidManualProgress(Double)
     case invalidBudgetAmount(Decimal)
+    case invalidLocalDay(year: Int, month: Int, day: Int)
+    case invalidTimeOfDay(hour: Int, minute: Int, second: Int)
+    case emptyWeekdaySelection
+    case missingRecurrenceStart(taskID: UUID)
+    case missingOverrideDate(originalDay: LocalDay)
+    /// The rule is stored safely but this version cannot expand it.
+    case unsupportedCustomRecurrence(key: String?)
+    /// More occurrences exist in the requested window than the caller allowed. Nothing was truncated.
+    case recurrenceExpansionLimitExceeded(limit: Int)
+    case selfParent(taskID: UUID)
+    case parentCycle(taskID: UUID, parentID: UUID)
+    /// A task cannot depend on its own ancestor or descendant.
+    case dependencyWithinHierarchy(taskID: UUID, dependsOnTaskID: UUID)
 }
 
 /// Priority levels supported for tasks.
@@ -37,12 +50,11 @@ public enum Priority: Int, Codable, CaseIterable, Comparable, Sendable {
     }
 }
 
-/// Lifecycle status of a task.
+/// Lifecycle status of a task. Archiving is separate: see `TaskItem.archivedAt`.
 public enum TaskStatus: String, Codable, CaseIterable, Sendable {
     case todo
     case inProgress
     case completed
-    case archived
 }
 
 /// Lifecycle status of a project.
@@ -59,7 +71,7 @@ public enum SensitivityLevel: String, Codable, CaseIterable, Sendable {
     case sensitive
 }
 
-/// Weekday representation aligned with ISO / Foundation weekday values (1 = Sunday ... 7 = Saturday).
+/// Weekday representation using Foundation weekday values (1 = Sunday ... 7 = Saturday).
 public enum Weekday: Int, Codable, CaseIterable, Hashable, Comparable, Sendable {
     case sunday = 1
     case monday = 2
