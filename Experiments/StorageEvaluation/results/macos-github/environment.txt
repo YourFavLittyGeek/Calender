@@ -1,0 +1,10 @@
+swift-driver version: 1.120.5 Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)
+Target: arm64-apple-macosx15.0
+ProductName:		macOS
+ProductVersion:		15.8.3
+BuildVersion:		24H241
+Apple M1 (Virtual)
+7516192768
+3
+3.53.4 2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc (64-bit)
+eb367241a3b64787e2f8f4358a756ca474bcc4ef

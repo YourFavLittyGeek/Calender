@@ -1,0 +1,23 @@
+candidate	scale	check	result	seconds	detail
+grdb	heavy	R1-error-at-every-step	PASS	3.7	201 steps; an error at each left all records unchanged
+grdb	heavy	R1-error-during-import	PASS	0.6	
+grdb	heavy	R1-disk-write-fails	PASS	0.7	6 of 6 writes failed: SQLite error 10: disk I/O error - while executing `COMMIT TRANSACTION`
+grdb	heavy	R2-kill-during-writes	PASS	100.3	200 kills, 200 while a write was in progress, 6 of those had already been saved, 165 after at least one confirmed write
+grdb	heavy	R2-kill-during-import	PASS	27.6	20 imports: 18 left nothing, 2 complete, 0 partial
+grdb	heavy	R3-migrate-three-versions	PASS	4.2	53166 records accounted for in 2.2 s, peak memory 109 MB
+grdb	heavy	R3-migrate-legacy-payloads	PASS	1.4	Without a time zone: legacyTimeZoneRequired | Then migrated with New York as the original zone on devices in 7 zones; days kept, clock changes included
+grdb	heavy	R4-error-during-migration	PASS	15.3	4 interruptions, all recovered with 53166 records
+grdb	heavy	R4-kill-at-migration-steps	PASS	14.9	4 interruptions, all recovered with 53166 records
+grdb	heavy	R4-kill-migration-at-random	PASS	113.3	30 kills, 29 before the migration finished, 0 left a store that did not recover
+grdb	heavy	R5-export-import-export	PASS	6.4	53166 records, 16 MB, identical bytes
+grdb	heavy	R6-import-invalid-records	PASS	0.3	3266 read, 3247 stored, 19 set aside in 14 kinds
+grdb	heavy	R7-conflict-two-connections	PASS	0.2	Conflict reported: expected version 1, found 2
+grdb	heavy	R7-conflict-inside-write	PASS	1.0	first saved, second refused (SQLite error 5: database is locked - while executing `BEGIN IMMEDIATE TRANSACTION`), stored "first" at version 2
+grdb	heavy	R7-four-processes	PASS	0.7	conflicts 131 | conflicts 294, error 1 SQLite error 1: no such table: task - while executing `UPDATE task SET archivedAt = ?, attachments = ?, categoryID = ?, completedAt = ?, createdAt = ?, deadline | conflicts 140, error 1 SQLite error 1: no such table: task - while executing `UPDATE task SET archivedAt = ?, attachments = ?, categoryID = ?, completedAt = ?, createdAt = ?, deadline | conflicts 195 | counter 1000 of 1000, version 1001
+grdb	heavy	R7-cycle-from-two-connections	PASS	1.2	1 saved, refused: ["SQLite error 5: database is locked - while executing `BEGIN IMMEDIATE TRANSACTION`"]
+grdb	heavy	R8-delete-rollback-save	PASS	0.2	
+grdb	heavy	R9-old-payloads	PASS	0.0	Refused without a time zone; stored with one; old end and completions kept as written
+grdb	heavy	R9-time-zones	PASS	0.1	Same local days in 7 zones, across both clock changes
+grdb	heavy	S1-search-equivalence	PASS	8.0	baseline: 2379 2372 2400 2413 3560 2412 2389 6698 2447 0 | folded: 2379 2372 2400 2413 3560 2412 2389 6698 2447 0 | indexed: 2379 2372 2400 2413 3560 2412 2389 6698 2447 0
+grdb	heavy	I1-database-constraints	PASS	0.3	Duplicate task identifier: rejected: UNIQUE constraint failed: task.id | Task in a missing project: rejected: FOREIGN KEY constraint failed | Task under a missing parent: rejected: FOREIGN KEY constraint failed | Task as its own parent: rejected: CHECK constraint failed: parentTaskID <> id | Blank task title: rejected: CHECK constraint failed: trim(title) <> '' | Duplicate dependency: rejected: UNIQUE constraint failed: taskDependency.taskID, taskDependency.dependsOnTaskID | Second record for one occurrence: rejected: UNIQUE constraint failed: occurrence.routineID, occurrence.originalDay | Deleting a project that has tasks: rejected: FOREIGN KEY constraint failed | Parent cycle across two tasks: ACCEPTED
+grdb	heavy	X1-backup-while-writing	PASS	0.9	20 copies restored while another process kept writing

@@ -1,0 +1,601 @@
+candidate,scale,benchmark,state,run,milliseconds
+GRDB,heavy,B1-today,warm,1,6.655
+GRDB,heavy,B1-today,warm,2,6.961
+GRDB,heavy,B1-today,warm,3,6.182
+GRDB,heavy,B1-today,warm,4,6.069
+GRDB,heavy,B1-today,warm,5,6.051
+GRDB,heavy,B1-today,warm,6,6.362
+GRDB,heavy,B1-today,warm,7,6.184
+GRDB,heavy,B1-today,warm,8,6.116
+GRDB,heavy,B1-today,warm,9,6.093
+GRDB,heavy,B1-today,warm,10,6.424
+GRDB,heavy,B1-today,warm,11,6.313
+GRDB,heavy,B1-today,warm,12,6.127
+GRDB,heavy,B1-today,warm,13,6.099
+GRDB,heavy,B1-today,warm,14,6.176
+GRDB,heavy,B1-today,warm,15,6.095
+GRDB,heavy,B1-today,warm,16,7.116
+GRDB,heavy,B1-today,warm,17,7.613
+GRDB,heavy,B1-today,warm,18,7.753
+GRDB,heavy,B1-today,warm,19,7.463
+GRDB,heavy,B1-today,warm,20,7.477
+GRDB,heavy,B1-today,warm,21,7.154
+GRDB,heavy,B1-today,warm,22,7.222
+GRDB,heavy,B1-today,warm,23,7.548
+GRDB,heavy,B1-today,warm,24,7.159
+GRDB,heavy,B1-today,warm,25,7.292
+GRDB,heavy,B1-today,warm,26,7.220
+GRDB,heavy,B1-today,warm,27,7.210
+GRDB,heavy,B1-today,warm,28,7.269
+GRDB,heavy,B1-today,warm,29,7.388
+GRDB,heavy,B1-today,warm,30,7.275
+GRDB,heavy,B2-filter,warm,1,1.055
+GRDB,heavy,B2-filter,warm,2,1.047
+GRDB,heavy,B2-filter,warm,3,1.041
+GRDB,heavy,B2-filter,warm,4,1.046
+GRDB,heavy,B2-filter,warm,5,1.058
+GRDB,heavy,B2-filter,warm,6,1.033
+GRDB,heavy,B2-filter,warm,7,1.039
+GRDB,heavy,B2-filter,warm,8,1.101
+GRDB,heavy,B2-filter,warm,9,1.067
+GRDB,heavy,B2-filter,warm,10,1.032
+GRDB,heavy,B2-filter,warm,11,1.034
+GRDB,heavy,B2-filter,warm,12,1.034
+GRDB,heavy,B2-filter,warm,13,1.031
+GRDB,heavy,B2-filter,warm,14,1.036
+GRDB,heavy,B2-filter,warm,15,1.029
+GRDB,heavy,B2-filter,warm,16,1.016
+GRDB,heavy,B2-filter,warm,17,1.008
+GRDB,heavy,B2-filter,warm,18,1.005
+GRDB,heavy,B2-filter,warm,19,1.008
+GRDB,heavy,B2-filter,warm,20,1.003
+GRDB,heavy,B2-filter,warm,21,1.047
+GRDB,heavy,B2-filter,warm,22,1.108
+GRDB,heavy,B2-filter,warm,23,1.015
+GRDB,heavy,B2-filter,warm,24,1.002
+GRDB,heavy,B2-filter,warm,25,1.000
+GRDB,heavy,B2-filter,warm,26,1.029
+GRDB,heavy,B2-filter,warm,27,1.079
+GRDB,heavy,B2-filter,warm,28,1.054
+GRDB,heavy,B2-filter,warm,29,1.033
+GRDB,heavy,B2-filter,warm,30,1.042
+GRDB,heavy,B3-project,warm,1,27.580
+GRDB,heavy,B3-project,warm,2,26.306
+GRDB,heavy,B3-project,warm,3,26.299
+GRDB,heavy,B3-project,warm,4,28.727
+GRDB,heavy,B3-project,warm,5,27.686
+GRDB,heavy,B3-project,warm,6,27.820
+GRDB,heavy,B3-project,warm,7,28.016
+GRDB,heavy,B3-project,warm,8,28.987
+GRDB,heavy,B3-project,warm,9,29.257
+GRDB,heavy,B3-project,warm,10,28.855
+GRDB,heavy,B3-project,warm,11,29.631
+GRDB,heavy,B3-project,warm,12,29.491
+GRDB,heavy,B3-project,warm,13,28.585
+GRDB,heavy,B3-project,warm,14,29.106
+GRDB,heavy,B3-project,warm,15,28.469
+GRDB,heavy,B3-project,warm,16,28.962
+GRDB,heavy,B3-project,warm,17,28.259
+GRDB,heavy,B3-project,warm,18,28.855
+GRDB,heavy,B3-project,warm,19,29.106
+GRDB,heavy,B3-project,warm,20,28.172
+GRDB,heavy,B3-project,warm,21,28.800
+GRDB,heavy,B3-project,warm,22,28.550
+GRDB,heavy,B3-project,warm,23,28.624
+GRDB,heavy,B3-project,warm,24,28.621
+GRDB,heavy,B3-project,warm,25,28.861
+GRDB,heavy,B3-project,warm,26,28.781
+GRDB,heavy,B3-project,warm,27,30.406
+GRDB,heavy,B3-project,warm,28,29.647
+GRDB,heavy,B3-project,warm,29,29.296
+GRDB,heavy,B3-project,warm,30,29.232
+GRDB,heavy,B4-search-baseline,warm,1,127.597
+GRDB,heavy,B4-search-baseline,warm,2,141.849
+GRDB,heavy,B4-search-baseline,warm,3,142.650
+GRDB,heavy,B4-search-baseline,warm,4,138.087
+GRDB,heavy,B4-search-baseline,warm,5,127.381
+GRDB,heavy,B4-search-baseline,warm,6,157.047
+GRDB,heavy,B4-search-baseline,warm,7,138.427
+GRDB,heavy,B4-search-baseline,warm,8,141.603
+GRDB,heavy,B4-search-baseline,warm,9,140.121
+GRDB,heavy,B4-search-baseline,warm,10,138.684
+GRDB,heavy,B4-search-baseline,warm,11,141.506
+GRDB,heavy,B4-search-baseline,warm,12,148.558
+GRDB,heavy,B4-search-baseline,warm,13,158.335
+GRDB,heavy,B4-search-baseline,warm,14,155.107
+GRDB,heavy,B4-search-baseline,warm,15,145.735
+GRDB,heavy,B4-search-baseline,warm,16,148.035
+GRDB,heavy,B4-search-baseline,warm,17,145.067
+GRDB,heavy,B4-search-baseline,warm,18,142.688
+GRDB,heavy,B4-search-baseline,warm,19,138.605
+GRDB,heavy,B4-search-baseline,warm,20,141.827
+GRDB,heavy,B4-search-baseline,warm,21,145.625
+GRDB,heavy,B4-search-baseline,warm,22,137.700
+GRDB,heavy,B4-search-baseline,warm,23,140.422
+GRDB,heavy,B4-search-baseline,warm,24,136.414
+GRDB,heavy,B4-search-baseline,warm,25,123.503
+GRDB,heavy,B4-search-baseline,warm,26,125.176
+GRDB,heavy,B4-search-baseline,warm,27,125.651
+GRDB,heavy,B4-search-baseline,warm,28,127.378
+GRDB,heavy,B4-search-baseline,warm,29,126.623
+GRDB,heavy,B4-search-baseline,warm,30,126.231
+GRDB,heavy,B4-search-folded,warm,1,9.182
+GRDB,heavy,B4-search-folded,warm,2,9.159
+GRDB,heavy,B4-search-folded,warm,3,10.092
+GRDB,heavy,B4-search-folded,warm,4,9.125
+GRDB,heavy,B4-search-folded,warm,5,9.203
+GRDB,heavy,B4-search-folded,warm,6,10.489
+GRDB,heavy,B4-search-folded,warm,7,9.088
+GRDB,heavy,B4-search-folded,warm,8,9.311
+GRDB,heavy,B4-search-folded,warm,9,10.242
+GRDB,heavy,B4-search-folded,warm,10,9.148
+GRDB,heavy,B4-search-folded,warm,11,9.158
+GRDB,heavy,B4-search-folded,warm,12,10.071
+GRDB,heavy,B4-search-folded,warm,13,9.065
+GRDB,heavy,B4-search-folded,warm,14,9.225
+GRDB,heavy,B4-search-folded,warm,15,10.096
+GRDB,heavy,B4-search-folded,warm,16,9.169
+GRDB,heavy,B4-search-folded,warm,17,9.232
+GRDB,heavy,B4-search-folded,warm,18,10.063
+GRDB,heavy,B4-search-folded,warm,19,9.137
+GRDB,heavy,B4-search-folded,warm,20,9.204
+GRDB,heavy,B4-search-folded,warm,21,10.037
+GRDB,heavy,B4-search-folded,warm,22,9.123
+GRDB,heavy,B4-search-folded,warm,23,9.219
+GRDB,heavy,B4-search-folded,warm,24,10.165
+GRDB,heavy,B4-search-folded,warm,25,9.204
+GRDB,heavy,B4-search-folded,warm,26,9.331
+GRDB,heavy,B4-search-folded,warm,27,10.229
+GRDB,heavy,B4-search-folded,warm,28,9.236
+GRDB,heavy,B4-search-folded,warm,29,9.858
+GRDB,heavy,B4-search-folded,warm,30,10.293
+GRDB,heavy,B4-search-indexed,warm,1,1.547
+GRDB,heavy,B4-search-indexed,warm,2,0.118
+GRDB,heavy,B4-search-indexed,warm,3,1.539
+GRDB,heavy,B4-search-indexed,warm,4,1.461
+GRDB,heavy,B4-search-indexed,warm,5,0.087
+GRDB,heavy,B4-search-indexed,warm,6,1.477
+GRDB,heavy,B4-search-indexed,warm,7,1.395
+GRDB,heavy,B4-search-indexed,warm,8,0.084
+GRDB,heavy,B4-search-indexed,warm,9,1.455
+GRDB,heavy,B4-search-indexed,warm,10,1.411
+GRDB,heavy,B4-search-indexed,warm,11,0.082
+GRDB,heavy,B4-search-indexed,warm,12,1.510
+GRDB,heavy,B4-search-indexed,warm,13,1.686
+GRDB,heavy,B4-search-indexed,warm,14,0.116
+GRDB,heavy,B4-search-indexed,warm,15,1.629
+GRDB,heavy,B4-search-indexed,warm,16,1.520
+GRDB,heavy,B4-search-indexed,warm,17,0.101
+GRDB,heavy,B4-search-indexed,warm,18,1.578
+GRDB,heavy,B4-search-indexed,warm,19,1.572
+GRDB,heavy,B4-search-indexed,warm,20,0.095
+GRDB,heavy,B4-search-indexed,warm,21,2.100
+GRDB,heavy,B4-search-indexed,warm,22,1.684
+GRDB,heavy,B4-search-indexed,warm,23,0.106
+GRDB,heavy,B4-search-indexed,warm,24,1.655
+GRDB,heavy,B4-search-indexed,warm,25,1.672
+GRDB,heavy,B4-search-indexed,warm,26,0.104
+GRDB,heavy,B4-search-indexed,warm,27,1.705
+GRDB,heavy,B4-search-indexed,warm,28,1.642
+GRDB,heavy,B4-search-indexed,warm,29,0.119
+GRDB,heavy,B4-search-indexed,warm,30,1.580
+GRDB,heavy,B4-first50-baseline,warm,1,116.272
+GRDB,heavy,B4-first50-baseline,warm,2,116.355
+GRDB,heavy,B4-first50-baseline,warm,3,153.233
+GRDB,heavy,B4-first50-baseline,warm,4,140.513
+GRDB,heavy,B4-first50-baseline,warm,5,119.037
+GRDB,heavy,B4-first50-baseline,warm,6,116.480
+GRDB,heavy,B4-first50-baseline,warm,7,116.172
+GRDB,heavy,B4-first50-baseline,warm,8,118.066
+GRDB,heavy,B4-first50-baseline,warm,9,145.203
+GRDB,heavy,B4-first50-baseline,warm,10,138.439
+GRDB,heavy,B4-first50-baseline,warm,11,127.954
+GRDB,heavy,B4-first50-baseline,warm,12,137.487
+GRDB,heavy,B4-first50-baseline,warm,13,128.824
+GRDB,heavy,B4-first50-baseline,warm,14,128.366
+GRDB,heavy,B4-first50-baseline,warm,15,128.461
+GRDB,heavy,B4-first50-baseline,warm,16,128.970
+GRDB,heavy,B4-first50-baseline,warm,17,130.310
+GRDB,heavy,B4-first50-baseline,warm,18,127.367
+GRDB,heavy,B4-first50-baseline,warm,19,127.322
+GRDB,heavy,B4-first50-baseline,warm,20,130.223
+GRDB,heavy,B4-first50-baseline,warm,21,129.090
+GRDB,heavy,B4-first50-baseline,warm,22,128.111
+GRDB,heavy,B4-first50-baseline,warm,23,127.555
+GRDB,heavy,B4-first50-baseline,warm,24,130.661
+GRDB,heavy,B4-first50-baseline,warm,25,174.474
+GRDB,heavy,B4-first50-baseline,warm,26,157.153
+GRDB,heavy,B4-first50-baseline,warm,27,135.764
+GRDB,heavy,B4-first50-baseline,warm,28,135.582
+GRDB,heavy,B4-first50-baseline,warm,29,128.521
+GRDB,heavy,B4-first50-baseline,warm,30,154.767
+GRDB,heavy,B4-first50-folded,warm,1,14.650
+GRDB,heavy,B4-first50-folded,warm,2,14.351
+GRDB,heavy,B4-first50-folded,warm,3,15.331
+GRDB,heavy,B4-first50-folded,warm,4,20.068
+GRDB,heavy,B4-first50-folded,warm,5,15.502
+GRDB,heavy,B4-first50-folded,warm,6,14.649
+GRDB,heavy,B4-first50-folded,warm,7,14.101
+GRDB,heavy,B4-first50-folded,warm,8,13.186
+GRDB,heavy,B4-first50-folded,warm,9,13.104
+GRDB,heavy,B4-first50-folded,warm,10,13.597
+GRDB,heavy,B4-first50-folded,warm,11,13.885
+GRDB,heavy,B4-first50-folded,warm,12,14.692
+GRDB,heavy,B4-first50-folded,warm,13,14.625
+GRDB,heavy,B4-first50-folded,warm,14,13.764
+GRDB,heavy,B4-first50-folded,warm,15,13.817
+GRDB,heavy,B4-first50-folded,warm,16,13.395
+GRDB,heavy,B4-first50-folded,warm,17,13.813
+GRDB,heavy,B4-first50-folded,warm,18,13.706
+GRDB,heavy,B4-first50-folded,warm,19,13.087
+GRDB,heavy,B4-first50-folded,warm,20,13.416
+GRDB,heavy,B4-first50-folded,warm,21,13.647
+GRDB,heavy,B4-first50-folded,warm,22,13.299
+GRDB,heavy,B4-first50-folded,warm,23,13.598
+GRDB,heavy,B4-first50-folded,warm,24,13.888
+GRDB,heavy,B4-first50-folded,warm,25,13.712
+GRDB,heavy,B4-first50-folded,warm,26,13.123
+GRDB,heavy,B4-first50-folded,warm,27,12.670
+GRDB,heavy,B4-first50-folded,warm,28,13.314
+GRDB,heavy,B4-first50-folded,warm,29,13.225
+GRDB,heavy,B4-first50-folded,warm,30,13.115
+GRDB,heavy,B4-first50-indexed,warm,1,14.727
+GRDB,heavy,B4-first50-indexed,warm,2,15.149
+GRDB,heavy,B4-first50-indexed,warm,3,12.384
+GRDB,heavy,B4-first50-indexed,warm,4,11.890
+GRDB,heavy,B4-first50-indexed,warm,5,11.118
+GRDB,heavy,B4-first50-indexed,warm,6,14.172
+GRDB,heavy,B4-first50-indexed,warm,7,18.517
+GRDB,heavy,B4-first50-indexed,warm,8,28.435
+GRDB,heavy,B4-first50-indexed,warm,9,17.672
+GRDB,heavy,B4-first50-indexed,warm,10,14.663
+GRDB,heavy,B4-first50-indexed,warm,11,14.621
+GRDB,heavy,B4-first50-indexed,warm,12,15.087
+GRDB,heavy,B4-first50-indexed,warm,13,14.301
+GRDB,heavy,B4-first50-indexed,warm,14,14.432
+GRDB,heavy,B4-first50-indexed,warm,15,14.889
+GRDB,heavy,B4-first50-indexed,warm,16,15.578
+GRDB,heavy,B4-first50-indexed,warm,17,13.830
+GRDB,heavy,B4-first50-indexed,warm,18,12.039
+GRDB,heavy,B4-first50-indexed,warm,19,11.753
+GRDB,heavy,B4-first50-indexed,warm,20,11.125
+GRDB,heavy,B4-first50-indexed,warm,21,11.242
+GRDB,heavy,B4-first50-indexed,warm,22,9.225
+GRDB,heavy,B4-first50-indexed,warm,23,8.674
+GRDB,heavy,B4-first50-indexed,warm,24,8.641
+GRDB,heavy,B4-first50-indexed,warm,25,8.666
+GRDB,heavy,B4-first50-indexed,warm,26,8.632
+GRDB,heavy,B4-first50-indexed,warm,27,8.902
+GRDB,heavy,B4-first50-indexed,warm,28,8.511
+GRDB,heavy,B4-first50-indexed,warm,29,8.438
+GRDB,heavy,B4-first50-indexed,warm,30,9.263
+GRDB,heavy,B5-save,warm,1,0.400
+GRDB,heavy,B5-save,warm,2,0.263
+GRDB,heavy,B5-save,warm,3,0.302
+GRDB,heavy,B5-save,warm,4,0.839
+GRDB,heavy,B5-save,warm,5,0.347
+GRDB,heavy,B5-save,warm,6,0.274
+GRDB,heavy,B5-save,warm,7,1.195
+GRDB,heavy,B5-save,warm,8,0.261
+GRDB,heavy,B5-save,warm,9,0.430
+GRDB,heavy,B5-save,warm,10,0.248
+GRDB,heavy,B5-save,warm,11,0.346
+GRDB,heavy,B5-save,warm,12,0.242
+GRDB,heavy,B5-save,warm,13,0.388
+GRDB,heavy,B5-save,warm,14,0.288
+GRDB,heavy,B5-save,warm,15,0.547
+GRDB,heavy,B5-save,warm,16,0.354
+GRDB,heavy,B5-save,warm,17,0.429
+GRDB,heavy,B5-save,warm,18,0.384
+GRDB,heavy,B5-save,warm,19,0.234
+GRDB,heavy,B5-save,warm,20,0.398
+GRDB,heavy,B5-save,warm,21,0.691
+GRDB,heavy,B5-save,warm,22,0.366
+GRDB,heavy,B5-save,warm,23,0.438
+GRDB,heavy,B5-save,warm,24,0.229
+GRDB,heavy,B5-save,warm,25,0.303
+GRDB,heavy,B5-save,warm,26,0.700
+GRDB,heavy,B5-save,warm,27,0.239
+GRDB,heavy,B5-save,warm,28,0.327
+GRDB,heavy,B5-save,warm,29,0.221
+GRDB,heavy,B5-save,warm,30,0.816
+GRDB,heavy,B6-complete-tree,warm,1,20.414
+GRDB,heavy,B6-complete-tree,warm,2,28.494
+GRDB,heavy,B6-complete-tree,warm,3,20.954
+GRDB,heavy,B6-complete-tree,warm,4,20.564
+GRDB,heavy,B6-complete-tree,warm,5,29.838
+GRDB,heavy,B6-complete-tree,warm,6,19.571
+GRDB,heavy,B6-complete-tree,warm,7,21.012
+GRDB,heavy,B6-complete-tree,warm,8,22.816
+GRDB,heavy,B6-complete-tree,warm,9,17.600
+GRDB,heavy,B6-complete-tree,warm,10,17.796
+GRDB,heavy,B6-complete-tree,warm,11,21.568
+GRDB,heavy,B6-complete-tree,warm,12,17.169
+GRDB,heavy,B6-complete-tree,warm,13,18.555
+GRDB,heavy,B6-complete-tree,warm,14,21.564
+GRDB,heavy,B6-complete-tree,warm,15,17.902
+GRDB,heavy,B6-complete-tree,warm,16,18.379
+GRDB,heavy,B6-complete-tree,warm,17,22.945
+GRDB,heavy,B6-complete-tree,warm,18,17.807
+GRDB,heavy,B6-complete-tree,warm,19,19.665
+GRDB,heavy,B6-complete-tree,warm,20,22.858
+GRDB,heavy,B6-complete-tree,warm,21,18.159
+GRDB,heavy,B6-complete-tree,warm,22,19.920
+GRDB,heavy,B6-complete-tree,warm,23,22.818
+GRDB,heavy,B6-complete-tree,warm,24,18.402
+GRDB,heavy,B6-complete-tree,warm,25,17.846
+GRDB,heavy,B6-complete-tree,warm,26,20.982
+GRDB,heavy,B6-complete-tree,warm,27,16.440
+GRDB,heavy,B6-complete-tree,warm,28,19.257
+GRDB,heavy,B6-complete-tree,warm,29,21.391
+GRDB,heavy,B6-complete-tree,warm,30,17.302
+GRDB,heavy,B7-import,warm,1,2816.329
+GRDB,heavy,B7-import,warm,2,2943.491
+GRDB,heavy,B7-import,warm,3,2671.190
+GRDB,heavy,B7-import,warm,4,2664.690
+GRDB,heavy,B7-import,warm,5,2748.374
+GRDB,heavy,B7-import,warm,6,3232.487
+GRDB,heavy,B7-import,warm,7,3211.096
+GRDB,heavy,B7-import,warm,8,2817.637
+GRDB,heavy,B7-import,warm,9,2787.367
+GRDB,heavy,B7-import,warm,10,2690.569
+GRDB,heavy,B7-import,warm,11,2687.127
+GRDB,heavy,B7-import,warm,12,2785.467
+GRDB,heavy,B7-import,warm,13,2731.594
+GRDB,heavy,B7-import,warm,14,2716.326
+GRDB,heavy,B7-import,warm,15,2644.971
+GRDB,heavy,B7-import,warm,16,2884.622
+GRDB,heavy,B7-import,warm,17,2670.085
+GRDB,heavy,B7-import,warm,18,2671.387
+GRDB,heavy,B7-import,warm,19,2835.056
+GRDB,heavy,B7-import,warm,20,2847.689
+GRDB,heavy,B7-import,warm,21,2746.590
+GRDB,heavy,B7-import,warm,22,2738.383
+GRDB,heavy,B7-import,warm,23,2673.403
+GRDB,heavy,B7-import,warm,24,2855.158
+GRDB,heavy,B7-import,warm,25,2833.576
+GRDB,heavy,B7-import,warm,26,2714.556
+GRDB,heavy,B7-import,warm,27,2732.368
+GRDB,heavy,B7-import,warm,28,2783.830
+GRDB,heavy,B7-import,warm,29,2652.833
+GRDB,heavy,B7-import,warm,30,2937.164
+GRDB,heavy,B7b-decode-only,warm,1,610.765
+GRDB,heavy,B7b-decode-only,warm,2,603.763
+GRDB,heavy,B7b-decode-only,warm,3,560.506
+GRDB,heavy,B7b-decode-only,warm,4,546.377
+GRDB,heavy,B7b-decode-only,warm,5,564.145
+GRDB,heavy,B7b-decode-only,warm,6,554.333
+GRDB,heavy,B7b-decode-only,warm,7,638.249
+GRDB,heavy,B7b-decode-only,warm,8,556.962
+GRDB,heavy,B7b-decode-only,warm,9,558.367
+GRDB,heavy,B7b-decode-only,warm,10,580.380
+GRDB,heavy,B7b-decode-only,warm,11,706.109
+GRDB,heavy,B7b-decode-only,warm,12,624.050
+GRDB,heavy,B7b-decode-only,warm,13,563.174
+GRDB,heavy,B7b-decode-only,warm,14,561.709
+GRDB,heavy,B7b-decode-only,warm,15,546.605
+GRDB,heavy,B7b-decode-only,warm,16,542.808
+GRDB,heavy,B7b-decode-only,warm,17,550.694
+GRDB,heavy,B7b-decode-only,warm,18,545.232
+GRDB,heavy,B7b-decode-only,warm,19,568.919
+GRDB,heavy,B7b-decode-only,warm,20,562.022
+GRDB,heavy,B7b-decode-only,warm,21,553.561
+GRDB,heavy,B7b-decode-only,warm,22,548.410
+GRDB,heavy,B7b-decode-only,warm,23,549.220
+GRDB,heavy,B7b-decode-only,warm,24,535.196
+GRDB,heavy,B7b-decode-only,warm,25,567.225
+GRDB,heavy,B7b-decode-only,warm,26,548.227
+GRDB,heavy,B7b-decode-only,warm,27,549.500
+GRDB,heavy,B7b-decode-only,warm,28,546.415
+GRDB,heavy,B7b-decode-only,warm,29,543.054
+GRDB,heavy,B7b-decode-only,warm,30,651.699
+GRDB,heavy,B8-open,warm,1,10.317
+GRDB,heavy,B8-open,warm,2,4.386
+GRDB,heavy,B8-open,warm,3,4.502
+GRDB,heavy,B8-open,warm,4,4.585
+GRDB,heavy,B8-open,warm,5,4.327
+GRDB,heavy,B8-open,warm,6,3.446
+GRDB,heavy,B8-open,warm,7,3.646
+GRDB,heavy,B8-open,warm,8,4.518
+GRDB,heavy,B8-open,warm,9,3.938
+GRDB,heavy,B8-open,warm,10,3.823
+GRDB,heavy,B8-open,warm,11,3.355
+GRDB,heavy,B8-open,warm,12,3.120
+GRDB,heavy,B8-open,warm,13,3.265
+GRDB,heavy,B8-open,warm,14,3.295
+GRDB,heavy,B8-open,warm,15,3.863
+GRDB,heavy,B8-open,warm,16,3.531
+GRDB,heavy,B8-open,warm,17,3.278
+GRDB,heavy,B8-open,warm,18,3.267
+GRDB,heavy,B8-open,warm,19,4.050
+GRDB,heavy,B8-open,warm,20,3.629
+GRDB,heavy,B8-open,warm,21,29.235
+GRDB,heavy,B8-open,warm,22,3.821
+GRDB,heavy,B8-open,warm,23,3.090
+GRDB,heavy,B8-open,warm,24,3.097
+GRDB,heavy,B8-open,warm,25,3.610
+GRDB,heavy,B8-open,warm,26,5.047
+GRDB,heavy,B8-open,warm,27,3.441
+GRDB,heavy,B8-open,warm,28,3.412
+GRDB,heavy,B8-open,warm,29,3.638
+GRDB,heavy,B8-open,warm,30,3.507
+GRDB,heavy,B9-export,warm,1,315.690
+GRDB,heavy,B9-export,warm,2,354.208
+GRDB,heavy,B9-export,warm,3,342.852
+GRDB,heavy,B9-export,warm,4,361.156
+GRDB,heavy,B9-export,warm,5,308.323
+GRDB,heavy,B9-export,warm,6,295.231
+GRDB,heavy,B9-export,warm,7,330.057
+GRDB,heavy,B9-export,warm,8,309.089
+GRDB,heavy,B9-export,warm,9,311.218
+GRDB,heavy,B9-export,warm,10,305.440
+GRDB,heavy,B9-export,warm,11,298.579
+GRDB,heavy,B9-export,warm,12,283.709
+GRDB,heavy,B9-export,warm,13,299.944
+GRDB,heavy,B9-export,warm,14,331.206
+GRDB,heavy,B9-export,warm,15,298.375
+GRDB,heavy,B9-export,warm,16,284.745
+GRDB,heavy,B9-export,warm,17,304.231
+GRDB,heavy,B9-export,warm,18,281.536
+GRDB,heavy,B9-export,warm,19,279.504
+GRDB,heavy,B9-export,warm,20,313.123
+GRDB,heavy,B9-export,warm,21,337.383
+GRDB,heavy,B9-export,warm,22,335.384
+GRDB,heavy,B9-export,warm,23,307.462
+GRDB,heavy,B9-export,warm,24,308.457
+GRDB,heavy,B9-export,warm,25,285.367
+GRDB,heavy,B9-export,warm,26,281.340
+GRDB,heavy,B9-export,warm,27,282.024
+GRDB,heavy,B9-export,warm,28,284.569
+GRDB,heavy,B9-export,warm,29,310.613
+GRDB,heavy,B9-export,warm,30,318.929
+GRDB,heavy,B8-open,new process,1,5.318
+GRDB,heavy,B8-open,new process,2,3.367
+GRDB,heavy,B8-open,new process,3,3.227
+GRDB,heavy,B8-open,new process,4,2.938
+GRDB,heavy,B8-open,new process,5,2.989
+GRDB,heavy,B8-open,new process,6,3.022
+GRDB,heavy,B8-open,new process,7,2.926
+GRDB,heavy,B8-open,new process,8,2.907
+GRDB,heavy,B8-open,new process,9,2.949
+GRDB,heavy,B8-open,new process,10,3.018
+GRDB,heavy,B8-open,new process,11,3.040
+GRDB,heavy,B8-open,new process,12,3.371
+GRDB,heavy,B8-open,new process,13,3.080
+GRDB,heavy,B8-open,new process,14,3.064
+GRDB,heavy,B8-open,new process,15,3.027
+GRDB,heavy,B8-open,new process,16,2.945
+GRDB,heavy,B8-open,new process,17,3.063
+GRDB,heavy,B8-open,new process,18,2.969
+GRDB,heavy,B8-open,new process,19,2.997
+GRDB,heavy,B8-open,new process,20,2.949
+GRDB,heavy,B8-open,new process,21,3.039
+GRDB,heavy,B8-open,new process,22,3.090
+GRDB,heavy,B8-open,new process,23,3.252
+GRDB,heavy,B8-open,new process,24,3.259
+GRDB,heavy,B8-open,new process,25,3.157
+GRDB,heavy,B8-open,new process,26,3.059
+GRDB,heavy,B8-open,new process,27,3.027
+GRDB,heavy,B8-open,new process,28,3.004
+GRDB,heavy,B8-open,new process,29,3.030
+GRDB,heavy,B8-open,new process,30,3.091
+GRDB,heavy,B1-today,new process,1,98.678
+GRDB,heavy,B1-today,new process,2,8.871
+GRDB,heavy,B1-today,new process,3,9.034
+GRDB,heavy,B1-today,new process,4,8.798
+GRDB,heavy,B1-today,new process,5,8.905
+GRDB,heavy,B1-today,new process,6,9.178
+GRDB,heavy,B1-today,new process,7,8.932
+GRDB,heavy,B1-today,new process,8,8.893
+GRDB,heavy,B1-today,new process,9,8.935
+GRDB,heavy,B1-today,new process,10,8.959
+GRDB,heavy,B1-today,new process,11,8.858
+GRDB,heavy,B1-today,new process,12,9.770
+GRDB,heavy,B1-today,new process,13,8.930
+GRDB,heavy,B1-today,new process,14,8.868
+GRDB,heavy,B1-today,new process,15,8.887
+GRDB,heavy,B1-today,new process,16,8.915
+GRDB,heavy,B1-today,new process,17,9.203
+GRDB,heavy,B1-today,new process,18,9.009
+GRDB,heavy,B1-today,new process,19,8.894
+GRDB,heavy,B1-today,new process,20,9.025
+GRDB,heavy,B1-today,new process,21,8.899
+GRDB,heavy,B1-today,new process,22,8.820
+GRDB,heavy,B1-today,new process,23,8.801
+GRDB,heavy,B1-today,new process,24,9.610
+GRDB,heavy,B1-today,new process,25,8.828
+GRDB,heavy,B1-today,new process,26,8.764
+GRDB,heavy,B1-today,new process,27,8.879
+GRDB,heavy,B1-today,new process,28,8.943
+GRDB,heavy,B1-today,new process,29,8.908
+GRDB,heavy,B1-today,new process,30,8.859
+GRDB,heavy,B2-filter,new process,1,13.180
+GRDB,heavy,B2-filter,new process,2,2.161
+GRDB,heavy,B2-filter,new process,3,2.504
+GRDB,heavy,B2-filter,new process,4,3.548
+GRDB,heavy,B2-filter,new process,5,2.322
+GRDB,heavy,B2-filter,new process,6,2.964
+GRDB,heavy,B2-filter,new process,7,2.427
+GRDB,heavy,B2-filter,new process,8,2.272
+GRDB,heavy,B2-filter,new process,9,2.629
+GRDB,heavy,B2-filter,new process,10,2.163
+GRDB,heavy,B2-filter,new process,11,2.420
+GRDB,heavy,B2-filter,new process,12,2.175
+GRDB,heavy,B2-filter,new process,13,2.462
+GRDB,heavy,B2-filter,new process,14,2.336
+GRDB,heavy,B2-filter,new process,15,2.197
+GRDB,heavy,B2-filter,new process,16,2.258
+GRDB,heavy,B2-filter,new process,17,2.152
+GRDB,heavy,B2-filter,new process,18,2.166
+GRDB,heavy,B2-filter,new process,19,2.152
+GRDB,heavy,B2-filter,new process,20,2.344
+GRDB,heavy,B2-filter,new process,21,2.299
+GRDB,heavy,B2-filter,new process,22,2.328
+GRDB,heavy,B2-filter,new process,23,2.161
+GRDB,heavy,B2-filter,new process,24,2.177
+GRDB,heavy,B2-filter,new process,25,2.192
+GRDB,heavy,B2-filter,new process,26,2.183
+GRDB,heavy,B2-filter,new process,27,2.258
+GRDB,heavy,B2-filter,new process,28,2.338
+GRDB,heavy,B2-filter,new process,29,2.191
+GRDB,heavy,B2-filter,new process,30,2.184
+GRDB,heavy,B3-project,new process,1,103.505
+GRDB,heavy,B3-project,new process,2,28.828
+GRDB,heavy,B3-project,new process,3,31.538
+GRDB,heavy,B3-project,new process,4,28.430
+GRDB,heavy,B3-project,new process,5,29.642
+GRDB,heavy,B3-project,new process,6,28.825
+GRDB,heavy,B3-project,new process,7,28.744
+GRDB,heavy,B3-project,new process,8,29.459
+GRDB,heavy,B3-project,new process,9,28.649
+GRDB,heavy,B3-project,new process,10,30.378
+GRDB,heavy,B3-project,new process,11,28.634
+GRDB,heavy,B3-project,new process,12,29.206
+GRDB,heavy,B3-project,new process,13,29.539
+GRDB,heavy,B3-project,new process,14,29.562
+GRDB,heavy,B3-project,new process,15,30.115
+GRDB,heavy,B3-project,new process,16,30.702
+GRDB,heavy,B3-project,new process,17,30.972
+GRDB,heavy,B3-project,new process,18,29.491
+GRDB,heavy,B3-project,new process,19,30.965
+GRDB,heavy,B3-project,new process,20,31.195
+GRDB,heavy,B3-project,new process,21,28.720
+GRDB,heavy,B3-project,new process,22,29.131
+GRDB,heavy,B3-project,new process,23,29.082
+GRDB,heavy,B3-project,new process,24,28.675
+GRDB,heavy,B3-project,new process,25,28.711
+GRDB,heavy,B3-project,new process,26,28.846
+GRDB,heavy,B3-project,new process,27,29.641
+GRDB,heavy,B3-project,new process,28,29.420
+GRDB,heavy,B3-project,new process,29,29.205
+GRDB,heavy,B3-project,new process,30,29.622
+GRDB,heavy,B4-search-baseline,new process,1,157.413
+GRDB,heavy,B4-search-baseline,new process,2,126.129
+GRDB,heavy,B4-search-baseline,new process,3,125.948
+GRDB,heavy,B4-search-baseline,new process,4,126.341
+GRDB,heavy,B4-search-baseline,new process,5,126.663
+GRDB,heavy,B4-search-baseline,new process,6,125.834
+GRDB,heavy,B4-search-baseline,new process,7,125.500
+GRDB,heavy,B4-search-baseline,new process,8,125.620
+GRDB,heavy,B4-search-baseline,new process,9,127.870
+GRDB,heavy,B4-search-baseline,new process,10,125.879
+GRDB,heavy,B4-search-baseline,new process,11,126.148
+GRDB,heavy,B4-search-baseline,new process,12,125.737
+GRDB,heavy,B4-search-baseline,new process,13,125.355
+GRDB,heavy,B4-search-baseline,new process,14,126.731
+GRDB,heavy,B4-search-baseline,new process,15,128.413
+GRDB,heavy,B4-search-baseline,new process,16,127.990
+GRDB,heavy,B4-search-baseline,new process,17,127.511
+GRDB,heavy,B4-search-baseline,new process,18,127.014
+GRDB,heavy,B4-search-baseline,new process,19,125.453
+GRDB,heavy,B4-search-baseline,new process,20,125.655
+GRDB,heavy,B4-search-baseline,new process,21,126.652
+GRDB,heavy,B4-search-baseline,new process,22,126.035
+GRDB,heavy,B4-search-baseline,new process,23,125.639
+GRDB,heavy,B4-search-baseline,new process,24,130.724
+GRDB,heavy,B4-search-baseline,new process,25,126.771
+GRDB,heavy,B4-search-baseline,new process,26,132.281
+GRDB,heavy,B4-search-baseline,new process,27,129.544
+GRDB,heavy,B4-search-baseline,new process,28,130.295
+GRDB,heavy,B4-search-baseline,new process,29,127.995
+GRDB,heavy,B4-search-baseline,new process,30,130.834

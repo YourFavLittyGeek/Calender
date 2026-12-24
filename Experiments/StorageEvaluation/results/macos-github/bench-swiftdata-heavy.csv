@@ -1,0 +1,520 @@
+candidate,scale,benchmark,state,run,milliseconds
+SwiftData,heavy,B1-today,warm,1,189.722
+SwiftData,heavy,B1-today,warm,2,190.096
+SwiftData,heavy,B1-today,warm,3,190.712
+SwiftData,heavy,B1-today,warm,4,188.945
+SwiftData,heavy,B1-today,warm,5,189.084
+SwiftData,heavy,B1-today,warm,6,188.561
+SwiftData,heavy,B1-today,warm,7,192.099
+SwiftData,heavy,B1-today,warm,8,197.192
+SwiftData,heavy,B1-today,warm,9,192.385
+SwiftData,heavy,B1-today,warm,10,190.305
+SwiftData,heavy,B1-today,warm,11,194.285
+SwiftData,heavy,B1-today,warm,12,198.318
+SwiftData,heavy,B1-today,warm,13,210.993
+SwiftData,heavy,B1-today,warm,14,203.845
+SwiftData,heavy,B1-today,warm,15,210.251
+SwiftData,heavy,B1-today,warm,16,214.837
+SwiftData,heavy,B1-today,warm,17,211.016
+SwiftData,heavy,B1-today,warm,18,204.429
+SwiftData,heavy,B1-today,warm,19,197.561
+SwiftData,heavy,B1-today,warm,20,195.867
+SwiftData,heavy,B1-today,warm,21,235.004
+SwiftData,heavy,B1-today,warm,22,211.899
+SwiftData,heavy,B1-today,warm,23,215.122
+SwiftData,heavy,B1-today,warm,24,214.066
+SwiftData,heavy,B1-today,warm,25,208.591
+SwiftData,heavy,B1-today,warm,26,214.786
+SwiftData,heavy,B1-today,warm,27,198.519
+SwiftData,heavy,B1-today,warm,28,216.583
+SwiftData,heavy,B1-today,warm,29,200.030
+SwiftData,heavy,B1-today,warm,30,197.165
+SwiftData,heavy,B2-filter,warm,1,31.896
+SwiftData,heavy,B2-filter,warm,2,31.595
+SwiftData,heavy,B2-filter,warm,3,32.051
+SwiftData,heavy,B2-filter,warm,4,31.503
+SwiftData,heavy,B2-filter,warm,5,32.110
+SwiftData,heavy,B2-filter,warm,6,32.926
+SwiftData,heavy,B2-filter,warm,7,31.976
+SwiftData,heavy,B2-filter,warm,8,33.163
+SwiftData,heavy,B2-filter,warm,9,35.890
+SwiftData,heavy,B2-filter,warm,10,51.522
+SwiftData,heavy,B2-filter,warm,11,34.970
+SwiftData,heavy,B2-filter,warm,12,40.274
+SwiftData,heavy,B2-filter,warm,13,32.714
+SwiftData,heavy,B2-filter,warm,14,30.736
+SwiftData,heavy,B2-filter,warm,15,30.699
+SwiftData,heavy,B2-filter,warm,16,30.659
+SwiftData,heavy,B2-filter,warm,17,30.790
+SwiftData,heavy,B2-filter,warm,18,30.469
+SwiftData,heavy,B2-filter,warm,19,30.299
+SwiftData,heavy,B2-filter,warm,20,30.602
+SwiftData,heavy,B2-filter,warm,21,30.303
+SwiftData,heavy,B2-filter,warm,22,30.268
+SwiftData,heavy,B2-filter,warm,23,30.343
+SwiftData,heavy,B2-filter,warm,24,30.556
+SwiftData,heavy,B2-filter,warm,25,33.968
+SwiftData,heavy,B2-filter,warm,26,34.971
+SwiftData,heavy,B2-filter,warm,27,34.600
+SwiftData,heavy,B2-filter,warm,28,35.148
+SwiftData,heavy,B2-filter,warm,29,30.560
+SwiftData,heavy,B2-filter,warm,30,30.832
+SwiftData,heavy,B3-project,warm,1,808.467
+SwiftData,heavy,B3-project,warm,2,807.495
+SwiftData,heavy,B3-project,warm,3,831.946
+SwiftData,heavy,B3-project,warm,4,843.983
+SwiftData,heavy,B3-project,warm,5,861.176
+SwiftData,heavy,B3-project,warm,6,834.412
+SwiftData,heavy,B3-project,warm,7,811.169
+SwiftData,heavy,B3-project,warm,8,815.654
+SwiftData,heavy,B3-project,warm,9,809.098
+SwiftData,heavy,B3-project,warm,10,808.614
+SwiftData,heavy,B3-project,warm,11,816.851
+SwiftData,heavy,B3-project,warm,12,865.733
+SwiftData,heavy,B3-project,warm,13,806.558
+SwiftData,heavy,B3-project,warm,14,877.648
+SwiftData,heavy,B3-project,warm,15,844.202
+SwiftData,heavy,B3-project,warm,16,813.248
+SwiftData,heavy,B3-project,warm,17,815.117
+SwiftData,heavy,B3-project,warm,18,807.750
+SwiftData,heavy,B3-project,warm,19,805.428
+SwiftData,heavy,B3-project,warm,20,808.888
+SwiftData,heavy,B3-project,warm,21,809.994
+SwiftData,heavy,B3-project,warm,22,807.045
+SwiftData,heavy,B3-project,warm,23,808.761
+SwiftData,heavy,B3-project,warm,24,847.490
+SwiftData,heavy,B3-project,warm,25,853.742
+SwiftData,heavy,B3-project,warm,26,804.786
+SwiftData,heavy,B3-project,warm,27,806.695
+SwiftData,heavy,B3-project,warm,28,808.551
+SwiftData,heavy,B3-project,warm,29,807.461
+SwiftData,heavy,B3-project,warm,30,808.480
+SwiftData,heavy,B4-search-baseline,warm,1,79.565
+SwiftData,heavy,B4-search-baseline,warm,2,66.393
+SwiftData,heavy,B4-search-baseline,warm,3,85.474
+SwiftData,heavy,B4-search-baseline,warm,4,80.039
+SwiftData,heavy,B4-search-baseline,warm,5,66.848
+SwiftData,heavy,B4-search-baseline,warm,6,85.297
+SwiftData,heavy,B4-search-baseline,warm,7,78.985
+SwiftData,heavy,B4-search-baseline,warm,8,66.536
+SwiftData,heavy,B4-search-baseline,warm,9,85.088
+SwiftData,heavy,B4-search-baseline,warm,10,80.842
+SwiftData,heavy,B4-search-baseline,warm,11,67.245
+SwiftData,heavy,B4-search-baseline,warm,12,84.938
+SwiftData,heavy,B4-search-baseline,warm,13,78.693
+SwiftData,heavy,B4-search-baseline,warm,14,67.110
+SwiftData,heavy,B4-search-baseline,warm,15,84.792
+SwiftData,heavy,B4-search-baseline,warm,16,78.804
+SwiftData,heavy,B4-search-baseline,warm,17,66.419
+SwiftData,heavy,B4-search-baseline,warm,18,85.272
+SwiftData,heavy,B4-search-baseline,warm,19,78.805
+SwiftData,heavy,B4-search-baseline,warm,20,66.487
+SwiftData,heavy,B4-search-baseline,warm,21,85.135
+SwiftData,heavy,B4-search-baseline,warm,22,78.629
+SwiftData,heavy,B4-search-baseline,warm,23,66.240
+SwiftData,heavy,B4-search-baseline,warm,24,85.285
+SwiftData,heavy,B4-search-baseline,warm,25,78.505
+SwiftData,heavy,B4-search-baseline,warm,26,66.095
+SwiftData,heavy,B4-search-baseline,warm,27,85.721
+SwiftData,heavy,B4-search-baseline,warm,28,78.318
+SwiftData,heavy,B4-search-baseline,warm,29,66.451
+SwiftData,heavy,B4-search-baseline,warm,30,85.896
+SwiftData,heavy,B4-search-folded,warm,1,48.075
+SwiftData,heavy,B4-search-folded,warm,2,37.518
+SwiftData,heavy,B4-search-folded,warm,3,51.036
+SwiftData,heavy,B4-search-folded,warm,4,44.658
+SwiftData,heavy,B4-search-folded,warm,5,32.938
+SwiftData,heavy,B4-search-folded,warm,6,50.842
+SwiftData,heavy,B4-search-folded,warm,7,45.321
+SwiftData,heavy,B4-search-folded,warm,8,33.118
+SwiftData,heavy,B4-search-folded,warm,9,51.808
+SwiftData,heavy,B4-search-folded,warm,10,47.866
+SwiftData,heavy,B4-search-folded,warm,11,36.506
+SwiftData,heavy,B4-search-folded,warm,12,71.566
+SwiftData,heavy,B4-search-folded,warm,13,54.812
+SwiftData,heavy,B4-search-folded,warm,14,37.475
+SwiftData,heavy,B4-search-folded,warm,15,52.555
+SwiftData,heavy,B4-search-folded,warm,16,45.417
+SwiftData,heavy,B4-search-folded,warm,17,34.415
+SwiftData,heavy,B4-search-folded,warm,18,51.242
+SwiftData,heavy,B4-search-folded,warm,19,45.627
+SwiftData,heavy,B4-search-folded,warm,20,33.187
+SwiftData,heavy,B4-search-folded,warm,21,51.711
+SwiftData,heavy,B4-search-folded,warm,22,45.574
+SwiftData,heavy,B4-search-folded,warm,23,34.182
+SwiftData,heavy,B4-search-folded,warm,24,57.807
+SwiftData,heavy,B4-search-folded,warm,25,45.356
+SwiftData,heavy,B4-search-folded,warm,26,33.523
+SwiftData,heavy,B4-search-folded,warm,27,51.218
+SwiftData,heavy,B4-search-folded,warm,28,45.590
+SwiftData,heavy,B4-search-folded,warm,29,33.220
+SwiftData,heavy,B4-search-folded,warm,30,51.214
+SwiftData,heavy,B4-first50-baseline,warm,1,51.945
+SwiftData,heavy,B4-first50-baseline,warm,2,52.223
+SwiftData,heavy,B4-first50-baseline,warm,3,52.226
+SwiftData,heavy,B4-first50-baseline,warm,4,53.171
+SwiftData,heavy,B4-first50-baseline,warm,5,52.359
+SwiftData,heavy,B4-first50-baseline,warm,6,52.610
+SwiftData,heavy,B4-first50-baseline,warm,7,52.249
+SwiftData,heavy,B4-first50-baseline,warm,8,52.092
+SwiftData,heavy,B4-first50-baseline,warm,9,52.587
+SwiftData,heavy,B4-first50-baseline,warm,10,53.341
+SwiftData,heavy,B4-first50-baseline,warm,11,51.965
+SwiftData,heavy,B4-first50-baseline,warm,12,52.749
+SwiftData,heavy,B4-first50-baseline,warm,13,52.790
+SwiftData,heavy,B4-first50-baseline,warm,14,52.171
+SwiftData,heavy,B4-first50-baseline,warm,15,52.559
+SwiftData,heavy,B4-first50-baseline,warm,16,54.882
+SwiftData,heavy,B4-first50-baseline,warm,17,59.091
+SwiftData,heavy,B4-first50-baseline,warm,18,59.582
+SwiftData,heavy,B4-first50-baseline,warm,19,62.702
+SwiftData,heavy,B4-first50-baseline,warm,20,61.991
+SwiftData,heavy,B4-first50-baseline,warm,21,62.120
+SwiftData,heavy,B4-first50-baseline,warm,22,62.306
+SwiftData,heavy,B4-first50-baseline,warm,23,61.803
+SwiftData,heavy,B4-first50-baseline,warm,24,61.309
+SwiftData,heavy,B4-first50-baseline,warm,25,57.225
+SwiftData,heavy,B4-first50-baseline,warm,26,52.745
+SwiftData,heavy,B4-first50-baseline,warm,27,52.281
+SwiftData,heavy,B4-first50-baseline,warm,28,52.252
+SwiftData,heavy,B4-first50-baseline,warm,29,52.205
+SwiftData,heavy,B4-first50-baseline,warm,30,52.862
+SwiftData,heavy,B4-first50-folded,warm,1,42.951
+SwiftData,heavy,B4-first50-folded,warm,2,42.590
+SwiftData,heavy,B4-first50-folded,warm,3,42.928
+SwiftData,heavy,B4-first50-folded,warm,4,42.638
+SwiftData,heavy,B4-first50-folded,warm,5,43.289
+SwiftData,heavy,B4-first50-folded,warm,6,42.928
+SwiftData,heavy,B4-first50-folded,warm,7,42.926
+SwiftData,heavy,B4-first50-folded,warm,8,43.389
+SwiftData,heavy,B4-first50-folded,warm,9,42.739
+SwiftData,heavy,B4-first50-folded,warm,10,42.944
+SwiftData,heavy,B4-first50-folded,warm,11,42.651
+SwiftData,heavy,B4-first50-folded,warm,12,43.016
+SwiftData,heavy,B4-first50-folded,warm,13,42.597
+SwiftData,heavy,B4-first50-folded,warm,14,42.767
+SwiftData,heavy,B4-first50-folded,warm,15,42.518
+SwiftData,heavy,B4-first50-folded,warm,16,42.578
+SwiftData,heavy,B4-first50-folded,warm,17,43.130
+SwiftData,heavy,B4-first50-folded,warm,18,42.713
+SwiftData,heavy,B4-first50-folded,warm,19,44.050
+SwiftData,heavy,B4-first50-folded,warm,20,42.553
+SwiftData,heavy,B4-first50-folded,warm,21,42.756
+SwiftData,heavy,B4-first50-folded,warm,22,42.999
+SwiftData,heavy,B4-first50-folded,warm,23,42.695
+SwiftData,heavy,B4-first50-folded,warm,24,43.034
+SwiftData,heavy,B4-first50-folded,warm,25,42.843
+SwiftData,heavy,B4-first50-folded,warm,26,43.063
+SwiftData,heavy,B4-first50-folded,warm,27,42.880
+SwiftData,heavy,B4-first50-folded,warm,28,43.253
+SwiftData,heavy,B4-first50-folded,warm,29,42.991
+SwiftData,heavy,B4-first50-folded,warm,30,44.089
+SwiftData,heavy,B5-save,warm,1,1.302
+SwiftData,heavy,B5-save,warm,2,1.425
+SwiftData,heavy,B5-save,warm,3,1.300
+SwiftData,heavy,B5-save,warm,4,1.288
+SwiftData,heavy,B5-save,warm,5,1.251
+SwiftData,heavy,B5-save,warm,6,1.232
+SwiftData,heavy,B5-save,warm,7,1.228
+SwiftData,heavy,B5-save,warm,8,1.220
+SwiftData,heavy,B5-save,warm,9,1.225
+SwiftData,heavy,B5-save,warm,10,1.200
+SwiftData,heavy,B5-save,warm,11,1.333
+SwiftData,heavy,B5-save,warm,12,1.218
+SwiftData,heavy,B5-save,warm,13,1.241
+SwiftData,heavy,B5-save,warm,14,1.251
+SwiftData,heavy,B5-save,warm,15,1.224
+SwiftData,heavy,B5-save,warm,16,1.389
+SwiftData,heavy,B5-save,warm,17,1.380
+SwiftData,heavy,B5-save,warm,18,1.448
+SwiftData,heavy,B5-save,warm,19,1.393
+SwiftData,heavy,B5-save,warm,20,1.394
+SwiftData,heavy,B5-save,warm,21,1.787
+SwiftData,heavy,B5-save,warm,22,1.314
+SwiftData,heavy,B5-save,warm,23,1.297
+SwiftData,heavy,B5-save,warm,24,1.253
+SwiftData,heavy,B5-save,warm,25,1.319
+SwiftData,heavy,B5-save,warm,26,1.326
+SwiftData,heavy,B5-save,warm,27,1.567
+SwiftData,heavy,B5-save,warm,28,1.527
+SwiftData,heavy,B5-save,warm,29,1.320
+SwiftData,heavy,B5-save,warm,30,1.719
+SwiftData,heavy,B6-complete-tree,warm,1,154.996
+SwiftData,heavy,B6-complete-tree,warm,2,156.371
+SwiftData,heavy,B6-complete-tree,warm,3,155.046
+SwiftData,heavy,B6-complete-tree,warm,4,160.584
+SwiftData,heavy,B6-complete-tree,warm,5,151.610
+SwiftData,heavy,B6-complete-tree,warm,6,153.106
+SwiftData,heavy,B6-complete-tree,warm,7,149.968
+SwiftData,heavy,B6-complete-tree,warm,8,159.238
+SwiftData,heavy,B6-complete-tree,warm,9,169.051
+SwiftData,heavy,B6-complete-tree,warm,10,154.882
+SwiftData,heavy,B6-complete-tree,warm,11,182.372
+SwiftData,heavy,B6-complete-tree,warm,12,181.954
+SwiftData,heavy,B6-complete-tree,warm,13,172.900
+SwiftData,heavy,B6-complete-tree,warm,14,156.849
+SwiftData,heavy,B6-complete-tree,warm,15,158.122
+SwiftData,heavy,B6-complete-tree,warm,16,154.954
+SwiftData,heavy,B6-complete-tree,warm,17,163.669
+SwiftData,heavy,B6-complete-tree,warm,18,153.378
+SwiftData,heavy,B6-complete-tree,warm,19,155.943
+SwiftData,heavy,B6-complete-tree,warm,20,190.401
+SwiftData,heavy,B6-complete-tree,warm,21,177.870
+SwiftData,heavy,B6-complete-tree,warm,22,182.754
+SwiftData,heavy,B6-complete-tree,warm,23,185.778
+SwiftData,heavy,B6-complete-tree,warm,24,176.569
+SwiftData,heavy,B6-complete-tree,warm,25,182.876
+SwiftData,heavy,B6-complete-tree,warm,26,158.443
+SwiftData,heavy,B6-complete-tree,warm,27,162.089
+SwiftData,heavy,B6-complete-tree,warm,28,152.160
+SwiftData,heavy,B6-complete-tree,warm,29,161.877
+SwiftData,heavy,B6-complete-tree,warm,30,161.316
+SwiftData,heavy,B7-import,warm,1,60744.580
+SwiftData,heavy,B7-import,warm,2,60761.705
+SwiftData,heavy,B7-import,warm,3,61400.170
+SwiftData,heavy,B7-import,warm,4,61514.067
+SwiftData,heavy,B7-import,warm,5,61535.133
+SwiftData,heavy,B7-import,warm,6,65332.463
+SwiftData,heavy,B7-import,warm,7,77880.605
+SwiftData,heavy,B7-import,warm,8,78613.053
+SwiftData,heavy,B7-import,warm,9,77123.956
+SwiftData,heavy,B7b-decode-only,warm,1,597.148
+SwiftData,heavy,B7b-decode-only,warm,2,608.954
+SwiftData,heavy,B7b-decode-only,warm,3,595.148
+SwiftData,heavy,B7b-decode-only,warm,4,585.195
+SwiftData,heavy,B7b-decode-only,warm,5,596.416
+SwiftData,heavy,B7b-decode-only,warm,6,649.960
+SwiftData,heavy,B7b-decode-only,warm,7,593.931
+SwiftData,heavy,B7b-decode-only,warm,8,587.441
+SwiftData,heavy,B7b-decode-only,warm,9,581.856
+SwiftData,heavy,B7b-decode-only,warm,10,580.870
+SwiftData,heavy,B7b-decode-only,warm,11,582.056
+SwiftData,heavy,B7b-decode-only,warm,12,595.286
+SwiftData,heavy,B7b-decode-only,warm,13,706.870
+SwiftData,heavy,B7b-decode-only,warm,14,602.166
+SwiftData,heavy,B7b-decode-only,warm,15,590.010
+SwiftData,heavy,B7b-decode-only,warm,16,595.136
+SwiftData,heavy,B7b-decode-only,warm,17,603.420
+SwiftData,heavy,B7b-decode-only,warm,18,600.761
+SwiftData,heavy,B7b-decode-only,warm,19,595.556
+SwiftData,heavy,B7b-decode-only,warm,20,583.262
+SwiftData,heavy,B7b-decode-only,warm,21,591.054
+SwiftData,heavy,B7b-decode-only,warm,22,593.766
+SwiftData,heavy,B7b-decode-only,warm,23,593.922
+SwiftData,heavy,B7b-decode-only,warm,24,590.993
+SwiftData,heavy,B7b-decode-only,warm,25,585.730
+SwiftData,heavy,B7b-decode-only,warm,26,584.752
+SwiftData,heavy,B7b-decode-only,warm,27,585.031
+SwiftData,heavy,B7b-decode-only,warm,28,583.344
+SwiftData,heavy,B7b-decode-only,warm,29,593.827
+SwiftData,heavy,B7b-decode-only,warm,30,584.326
+SwiftData,heavy,B8-open,warm,1,29.017
+SwiftData,heavy,B8-open,warm,2,6.111
+SwiftData,heavy,B8-open,warm,3,5.161
+SwiftData,heavy,B8-open,warm,4,5.044
+SwiftData,heavy,B8-open,warm,5,6.122
+SwiftData,heavy,B8-open,warm,6,5.463
+SwiftData,heavy,B8-open,warm,7,5.238
+SwiftData,heavy,B8-open,warm,8,7.581
+SwiftData,heavy,B8-open,warm,9,7.901
+SwiftData,heavy,B8-open,warm,10,5.417
+SwiftData,heavy,B8-open,warm,11,7.608
+SwiftData,heavy,B8-open,warm,12,5.878
+SwiftData,heavy,B8-open,warm,13,7.749
+SwiftData,heavy,B8-open,warm,14,12.189
+SwiftData,heavy,B8-open,warm,15,10.496
+SwiftData,heavy,B8-open,warm,16,5.098
+SwiftData,heavy,B8-open,warm,17,7.199
+SwiftData,heavy,B8-open,warm,18,5.001
+SwiftData,heavy,B8-open,warm,19,5.154
+SwiftData,heavy,B8-open,warm,20,8.375
+SwiftData,heavy,B8-open,warm,21,6.901
+SwiftData,heavy,B8-open,warm,22,9.402
+SwiftData,heavy,B8-open,warm,23,8.632
+SwiftData,heavy,B8-open,warm,24,6.286
+SwiftData,heavy,B8-open,warm,25,7.221
+SwiftData,heavy,B8-open,warm,26,7.622
+SwiftData,heavy,B8-open,warm,27,8.529
+SwiftData,heavy,B8-open,warm,28,5.120
+SwiftData,heavy,B8-open,warm,29,5.085
+SwiftData,heavy,B8-open,warm,30,5.103
+SwiftData,heavy,B9-export,warm,1,7135.699
+SwiftData,heavy,B9-export,warm,2,7265.169
+SwiftData,heavy,B9-export,warm,3,7301.256
+SwiftData,heavy,B9-export,warm,4,7149.587
+SwiftData,heavy,B9-export,warm,5,7254.697
+SwiftData,heavy,B9-export,warm,6,7204.692
+SwiftData,heavy,B9-export,warm,7,7171.477
+SwiftData,heavy,B9-export,warm,8,7283.002
+SwiftData,heavy,B9-export,warm,9,7384.815
+SwiftData,heavy,B9-export,warm,10,7210.008
+SwiftData,heavy,B9-export,warm,11,7265.320
+SwiftData,heavy,B9-export,warm,12,7141.146
+SwiftData,heavy,B9-export,warm,13,7155.981
+SwiftData,heavy,B9-export,warm,14,7324.481
+SwiftData,heavy,B9-export,warm,15,7233.298
+SwiftData,heavy,B9-export,warm,16,7341.346
+SwiftData,heavy,B9-export,warm,17,7375.663
+SwiftData,heavy,B9-export,warm,18,7480.513
+SwiftData,heavy,B9-export,warm,19,7312.235
+SwiftData,heavy,B9-export,warm,20,7235.690
+SwiftData,heavy,B9-export,warm,21,7355.941
+SwiftData,heavy,B9-export,warm,22,7294.610
+SwiftData,heavy,B9-export,warm,23,7244.247
+SwiftData,heavy,B9-export,warm,24,7261.318
+SwiftData,heavy,B9-export,warm,25,7280.131
+SwiftData,heavy,B9-export,warm,26,7436.045
+SwiftData,heavy,B9-export,warm,27,7237.961
+SwiftData,heavy,B9-export,warm,28,7569.761
+SwiftData,heavy,B9-export,warm,29,7288.122
+SwiftData,heavy,B9-export,warm,30,7252.954
+SwiftData,heavy,B8-open,new process,1,22.967
+SwiftData,heavy,B8-open,new process,2,26.210
+SwiftData,heavy,B8-open,new process,3,19.290
+SwiftData,heavy,B8-open,new process,4,18.206
+SwiftData,heavy,B8-open,new process,5,18.902
+SwiftData,heavy,B8-open,new process,6,19.034
+SwiftData,heavy,B8-open,new process,7,19.122
+SwiftData,heavy,B8-open,new process,8,19.143
+SwiftData,heavy,B8-open,new process,9,18.708
+SwiftData,heavy,B8-open,new process,10,19.604
+SwiftData,heavy,B8-open,new process,11,19.159
+SwiftData,heavy,B8-open,new process,12,19.048
+SwiftData,heavy,B8-open,new process,13,19.735
+SwiftData,heavy,B8-open,new process,14,19.275
+SwiftData,heavy,B8-open,new process,15,19.498
+SwiftData,heavy,B8-open,new process,16,19.254
+SwiftData,heavy,B8-open,new process,17,18.450
+SwiftData,heavy,B8-open,new process,18,19.576
+SwiftData,heavy,B8-open,new process,19,19.190
+SwiftData,heavy,B8-open,new process,20,19.888
+SwiftData,heavy,B8-open,new process,21,19.661
+SwiftData,heavy,B8-open,new process,22,20.078
+SwiftData,heavy,B8-open,new process,23,18.773
+SwiftData,heavy,B8-open,new process,24,19.095
+SwiftData,heavy,B8-open,new process,25,19.316
+SwiftData,heavy,B8-open,new process,26,19.223
+SwiftData,heavy,B8-open,new process,27,19.052
+SwiftData,heavy,B8-open,new process,28,19.728
+SwiftData,heavy,B8-open,new process,29,18.762
+SwiftData,heavy,B8-open,new process,30,18.898
+SwiftData,heavy,B1-today,new process,1,598.411
+SwiftData,heavy,B1-today,new process,2,225.484
+SwiftData,heavy,B1-today,new process,3,216.176
+SwiftData,heavy,B1-today,new process,4,213.871
+SwiftData,heavy,B1-today,new process,5,218.521
+SwiftData,heavy,B1-today,new process,6,214.112
+SwiftData,heavy,B1-today,new process,7,212.326
+SwiftData,heavy,B1-today,new process,8,218.253
+SwiftData,heavy,B1-today,new process,9,214.211
+SwiftData,heavy,B1-today,new process,10,214.173
+SwiftData,heavy,B1-today,new process,11,215.955
+SwiftData,heavy,B1-today,new process,12,218.283
+SwiftData,heavy,B1-today,new process,13,216.003
+SwiftData,heavy,B1-today,new process,14,215.658
+SwiftData,heavy,B1-today,new process,15,216.363
+SwiftData,heavy,B1-today,new process,16,219.470
+SwiftData,heavy,B1-today,new process,17,214.695
+SwiftData,heavy,B1-today,new process,18,214.483
+SwiftData,heavy,B1-today,new process,19,216.581
+SwiftData,heavy,B1-today,new process,20,216.802
+SwiftData,heavy,B1-today,new process,21,216.890
+SwiftData,heavy,B1-today,new process,22,216.898
+SwiftData,heavy,B1-today,new process,23,214.715
+SwiftData,heavy,B1-today,new process,24,213.468
+SwiftData,heavy,B1-today,new process,25,216.680
+SwiftData,heavy,B1-today,new process,26,220.661
+SwiftData,heavy,B1-today,new process,27,213.067
+SwiftData,heavy,B1-today,new process,28,214.707
+SwiftData,heavy,B1-today,new process,29,216.315
+SwiftData,heavy,B1-today,new process,30,212.596
+SwiftData,heavy,B2-filter,new process,1,37.227
+SwiftData,heavy,B2-filter,new process,2,37.082
+SwiftData,heavy,B2-filter,new process,3,37.176
+SwiftData,heavy,B2-filter,new process,4,37.128
+SwiftData,heavy,B2-filter,new process,5,37.966
+SwiftData,heavy,B2-filter,new process,6,38.919
+SwiftData,heavy,B2-filter,new process,7,37.042
+SwiftData,heavy,B2-filter,new process,8,36.799
+SwiftData,heavy,B2-filter,new process,9,37.478
+SwiftData,heavy,B2-filter,new process,10,37.762
+SwiftData,heavy,B2-filter,new process,11,37.008
+SwiftData,heavy,B2-filter,new process,12,37.425
+SwiftData,heavy,B2-filter,new process,13,40.156
+SwiftData,heavy,B2-filter,new process,14,36.878
+SwiftData,heavy,B2-filter,new process,15,36.903
+SwiftData,heavy,B2-filter,new process,16,37.275
+SwiftData,heavy,B2-filter,new process,17,36.735
+SwiftData,heavy,B2-filter,new process,18,37.445
+SwiftData,heavy,B2-filter,new process,19,37.052
+SwiftData,heavy,B2-filter,new process,20,36.571
+SwiftData,heavy,B2-filter,new process,21,37.294
+SwiftData,heavy,B2-filter,new process,22,37.214
+SwiftData,heavy,B2-filter,new process,23,37.050
+SwiftData,heavy,B2-filter,new process,24,37.203
+SwiftData,heavy,B2-filter,new process,25,41.260
+SwiftData,heavy,B2-filter,new process,26,36.863
+SwiftData,heavy,B2-filter,new process,27,37.205
+SwiftData,heavy,B2-filter,new process,28,36.349
+SwiftData,heavy,B2-filter,new process,29,36.732
+SwiftData,heavy,B2-filter,new process,30,36.883
+SwiftData,heavy,B3-project,new process,1,996.471
+SwiftData,heavy,B3-project,new process,2,962.571
+SwiftData,heavy,B3-project,new process,3,929.369
+SwiftData,heavy,B3-project,new process,4,910.359
+SwiftData,heavy,B3-project,new process,5,913.436
+SwiftData,heavy,B3-project,new process,6,909.050
+SwiftData,heavy,B3-project,new process,7,909.315
+SwiftData,heavy,B3-project,new process,8,904.968
+SwiftData,heavy,B3-project,new process,9,911.264
+SwiftData,heavy,B3-project,new process,10,911.894
+SwiftData,heavy,B3-project,new process,11,907.015
+SwiftData,heavy,B3-project,new process,12,909.128
+SwiftData,heavy,B3-project,new process,13,1028.207
+SwiftData,heavy,B3-project,new process,14,900.983
+SwiftData,heavy,B3-project,new process,15,907.988
+SwiftData,heavy,B3-project,new process,16,970.868
+SwiftData,heavy,B3-project,new process,17,919.284
+SwiftData,heavy,B3-project,new process,18,920.222
+SwiftData,heavy,B3-project,new process,19,913.818
+SwiftData,heavy,B3-project,new process,20,917.622
+SwiftData,heavy,B3-project,new process,21,917.832
+SwiftData,heavy,B3-project,new process,22,908.389
+SwiftData,heavy,B3-project,new process,23,897.530
+SwiftData,heavy,B3-project,new process,24,999.806
+SwiftData,heavy,B3-project,new process,25,956.166
+SwiftData,heavy,B3-project,new process,26,900.998
+SwiftData,heavy,B3-project,new process,27,912.932
+SwiftData,heavy,B3-project,new process,28,898.266
+SwiftData,heavy,B3-project,new process,29,911.512
+SwiftData,heavy,B3-project,new process,30,913.165
+SwiftData,heavy,B4-search-baseline,new process,1,93.558
+SwiftData,heavy,B4-search-baseline,new process,2,89.931
+SwiftData,heavy,B4-search-baseline,new process,3,89.660
+SwiftData,heavy,B4-search-baseline,new process,4,89.819
+SwiftData,heavy,B4-search-baseline,new process,5,89.395
+SwiftData,heavy,B4-search-baseline,new process,6,89.419
+SwiftData,heavy,B4-search-baseline,new process,7,89.394
+SwiftData,heavy,B4-search-baseline,new process,8,89.836
+SwiftData,heavy,B4-search-baseline,new process,9,89.750
+SwiftData,heavy,B4-search-baseline,new process,10,89.637
+SwiftData,heavy,B4-search-baseline,new process,11,89.470
+SwiftData,heavy,B4-search-baseline,new process,12,89.029
+SwiftData,heavy,B4-search-baseline,new process,13,89.946
+SwiftData,heavy,B4-search-baseline,new process,14,89.644
+SwiftData,heavy,B4-search-baseline,new process,15,89.493
+SwiftData,heavy,B4-search-baseline,new process,16,89.291
+SwiftData,heavy,B4-search-baseline,new process,17,89.075
+SwiftData,heavy,B4-search-baseline,new process,18,93.391
+SwiftData,heavy,B4-search-baseline,new process,19,116.295
+SwiftData,heavy,B4-search-baseline,new process,20,97.809
+SwiftData,heavy,B4-search-baseline,new process,21,96.301
+SwiftData,heavy,B4-search-baseline,new process,22,90.798
+SwiftData,heavy,B4-search-baseline,new process,23,92.221
+SwiftData,heavy,B4-search-baseline,new process,24,92.249
+SwiftData,heavy,B4-search-baseline,new process,25,90.558
+SwiftData,heavy,B4-search-baseline,new process,26,91.475
+SwiftData,heavy,B4-search-baseline,new process,27,91.474
+SwiftData,heavy,B4-search-baseline,new process,28,92.888
+SwiftData,heavy,B4-search-baseline,new process,29,91.834
+SwiftData,heavy,B4-search-baseline,new process,30,91.096

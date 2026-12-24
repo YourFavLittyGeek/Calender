@@ -1,0 +1,20 @@
+candidate,scale,benchmark,state,runs,median_ms,p95_ms,min_ms,max_ms,peak_mb
+SwiftData,heavy,store-size-bytes,,1,25423872,,,,
+SwiftData,heavy,B1-today,warm,30,198.32,216.58,188.56,235.00,33.50
+SwiftData,heavy,B2-filter,warm,30,31.60,40.27,30.27,51.52,12.91
+SwiftData,heavy,B3-project,warm,30,809.10,865.73,804.79,877.65,76.67
+SwiftData,heavy,B4-search-baseline,warm,30,78.80,85.72,66.10,85.90,19.66
+SwiftData,heavy,B4-search-folded,warm,30,45.57,57.81,32.94,71.57,19.41
+SwiftData,heavy,B4-first50-baseline,warm,30,52.74,62.31,51.95,62.70,20.61
+SwiftData,heavy,B4-first50-folded,warm,30,42.93,44.05,42.52,44.09,20.48
+SwiftData,heavy,B5-save,warm,30,1.30,1.72,1.20,1.79,10.38
+SwiftData,heavy,B6-complete-tree,warm,30,159.24,185.78,149.97,190.40,19.64
+SwiftData,heavy,B7-import,warm,9,61535.13,78613.05,60744.58,78613.05,615.50
+SwiftData,heavy,B7b-decode-only,warm,30,593.77,649.96,580.87,706.87,252.02
+SwiftData,heavy,B8-open,warm,30,6.29,12.19,5.00,29.02,10.23
+SwiftData,heavy,B9-export,warm,30,7265.17,7480.51,7135.70,7569.76,311.38
+SwiftData,heavy,B8-open,new process,30,19.19,22.97,18.21,26.21,25.69
+SwiftData,heavy,B1-today,new process,30,216.00,225.48,212.33,598.41,25.69
+SwiftData,heavy,B2-filter,new process,30,37.13,40.16,36.35,41.26,11.38
+SwiftData,heavy,B3-project,new process,30,911.89,999.81,897.53,1028.21,46.28
+SwiftData,heavy,B4-search-baseline,new process,30,89.93,97.81,89.03,116.29,18.75

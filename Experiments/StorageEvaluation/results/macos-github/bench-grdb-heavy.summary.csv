@@ -1,0 +1,22 @@
+candidate,scale,benchmark,state,runs,median_ms,p95_ms,min_ms,max_ms,peak_mb
+GRDB,heavy,store-size-bytes,,1,30253056,,,,
+GRDB,heavy,B1-today,warm,30,6.96,7.61,6.05,7.75,17.81
+GRDB,heavy,B2-filter,warm,30,1.03,1.10,1.00,1.11,8.47
+GRDB,heavy,B3-project,warm,30,28.78,29.65,26.30,30.41,46.00
+GRDB,heavy,B4-search-baseline,warm,30,140.12,157.05,123.50,158.34,17.39
+GRDB,heavy,B4-search-folded,warm,30,9.23,10.29,9.06,10.49,16.38
+GRDB,heavy,B4-search-indexed,warm,30,1.48,1.70,0.08,2.10,10.50
+GRDB,heavy,B4-first50-baseline,warm,30,128.82,157.15,116.17,174.47,17.53
+GRDB,heavy,B4-first50-folded,warm,30,13.71,15.50,12.67,20.07,16.48
+GRDB,heavy,B4-first50-indexed,warm,30,12.04,18.52,8.44,28.43,17.36
+GRDB,heavy,B5-save,warm,30,0.35,0.84,0.22,1.20,8.95
+GRDB,heavy,B6-complete-tree,warm,30,19.66,28.49,16.44,29.84,11.66
+GRDB,heavy,B7-import,warm,30,2746.59,3211.10,2644.97,3232.49,278.58
+GRDB,heavy,B7b-decode-only,warm,30,556.96,651.70,535.20,706.11,246.20
+GRDB,heavy,B8-open,warm,30,3.63,10.32,3.09,29.24,8.16
+GRDB,heavy,B9-export,warm,30,307.46,354.21,279.50,361.16,192.23
+GRDB,heavy,B8-open,new process,30,3.03,3.37,2.91,5.32,13.12
+GRDB,heavy,B1-today,new process,30,8.90,9.77,8.76,98.68,13.12
+GRDB,heavy,B2-filter,new process,30,2.26,3.55,2.15,13.18,8.36
+GRDB,heavy,B3-project,new process,30,29.42,31.54,28.43,103.51,22.61
+GRDB,heavy,B4-search-baseline,new process,30,126.65,132.28,125.36,157.41,17.12
