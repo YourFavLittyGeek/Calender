@@ -42,7 +42,8 @@ final class Child {
         if timedOut { kill(); done.wait() }
         defer { try? FileManager.default.removeItem(at: outputURL) }
         return ChildResult(
-            output: output, status: process.terminationStatus,
+            output: output.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.contains("model version checksum") && !$0.contains("NSManagedObjectModel version checksum") }.joined(separator: "\n"),
+            status: process.terminationStatus,
             signal: process.terminationReason == .uncaughtSignal ? process.terminationStatus : nil, timedOut: timedOut
         )
     }

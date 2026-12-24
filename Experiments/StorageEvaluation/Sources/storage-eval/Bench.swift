@@ -43,7 +43,7 @@ enum Bench {
             let result = try Child.run(["bench", type.name, name, factsURL.path, "30", scale == .stress ? "120" : "600"], timeout: 3_600)
             let times = result.lines.filter { $0.hasPrefix("ms ") }.compactMap { Double($0.dropFirst(3)) }
             let memory = result.lines.last { $0.hasPrefix("mb ") }.flatMap { Double($0.dropFirst(3)) } ?? 0
-            if times.isEmpty { print("\(type.name) \(name): \(result.lines.contains("unavailable") ? "not available" : result.summary + " " + result.output.prefix(400))") }
+            if times.isEmpty { print("\(type.name) \(name): \(result.lines.contains("unavailable") ? "not available" : result.summary + " " + result.output.prefix(1_200))") }
             else { try add(name, "warm", times, memory) }
             if !result.succeeded { print("\(type.name) \(name): \(result.summary) after \(times.count) runs") }
         }
@@ -51,7 +51,7 @@ enum Bench {
             var opens: [Double] = [], queries: [Double] = [], memory = 0.0
             for _ in 0..<30 {
                 let result = try Child.run(["cold", type.name, storeURL.path, name, factsURL.path])
-                guard result.succeeded else { print("cold \(name): \(result.summary) \(result.output.prefix(300))"); break }
+                guard result.succeeded else { print("cold \(name): \(result.summary) \(result.output.prefix(1_200))"); break }
                 opens += result.lines.filter { $0.hasPrefix("open ") }.compactMap { Double($0.dropFirst(5)) }
                 queries += result.lines.filter { $0.hasPrefix("ms ") }.compactMap { Double($0.dropFirst(3)) }
                 memory = max(memory, result.lines.last { $0.hasPrefix("mb ") }.flatMap { Double($0.dropFirst(3)) } ?? 0)

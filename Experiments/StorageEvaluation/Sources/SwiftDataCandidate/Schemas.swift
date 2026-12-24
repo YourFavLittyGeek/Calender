@@ -59,7 +59,7 @@ enum SchemaV1: VersionedSchema {
     }
 
     @Model final class TaskRecord {
-        #Index<TaskRecord>([\.priority], [\.status, \.sortOrder])
+        #Index<TaskRecord>([\.priority], [\.categoryUUID, \.status, \.sortOrder], [\.projectUUID])
         @Attribute(.unique) var uuid: UUID
         var version: Int64
         var title: String
@@ -70,6 +70,10 @@ enum SchemaV1: VersionedSchema {
         var category: CategoryRecord?
         var project: ProjectRecord?
         var parent: TaskRecord?
+        /// Copies of the linked identifiers. Reading them through a link loads one object at a time.
+        var categoryUUID: UUID?
+        var projectUUID: UUID?
+        var parentUUID: UUID?
         @Relationship(deleteRule: .cascade, inverse: \TaskRecord.parent) var children: [TaskRecord] = []
         var deadlineJSON: String?
         var exceptionsJSON: String = "[]"
@@ -90,6 +94,7 @@ enum SchemaV1: VersionedSchema {
             uuid = value.id; version = 1; title = value.title; notes = value.notes
             searchText = SearchText.stored(title: value.title, notes: value.notes)
             status = value.status.rawValue; priority = value.priority.rawValue
+            categoryUUID = value.categoryID; projectUUID = value.projectID; parentUUID = value.parentTaskID
             estimatedDuration = value.estimatedDuration
             recurrenceRule = try value.recurrenceRule.map(Stored.json)
             recurrenceStart = value.recurrenceStart.map(Stored.text)
@@ -105,9 +110,12 @@ enum SchemaV1: VersionedSchema {
         @Attribute(.unique) var pair: String
         var task: TaskRecord?
         var dependsOn: TaskRecord?
+        var taskUUID: UUID
+        var dependsOnUUID: UUID
         var createdAt: Date
         init(_ value: TaskDependency) {
             uuid = value.id; pair = "\(value.taskID) \(value.dependsOnTaskID)"; createdAt = value.createdAt
+            taskUUID = value.taskID; dependsOnUUID = value.dependsOnTaskID
         }
     }
 
@@ -189,7 +197,7 @@ enum SchemaV2: VersionedSchema {
     }
 
     @Model final class TaskRecord {
-        #Index<TaskRecord>([\.priority], [\.status, \.sortOrder])
+        #Index<TaskRecord>([\.priority], [\.categoryUUID, \.status, \.sortOrder], [\.projectUUID])
         @Attribute(.unique) var uuid: UUID
         var version: Int64
         var title: String
@@ -200,6 +208,10 @@ enum SchemaV2: VersionedSchema {
         var category: CategoryRecord?
         var project: ProjectRecord?
         var parent: TaskRecord?
+        /// Copies of the linked identifiers. Reading them through a link loads one object at a time.
+        var categoryUUID: UUID?
+        var projectUUID: UUID?
+        var parentUUID: UUID?
         @Relationship(deleteRule: .cascade, inverse: \TaskRecord.parent) var children: [TaskRecord] = []
         var deadlineJSON: String?
         var exceptionsJSON: String = "[]"
@@ -224,6 +236,7 @@ enum SchemaV2: VersionedSchema {
             uuid = value.id; version = 1; title = value.title; notes = value.notes
             searchText = SearchText.stored(title: value.title, notes: value.notes)
             status = value.status.rawValue; priority = value.priority.rawValue
+            categoryUUID = value.categoryID; projectUUID = value.projectID; parentUUID = value.parentTaskID
             switch value.deadline?.due {
             case .moment(let date): deadlineAt = date
             case .day(let day): deadlineDay = day.description
@@ -245,9 +258,12 @@ enum SchemaV2: VersionedSchema {
         @Attribute(.unique) var pair: String
         var task: TaskRecord?
         var dependsOn: TaskRecord?
+        var taskUUID: UUID
+        var dependsOnUUID: UUID
         var createdAt: Date
         init(_ value: TaskDependency) {
             uuid = value.id; pair = "\(value.taskID) \(value.dependsOnTaskID)"; createdAt = value.createdAt
+            taskUUID = value.taskID; dependsOnUUID = value.dependsOnTaskID
         }
     }
 
@@ -349,7 +365,7 @@ enum SchemaV3: VersionedSchema {
     }
 
     @Model final class TaskRecord {
-        #Index<TaskRecord>([\.priority], [\.status, \.sortOrder])
+        #Index<TaskRecord>([\.priority], [\.categoryUUID, \.status, \.sortOrder], [\.projectUUID])
         @Attribute(.unique) var uuid: UUID
         var version: Int64
         var title: String
@@ -360,6 +376,10 @@ enum SchemaV3: VersionedSchema {
         var category: CategoryRecord?
         var project: ProjectRecord?
         var parent: TaskRecord?
+        /// Copies of the linked identifiers. Reading them through a link loads one object at a time.
+        var categoryUUID: UUID?
+        var projectUUID: UUID?
+        var parentUUID: UUID?
         @Relationship(deleteRule: .cascade, inverse: \TaskRecord.parent) var children: [TaskRecord] = []
         var deadlineAt: Date?
         var deadlineDay: String?
@@ -382,6 +402,7 @@ enum SchemaV3: VersionedSchema {
             uuid = value.id; version = 1; title = value.title; notes = value.notes
             searchText = SearchText.stored(title: value.title, notes: value.notes)
             status = value.status.rawValue; priority = value.priority.rawValue
+            categoryUUID = value.categoryID; projectUUID = value.projectID; parentUUID = value.parentTaskID
             switch value.deadline?.due {
             case .moment(let date): deadlineAt = date
             case .day(let day): deadlineDay = day.description
@@ -403,9 +424,12 @@ enum SchemaV3: VersionedSchema {
         @Attribute(.unique) var pair: String
         var task: TaskRecord?
         var dependsOn: TaskRecord?
+        var taskUUID: UUID
+        var dependsOnUUID: UUID
         var createdAt: Date
         init(_ value: TaskDependency) {
             uuid = value.id; pair = "\(value.taskID) \(value.dependsOnTaskID)"; createdAt = value.createdAt
+            taskUUID = value.taskID; dependsOnUUID = value.dependsOnTaskID
         }
     }
 

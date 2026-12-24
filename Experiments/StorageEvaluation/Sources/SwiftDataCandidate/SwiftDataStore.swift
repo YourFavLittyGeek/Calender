@@ -16,9 +16,13 @@ public final class SwiftDataStore: EvaluationStore {
     public static let name = "SwiftData"
     public static let databaseFile = "store.sqlite"
     private let container: ModelContainer
+    private let lockPath: String
+    private let busyTimeout: TimeInterval
 
     public init(directory: URL, options: StoreOptions) throws {
         MigrationPlan.legacyTimeZone = options.legacyTimeZone
+        lockPath = directory.appendingPathComponent("write.lock").path
+        busyTimeout = options.busyTimeout
         let schema = Schema(versionedSchema: SchemaV3.self)
         container = try ModelContainer(for: schema, migrationPlan: MigrationPlan.self, configurations: [Self.configuration(schema, directory)])
     }
@@ -33,10 +37,23 @@ public final class SwiftDataStore: EvaluationStore {
         return context
     }
 
-    // MARK: Reading
+    private struct LockTimeout: Error {}
 
-    /// Loads the linked records that `domain()` reads in batches, rather than one at a time.
-    private static let linkedToTask: [PartialKeyPath<TaskRecord>] = [\.category, \.project, \.parent]
+    /// Only protects against writers that also use this lock. Without the variant it does nothing.
+    private func writing<T>(_ body: () throws -> T) throws -> T {
+        guard Variant.usesFileLock else { return try body() }
+        let file = open(lockPath, O_CREAT | O_RDWR, 0o600)
+        guard file >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { close(file) }
+        let deadline = Date().addingTimeInterval(busyTimeout)
+        while flock(file, LOCK_EX | LOCK_NB) != 0 {
+            if Date() > deadline { throw LockTimeout() }
+            usleep(1_000)
+        }
+        return try body()
+    }
+
+    // MARK: Reading
 
     private func fetchTask(_ id: UUID, in context: ModelContext) throws -> TaskRecord? {
         var descriptor = FetchDescriptor<TaskRecord>(predicate: #Predicate { $0.uuid == id })
@@ -55,19 +72,17 @@ public final class SwiftDataStore: EvaluationStore {
             task.status != done && task.archivedAt == nil && task.deletedAt == nil
                 && (task.priority >= 2 || (task.deadlineAt ?? noDate) < endOfDay || (task.deadlineDay ?? noDay) <= dayText)
         }
-        var descriptor = FetchDescriptor(predicate: predicate, sortBy: [SortDescriptor(\TaskRecord.priority, order: .reverse), SortDescriptor(\TaskRecord.sortOrder)])
-        descriptor.relationshipKeyPathsForPrefetching = Self.linkedToTask
+        let descriptor = FetchDescriptor(predicate: predicate, sortBy: [SortDescriptor(\TaskRecord.priority, order: .reverse), SortDescriptor(\TaskRecord.sortOrder)])
         return try newContext().fetch(descriptor).map { try $0.domain() }
     }
 
     public func filter(categoryID: UUID, minimumPriority: Priority, status: TaskStatus, limit: Int) throws -> [TaskItem] {
         let priority = minimumPriority.rawValue, statusText = status.rawValue
         let predicate = #Predicate<TaskRecord> { task in
-            task.category?.uuid == categoryID && task.status == statusText && task.priority >= priority && task.deletedAt == nil
+            task.categoryUUID == categoryID && task.status == statusText && task.priority >= priority && task.deletedAt == nil
         }
         var descriptor = FetchDescriptor(predicate: predicate, sortBy: [SortDescriptor(\TaskRecord.sortOrder)])
         descriptor.fetchLimit = limit
-        descriptor.relationshipKeyPathsForPrefetching = Self.linkedToTask
         return try newContext().fetch(descriptor).map { try $0.domain() }
     }
 
@@ -76,12 +91,12 @@ public final class SwiftDataStore: EvaluationStore {
         guard let project = try context.fetch(FetchDescriptor<ProjectRecord>(predicate: #Predicate { $0.uuid == id })).first else {
             throw StoreError.notFound(id)
         }
-        var taskDescriptor = FetchDescriptor<TaskRecord>(predicate: #Predicate { $0.project?.uuid == id }, sortBy: [SortDescriptor(\.sortOrder)])
-        taskDescriptor.relationshipKeyPathsForPrefetching = Self.linkedToTask
-        let tasks = try context.fetch(taskDescriptor)
-        var dependencyDescriptor = FetchDescriptor<DependencyRecord>(predicate: #Predicate { $0.task?.project?.uuid == id })
-        dependencyDescriptor.relationshipKeyPathsForPrefetching = [\.task, \.dependsOn]
-        let dependencies = try context.fetch(dependencyDescriptor)
+        var descriptor = FetchDescriptor<TaskRecord>(predicate: #Predicate { $0.projectUUID == id }, sortBy: [SortDescriptor(\.sortOrder)])
+        descriptor.relationshipKeyPathsForPrefetching = [\.dependencies]
+        let tasks = try context.fetch(descriptor)
+        let dependencies = Variant.usesNestedPredicate
+            ? try context.fetch(FetchDescriptor<DependencyRecord>(predicate: #Predicate { $0.task?.project?.uuid == id }))
+            : tasks.flatMap(\.dependencies)
         return ProjectTree(project: try project.domain(), tasks: try tasks.map { try $0.domain() }, dependencies: try dependencies.map { try $0.domain() })
     }
 
@@ -98,7 +113,6 @@ public final class SwiftDataStore: EvaluationStore {
         }
         var descriptor = FetchDescriptor(predicate: predicate, sortBy: [SortDescriptor(\TaskRecord.sortOrder)])
         descriptor.fetchLimit = limit
-        descriptor.relationshipKeyPathsForPrefetching = Self.linkedToTask
         return try newContext().fetch(descriptor).map { try $0.domain() }
     }
 
@@ -107,19 +121,22 @@ public final class SwiftDataStore: EvaluationStore {
     /// The version is compared after reading. The framework has no way to make that comparison part of the save.
     @discardableResult
     public func update(_ task: TaskItem, expecting version: Int64) throws -> Int64 {
-        try task.validate()
-        let context = newContext()
-        guard let record = try fetchTask(task.id, in: context) else { throw StoreError.notFound(task.id) }
-        guard record.version == version else { throw StoreError.conflict(id: task.id, expected: version, found: record.version) }
-        try Failpoint.hit("before-write")
-        try record.apply(task)
-        if record.category?.uuid != task.categoryID { record.category = try findCategory(task.categoryID, in: context) }
-        if record.project?.uuid != task.projectID { record.project = try findProject(task.projectID, in: context) }
-        if record.parent?.uuid != task.parentTaskID { record.parent = try task.parentTaskID.flatMap { try fetchTask($0, in: context) } }
-        record.version = version + 1
-        try replaceOccurrences(of: record, with: task.exceptions, in: context)
-        try context.save()
-        return version + 1
+        try writing {
+            try task.validate()
+            let context = newContext()
+            guard let record = try fetchTask(task.id, in: context) else { throw StoreError.notFound(task.id) }
+            guard record.version == version else { throw StoreError.conflict(id: task.id, expected: version, found: record.version) }
+            try Failpoint.hit("before-write")
+            let (categoryBefore, projectBefore, parentBefore) = (record.categoryUUID, record.projectUUID, record.parentUUID)
+            try record.apply(task)
+            if categoryBefore != task.categoryID { record.category = try findCategory(task.categoryID, in: context) }
+            if projectBefore != task.projectID { record.project = try findProject(task.projectID, in: context) }
+            if parentBefore != task.parentTaskID { record.parent = try task.parentTaskID.flatMap { try fetchTask($0, in: context) } }
+            record.version = version + 1
+            try replaceOccurrences(of: record, with: task.exceptions, in: context)
+            try context.save()
+            return version + 1
+        }
     }
 
     private func findCategory(_ id: UUID?, in context: ModelContext) throws -> CategoryRecord? {
@@ -150,38 +167,43 @@ public final class SwiftDataStore: EvaluationStore {
     }
 
     public func setParent(_ parentID: UUID?, of taskID: UUID, expecting version: Int64) throws {
-        let context = newContext()
-        guard let record = try fetchTask(taskID, in: context) else { throw StoreError.notFound(taskID) }
-        guard record.version == version else { throw StoreError.conflict(id: taskID, expected: version, found: record.version) }
-        let parent = try parentID.flatMap { try fetchTask($0, in: context) }
-        var ancestor = parent
-        while let current = ancestor {
-            if current.uuid == taskID { throw DomainError.parentCycle(taskID: taskID, parentID: current.uuid) }
-            ancestor = current.parent
+        try writing {
+            let context = newContext()
+            guard let record = try fetchTask(taskID, in: context) else { throw StoreError.notFound(taskID) }
+            guard record.version == version else { throw StoreError.conflict(id: taskID, expected: version, found: record.version) }
+            let parent = try parentID.flatMap { try fetchTask($0, in: context) }
+            var ancestor = parent
+            while let current = ancestor {
+                if current.uuid == taskID { throw DomainError.parentCycle(taskID: taskID, parentID: current.uuid) }
+                ancestor = current.parent
+            }
+            try Failpoint.hit("before-write")
+            record.parent = parent
+            record.parentUUID = parentID
+            record.version += 1
+            try context.save()
         }
-        try Failpoint.hit("before-write")
-        record.parent = parent
-        record.version += 1
-        try context.save()
     }
 
     private func changeTree(root: UUID, _ change: (inout TaskItem) -> Bool) throws -> Int {
-        let context = newContext()
-        guard let record = try fetchTask(root, in: context) else { throw StoreError.notFound(root) }
-        var level = [record], changed = 0
-        while !level.isEmpty {
-            for record in level {
-                var item = try record.domain()
-                guard change(&item) else { continue }
-                try Failpoint.hit("completeTree")
-                try record.apply(item)
-                record.version += 1
-                changed += 1
+        try writing {
+            let context = newContext()
+            guard let record = try fetchTask(root, in: context) else { throw StoreError.notFound(root) }
+            var level = [record], changed = 0
+            while !level.isEmpty {
+                for record in level {
+                    var item = try record.domain()
+                    guard change(&item) else { continue }
+                    try Failpoint.hit("completeTree")
+                    try record.apply(item)
+                    record.version += 1
+                    changed += 1
+                }
+                level = level.flatMap(\.children)
             }
-            level = level.flatMap(\.children)
+            try context.save()
+            return changed
         }
-        try context.save()
-        return changed
     }
 
     @discardableResult
@@ -198,16 +220,18 @@ public final class SwiftDataStore: EvaluationStore {
     }
 
     public func writeGeneration(_ generation: Int, project: UUID) throws {
-        let context = newContext(), text = "gen \(generation)"
-        guard let record = try findProject(project, in: context) else { throw StoreError.notFound(project) }
-        record.summary = text
-        record.version += 1
-        for task in record.tasks {
-            task.notes = text
-            task.searchText = SearchText.stored(title: task.title, notes: text)
-            task.version += 1
+        try writing {
+            let context = newContext(), text = "gen \(generation)"
+            guard let record = try findProject(project, in: context) else { throw StoreError.notFound(project) }
+            record.summary = text
+            record.version += 1
+            for task in record.tasks {
+                task.notes = text
+                task.searchText = SearchText.stored(title: task.title, notes: text)
+                task.version += 1
+            }
+            try context.save()
         }
-        try context.save()
     }
 
     public func readGenerations(project: UUID) throws -> Set<String> {
@@ -272,23 +296,30 @@ public final class SwiftDataStore: EvaluationStore {
         let context = newContext()
         guard let record = try fetchTask(root, in: context) else { throw StoreError.notFound(root) }
         context.delete(record)
-        _ = try context.fetch(FetchDescriptor<TaskRecord>(predicate: #Predicate { $0.parent?.uuid == root })).count
-        context.rollback()
-        guard let other = try fetchTask(unrelated, in: context) else { throw StoreError.notFound(unrelated) }
+        if !Variant.rollsBackWithoutReading {
+            _ = try context.fetch(FetchDescriptor<TaskRecord>(predicate: #Predicate { $0.parentUUID == root })).count
+        }
+        if !Variant.discardsContext { context.rollback() }
+        let next = Variant.discardsContext ? newContext() : context
+        guard let other = try fetchTask(unrelated, in: next) else { throw StoreError.notFound(unrelated) }
         other.notes = "unrelated change"
         other.searchText = SearchText.stored(title: other.title, notes: other.notes)
-        try context.save()
+        try next.save()
     }
 
     public static func probeConstraints(directory: URL, report: (String, String) -> Void) throws {
-        let store = try SwiftDataStore(directory: directory, options: StoreOptions())
-        let archive = try store.exportArchive()
+        let archive = try SwiftDataStore(directory: directory, options: StoreOptions()).exportArchive()
         let first = archive.tasks[0], second = archive.tasks[1], dependency = archive.dependencies[0], record = archive.occurrences[0]
-        func attempt(_ rule: String, _ body: (ModelContext) throws -> Void) throws {
-            let before = try store.exportArchive()
+        func attempt(_ rule: String, _ body: (SwiftDataStore, ModelContext) throws -> Void) throws {
+            // A fresh copy each time, since an accepted probe changes the data.
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("eval-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: copy) }
+            let store = try SwiftDataStore(directory: copy, options: StoreOptions()), before = archive
+            try store.importArchive(archive)
             do {
                 let context = store.newContext()
-                try body(context)
+                try body(store, context)
                 try context.save()
                 let after = try store.exportArchive()
                 if after == before { report(rule, "ignored") }
@@ -296,31 +327,34 @@ public final class SwiftDataStore: EvaluationStore {
                 else { report(rule, "ACCEPTED, \(after.recordCount - before.recordCount) records") }
             } catch { report(rule, "rejected: \(error)") }
         }
-        try attempt("Second record for one occurrence") { context in
+        try attempt("Second record for one occurrence") { store, context in
             var copy = record; copy = RecurrenceException(ownerID: record.ownerID, originalDay: record.originalDay, kind: .skipped, note: "second")
             context.insert(OccurrenceRecord(copy))
         }
-        try attempt("Duplicate dependency") { context in
-            context.insert(DependencyRecord(try TaskDependency(taskID: dependency.taskID, dependsOnTaskID: dependency.dependsOnTaskID)))
+        try attempt("Duplicate dependency") { store, context in
+            let copy = DependencyRecord(try TaskDependency(taskID: dependency.taskID, dependsOnTaskID: dependency.dependsOnTaskID))
+            context.insert(copy)
+            copy.task = try store.fetchTask(dependency.taskID, in: context)
+            copy.dependsOn = try store.fetchTask(dependency.dependsOnTaskID, in: context)
         }
-        try attempt("Blank task title") { context in try store.fetchTask(first.id, in: context)?.title = " " }
-        try attempt("Task as its own parent") { context in
+        try attempt("Blank task title") { store, context in try store.fetchTask(first.id, in: context)?.title = " " }
+        try attempt("Task as its own parent") { store, context in
             let task = try store.fetchTask(second.id, in: context)
-            task?.parent = task
+            task?.parent = task; task?.parentUUID = task?.uuid
         }
-        try attempt("Duplicate task identifier") { context in
+        try attempt("Duplicate task identifier") { store, context in
             let copy = try TaskRecord(second)
             copy.uuid = first.id
             context.insert(copy)
         }
-        report("Task in a missing project", "cannot be expressed: links are object references")
-        report("Task under a missing parent", "cannot be expressed: links are object references")
-        try attempt("Parent cycle across two tasks") { context in
+        report("Task in a missing project", "a link cannot dangle, but the copied identifier next to it is unchecked")
+        report("Task under a missing parent", "a link cannot dangle, but the copied identifier next to it is unchecked")
+        try attempt("Parent cycle across two tasks") { store, context in
             let a = try store.fetchTask(archive.tasks[2].id, in: context), b = try store.fetchTask(archive.tasks[3].id, in: context)
-            a?.parent = b
-            b?.parent = a
+            a?.parent = b; a?.parentUUID = b?.uuid
+            b?.parent = a; b?.parentUUID = a?.uuid
         }
-        try attempt("Deleting a project that has tasks") { context in
+        try attempt("Deleting a project that has tasks") { store, context in
             if let project = try context.fetch(FetchDescriptor<ProjectRecord>()).first(where: { !$0.tasks.isEmpty }) { context.delete(project) }
         }
     }

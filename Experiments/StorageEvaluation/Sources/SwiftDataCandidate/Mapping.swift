@@ -36,8 +36,8 @@ extension SchemaV3.TaskRecord {
         let due = try deadlineAt.map(Deadline.Due.moment) ?? deadlineDay.map { .day(try Stored.localDay($0)) }
         let records = includingOccurrences && recurrenceRule != nil ? occurrences.sorted { $0.originalDay < $1.originalDay } : []
         return try TaskItem(
-            id: uuid, title: title, notes: notes, status: status, priority: priority, categoryID: category?.uuid,
-            projectID: project?.uuid, parentTaskID: parent?.uuid,
+            id: uuid, title: title, notes: notes, status: status, priority: priority, categoryID: categoryUUID,
+            projectID: projectUUID, parentTaskID: parentUUID,
             deadline: due.map { Deadline(due: $0, isHard: deadlineIsHard ?? true) }, estimatedDuration: estimatedDuration,
             recurrenceRule: recurrenceRule.map { try Stored.decode(RecurrenceRule.self, $0) },
             recurrenceStart: recurrenceStart.map(Stored.localDateTime), exceptions: records.map { try $0.domain() },
@@ -52,6 +52,7 @@ extension SchemaV3.TaskRecord {
         title = value.title; notes = value.notes
         searchText = SearchText.stored(title: value.title, notes: value.notes)
         status = value.status.rawValue; priority = value.priority.rawValue
+        categoryUUID = value.categoryID; projectUUID = value.projectID; parentUUID = value.parentTaskID
         deadlineAt = nil; deadlineDay = nil
         switch value.deadline?.due {
         case .moment(let date): deadlineAt = date
@@ -70,8 +71,7 @@ extension SchemaV3.TaskRecord {
 
 extension SchemaV3.DependencyRecord {
     func domain() throws -> TaskDependency {
-        guard let from = task?.uuid, let to = dependsOn?.uuid else { throw CocoaError(.coderReadCorrupt) }
-        return try TaskDependency(id: uuid, taskID: from, dependsOnTaskID: to, createdAt: createdAt)
+        try TaskDependency(id: uuid, taskID: taskUUID, dependsOnTaskID: dependsOnUUID, createdAt: createdAt)
     }
 }
 
