@@ -54,19 +54,16 @@ public struct Archive: Codable, Equatable {
 
     /// `RecurrenceRule.weekdays` is a `Set`, so its encoded order varies between runs.
     static func sortingWeekdays(in data: Data) -> Data {
-        let key = Data("\"weekdays\":[".utf8)
-        var output = Data()
-        output.reserveCapacity(data.count)
-        var position = data.startIndex
-        while let found = data.range(of: key, in: position..<data.endIndex),
-              let close = data[found.upperBound...].firstIndex(of: UInt8(ascii: "]")) {
-            output.append(data[position..<found.upperBound])
-            let numbers = String(decoding: data[found.upperBound..<close], as: UTF8.self)
+        let bytes = [UInt8](data), key = Array("\"weekdays\":[".utf8)
+        var output = Data(capacity: bytes.count), position = 0
+        while let found = bytes.position(of: key, from: position), let close = bytes[(found + key.count)...].firstIndex(of: UInt8(ascii: "]")) {
+            output.append(contentsOf: bytes[position..<(found + key.count)])
+            let numbers = String(decoding: bytes[(found + key.count)..<close], as: UTF8.self)
                 .split(separator: ",").compactMap { Int($0) }.sorted()
-            output.append(Data(numbers.map(String.init).joined(separator: ",").utf8))
+            output.append(contentsOf: Array(numbers.map(String.init).joined(separator: ",").utf8))
             position = close
         }
-        output.append(data[position...])
+        output.append(contentsOf: bytes[position...])
         return output
     }
 }
@@ -286,17 +283,17 @@ public struct ArchiveImporter {
     }
 
     static func mayContainLegacyInstants(_ data: Data) -> Bool {
-        if ["\"originalDate\"", "\"overrideDate\"", "\"startDate\""].contains(where: { data.range(of: Data($0.utf8)) != nil }) { return true }
-        let key = Data("\"isAllDay\"".utf8), filler = Set(" \n\r\t:".utf8)
-        var position = data.startIndex
-        while let found = data.range(of: key, in: position..<data.endIndex) {
+        let bytes = [UInt8](data)
+        if ["\"originalDate\"", "\"overrideDate\"", "\"startDate\""].contains(where: { bytes.position(of: Array($0.utf8), from: 0) != nil }) { return true }
+        let key = Array("\"isAllDay\"".utf8), dueDate = Array("\"dueDate\"".utf8), filler = Set(" \n\r\t:".utf8)
+        var position = 0
+        while let found = bytes.position(of: key, from: position) {
+            position = found + key.count
             // An all-day deadline with an instant, rather than a day.
-            if data[found.upperBound...].first(where: { !filler.contains($0) }) == UInt8(ascii: "t") {
-                let start = data[..<found.lowerBound].lastIndex(of: UInt8(ascii: "{")) ?? data.startIndex
-                let end = data[found.upperBound...].firstIndex(of: UInt8(ascii: "}")) ?? data.endIndex
-                if data.range(of: Data("\"dueDate\"".utf8), in: start..<end) != nil { return true }
-            }
-            position = found.upperBound
+            guard bytes[position...].first(where: { !filler.contains($0) }) == UInt8(ascii: "t") else { continue }
+            let start = bytes[..<found].lastIndex(of: UInt8(ascii: "{")) ?? 0
+            let end = bytes[position...].firstIndex(of: UInt8(ascii: "}")) ?? bytes.count
+            if Array(bytes[start..<end]).position(of: dueDate, from: 0) != nil { return true }
         }
         return false
     }
@@ -331,4 +328,17 @@ public struct ArchiveImporter {
 
 extension CodingUserInfoKey {
     static let mayContainLegacy = CodingUserInfoKey(rawValue: "eval.mayContainLegacy")!
+}
+
+extension Array where Element == UInt8 {
+    /// `Data.range(of:)` copies all of the data on every call on Linux, so searching repeatedly with it is far too slow.
+    func position(of pattern: [UInt8], from start: Int) -> Int? {
+        withUnsafeBufferPointer { bytes in
+            guard bytes.count >= pattern.count else { return nil }
+            for index in stride(from: start, through: bytes.count - pattern.count, by: 1) where bytes[index] == pattern[0] {
+                if pattern.indices.allSatisfy({ bytes[index + $0] == pattern[$0] }) { return index }
+            }
+            return nil
+        }
+    }
 }

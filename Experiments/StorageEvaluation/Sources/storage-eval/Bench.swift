@@ -14,7 +14,7 @@ enum Bench {
     ]
     static let coldBenchmarks = ["B1-today", "B2-filter", "B3-project", "B4-search-baseline"]
 
-    static func run(candidateName: String, scale: Scale, output: URL) throws {
+    static func run(candidateName: String, scale: Scale, output: URL, only: String? = nil) throws {
         let type = candidate(candidateName), directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let data = try Dataset(scale)
@@ -39,7 +39,7 @@ enum Bench {
             try Data((summary.joined(separator: "\n") + "\n").utf8).write(to: output.deletingPathExtension().appendingPathExtension("summary.csv"))
         }
         print(summary[1])
-        for name in warm {
+        for name in warm where only.map(name.hasPrefix) ?? true {
             let result = try Child.run(["bench", type.name, name, factsURL.path, "30", scale == .stress ? "120" : "600"], timeout: 3_600)
             let times = result.lines.filter { $0.hasPrefix("ms ") }.compactMap { Double($0.dropFirst(3)) }
             let memory = result.lines.last { $0.hasPrefix("mb ") }.flatMap { Double($0.dropFirst(3)) } ?? 0
@@ -47,7 +47,7 @@ enum Bench {
             else { try add(name, "warm", times, memory) }
             if !result.succeeded { print("\(type.name) \(name): \(result.summary) after \(times.count) runs") }
         }
-        for name in coldBenchmarks {
+        for name in coldBenchmarks where only.map(name.hasPrefix) ?? true {
             var opens: [Double] = [], queries: [Double] = [], memory = 0.0
             for _ in 0..<30 {
                 let result = try Child.run(["cold", type.name, storeURL.path, name, factsURL.path])

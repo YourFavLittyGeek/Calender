@@ -19,7 +19,8 @@ $E bench grdb heavy out/bench-grdb.csv
 ```
 
 - Sizes are `typical`, `heavy` and `stress`. The data is synthetic and the same on every run.
-- A last argument runs only the checks whose names start with it: `... out/r7.tsv R7`.
+- A last argument runs only the checks or benchmarks whose names start with it: `... out/r7.tsv R7`.
+- `EVAL_SWIFTDATA` selects SwiftData variants: `convert-after`, `file-lock`, `nested-predicate`, `rollback-no-read`, `discard-context`. Use Typical size, for example `EVAL_SWIFTDATA=file-lock $E reliability swiftdata typical out/file-lock.tsv R7`.
 - For timings, close other apps, connect power, and do not run two benchmarks at once.
 - `bench` writes every run to the CSV and a summary next to it.
 

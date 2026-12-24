@@ -1,6 +1,6 @@
 # Phase 2 proposal: SwiftData or GRDB
 
-**Status: evaluation approved with amendments.** The evaluation runs on `phase-2/storage-evaluation` only. Production persistence is not approved.
+**Status: evaluation approved with amendments.** The evaluation runs on `phase-2/storage-evaluation` only. Production persistence is not approved. Results: [evaluation report](phase-2-storage-evaluation-report.md).
 
 ## Decisions and amendments
 

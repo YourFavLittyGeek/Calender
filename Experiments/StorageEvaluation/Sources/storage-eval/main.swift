@@ -4,7 +4,7 @@ import EvalSupport
 import GRDBCandidate
 import SwiftDataCandidate
 
-// storage-eval bench <candidate> <scale> <output.csv>
+// storage-eval bench <candidate> <scale> <output.csv> [benchmark name]
 // storage-eval reliability <candidate> <scale> <output.tsv> [check name]
 // storage-eval child ...            (used internally: every check and benchmark runs in its own process)
 
@@ -23,7 +23,7 @@ func candidate(_ name: String) -> any EvaluationStore.Type {
 
 do {
     switch arguments.first {
-    case "bench": try Bench.run(candidateName: arguments[1], scale: Scale(rawValue: arguments[2])!, output: URL(fileURLWithPath: arguments[3]))
+    case "bench": try Bench.run(candidateName: arguments[1], scale: Scale(rawValue: arguments[2])!, output: URL(fileURLWithPath: arguments[3]), only: arguments.count > 4 ? arguments[4] : nil)
     case "reliability":
         try Reliability.run(candidateName: arguments[1], scale: Scale(rawValue: arguments[2])!, output: URL(fileURLWithPath: arguments[3]), only: arguments.count > 4 ? arguments[4] : nil)
     case "child":
