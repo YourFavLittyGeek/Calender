@@ -1,6 +1,6 @@
 # Phase 0: audit, architecture and implementation plan
 
-**Status: awaiting approval.** Audited 2026-12-24 at `main` = `0c107aa`. No application code changed in this phase.
+**Status: architecture approved 2026-12-24, with the decisions in section 11.** Audited 2026-12-24 at `main` = `0c107aa`. Section 1 describes the code before the Phase 1.2 repair.
 
 Where this document and the older docs disagree, this one is the proposal. `architecture.md` and `domain-model.md` still describe the code as it exists, and get updated in the same commit as each change.
 
@@ -153,7 +153,7 @@ Three packages keep the Linux-testable core separate from Apple-only code. The t
 
 ## 5. Persistence
 
-**Recommendation: SwiftData**, as you preferred, hidden behind the repository protocols.
+**Candidate: SwiftData**, not final. Phase 2 starts with a practical SwiftData and GRDB comparison covering query speed, atomic writes, migration reliability and export/import. App Group and CloudKit constraints below apply only once shown to be needed.
 
 - SwiftData classes stay inside `Persistence`. Mappers convert to domain structs, and a `ModelActor` does the work off the main thread.
 - The database lives in an App Group container from day one, because widgets need it and moving it later is a migration.
@@ -259,21 +259,21 @@ iOS limits an app to 64 pending local notifications, so Phase 4 schedules only t
 
 ## 11. Open decisions
 
-"Default" is what I will do if you approve the plan without comment.
+Decided by the user on 2026-12-24 unless marked open.
 
-| # | Question | Default | Blocks |
-|---|---|---|---|
-| Q1 | Minimum OS? The code says iOS 18 / macOS 15. OS 26 gives the current system design and on-device AI with fewer fallbacks | Stay at 18 / 15 until you confirm your devices | Phase 3 |
-| Q2 | Do you have a Mac with Xcode, and a paid Apple Developer membership? Free signing expires after 7 days ([Apple](https://developer.apple.com/support/compare-memberships)) | Assume a Mac, no paid account | Phases 3, 8 |
-| Q3 | Should the repository become private? | You decide; I will not change it | — |
-| Q4 | App name and bundle ID? "Calender" is temporary; the ID is awkward to change after CloudKit | Placeholder until Phase 3 | Phase 3 |
-| Q5 | May the user pre-approve specific automation rules? | No, approve every change | Phase 7 |
-| Q6 | If an occurrence is moved onto a day that already has one, keep both? | Keep both (reverses an existing test) | Phase 1.2 |
-| Q7 | Do recurring tasks repeat from the schedule or from completion? | Schedule; completion-based later | Phase 1.2 |
-| Q8 | Do missed routine days break a streak, and do skips? | Missed breaks; explicit skip does not; today is pending until it ends | Phase 1.2 |
-| Q9 | Does completing a parent complete its subtasks? | Ask when any are open | Phase 2 |
-| Q10 | When are completed tasks archived? | After 7 days, configurable | Phase 3 |
-| Q11 | Budgets in several currencies? | One currency per project, no conversion | Phase 6 |
+| # | Question | Decision |
+|---|---|---|
+| Q1 | Minimum OS | iOS/iPadOS 18, macOS 15 |
+| Q2 | Mac with Xcode, paid Apple Developer membership? | **Open.** Needed for Phase 3 |
+| Q3 | Repository visibility | Private is recommended; the user will change it or authorize the change |
+| Q4 | App name and bundle ID | Deferred to Phase 3 |
+| Q5 | Pre-approved automation rules | Approve every change by default; allow pre-approved low-risk rules in a later phase, with logging and safeguards |
+| Q6 | Occurrence moved onto an occupied day | Keep both |
+| Q7 | Recurrence basis | Schedule |
+| Q8 | Streaks | Missed days break; explicit skips do not; today is pending until the local day ends |
+| Q9 | Completing a parent with open subtasks | Ask |
+| Q10 | Archiving completed tasks | Seven days after completion, configurable |
+| Q11 | Budget currency | One per project |
 
 ### Main risks
 

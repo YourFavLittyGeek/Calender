@@ -4,22 +4,23 @@ Temporary repository name for a standalone, local-first personal productivity & 
 
 ## Status
 
-- **Phase 0:** Audit and architecture plan: [docs/phase-0-plan.md](docs/phase-0-plan.md) (awaiting approval; lists known defects in the current core).
+- **Phase 0:** Audit and architecture plan: [docs/phase-0-plan.md](docs/phase-0-plan.md) (architecture approved 2026-12-24).
 - **Phase 1:** Core Swift Package (`Packages/Core`) with `Domain`, `RecurrenceEngine`, `SchedulingEngine`, `Application`, unit tests, and GitHub Actions macOS CI workflow.
+- **Phase 1.2:** Core repair, awaiting review: [docs/phase-1.2-report.md](docs/phase-1.2-report.md).
 - **No SwiftUI interface yet:** UI and persistence layers are scheduled for later phases.
 
 ## Structure
 
 - `Packages/Core/` — Swift 6.0 package targeting iOS 18 and macOS 15.
-  - `Sources/Domain/` — Pure Swift models, validation, dependency cycle detection, and project progress calculation.
-  - `Sources/RecurrenceEngine/` — DST-safe recurrence expansion, month-end anchoring, exceptions, deduplication, and routine streaks.
+  - `Sources/Domain/` — Pure Swift models, validation, dependency and parent cycle detection, and project progress calculation.
+  - `Sources/RecurrenceEngine/` — Recurrence expansion that is safe across clock changes and travel, exceptions, and routine streaks.
   - `Sources/SchedulingEngine/` — Working hours, available slots, conflict warnings, and non-destructive slot suggestions.
   - `Sources/Application/` — Repository protocols and `PlanningCoordinator`.
   - `Tests/` — `DomainTests`, `RecurrenceEngineTests`, `SchedulingEngineTests`.
 - `docs/` — Architecture, domain model, and Phase 1 implementation notes.
-- `.github/workflows/swift-core.yml` — macOS CI running `swift build` and `swift test`.
+- `.github/workflows/swift-core.yml` — macOS and Linux CI.
 
-## Running Tests (macOS / Xcode)
+## Running Tests (macOS or Linux)
 
 ```bash
 cd Packages/Core
