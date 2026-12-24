@@ -2,33 +2,50 @@ name: Swift Core CI
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - 'hardening/**'
+      - 'phase-*/**'
+      - 'claude/**'
     paths:
       - 'Packages/Core/**'
       - '.github/workflows/swift-core.yml'
   pull_request:
-    branches: [ main ]
     paths:
       - 'Packages/Core/**'
       - '.github/workflows/swift-core.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-and-test:
+  macos:
     name: Build & Test (macOS)
     runs-on: macos-15
-
+    defaults:
+      run:
+        working-directory: Packages/Core
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build --build-tests
+      - run: swift test --skip-build
+      - name: Test on a machine in another time zone
+        run: TZ=America/New_York swift test --skip-build
 
-      - name: Show Swift toolchain version
-        run: swift --version
-
-      - name: Build Packages/Core
+  # Also proves that the core imports nothing beyond Foundation.
+  linux:
+    name: Build & Test (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.2-noble
+    defaults:
+      run:
         working-directory: Packages/Core
-        run: swift build
-
-      - name: Test Packages/Core
-        working-directory: Packages/Core
-        run: swift test --parallel
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build --build-tests
+      - run: swift test --skip-build
+      - name: Test on a machine in another time zone
+        run: TZ=Asia/Tokyo swift test --skip-build

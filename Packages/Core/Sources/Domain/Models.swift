@@ -1,15 +1,67 @@
 import Foundation
 
 /// Value object representing a deadline, intentionally distinct from scheduled work time.
-public struct Deadline: Codable, Equatable, Hashable, Sendable {
-    public var dueDate: Date
-    public var isAllDay: Bool
+public struct Deadline: Equatable, Hashable, Sendable {
+    public enum Due: Equatable, Hashable, Sendable {
+        /// Due at an exact instant.
+        case moment(Date)
+        /// Due by the end of a local day, whichever time zone the user is in.
+        case day(LocalDay)
+    }
+
+    public var due: Due
     public var isHard: Bool
 
-    public init(dueDate: Date, isAllDay: Bool = false, isHard: Bool = true) {
-        self.dueDate = dueDate
-        self.isAllDay = isAllDay
+    public init(due: Due, isHard: Bool = true) {
+        self.due = due
         self.isHard = isHard
+    }
+
+    /// For an all-day deadline, keeps only the day that `dueDate` falls on in `timeZone`.
+    public init(dueDate: Date, isAllDay: Bool = false, isHard: Bool = true, timeZone: TimeZone = .current) {
+        self.init(due: isAllDay ? .day(LocalDay(containing: dueDate, in: timeZone)) : .moment(dueDate), isHard: isHard)
+    }
+
+    public var isAllDay: Bool {
+        if case .day = due { return true }
+        return false
+    }
+
+    /// Timed deadlines are overdue after their instant; all-day deadlines once their day has ended.
+    public func isOverdue(asOf referenceDate: Date, in timeZone: TimeZone = .current) -> Bool {
+        switch due {
+        case .moment(let date): return date < referenceDate
+        case .day(let day): return day < LocalDay(containing: referenceDate, in: timeZone)
+        }
+    }
+}
+
+extension Deadline: Codable {
+    private enum CodingKeys: String, CodingKey { case dueDate, dueDay, isAllDay, isHard }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let isHard = try container.decode(Bool.self, forKey: .isHard)
+        if let day = try container.decodeIfPresent(LocalDay.self, forKey: .dueDay) {
+            self.init(due: .day(day), isHard: isHard)
+        } else {
+            self.init(
+                dueDate: try container.decode(Date.self, forKey: .dueDate),
+                isAllDay: try container.decode(Bool.self, forKey: .isAllDay),
+                isHard: isHard,
+                timeZone: decoder.legacyTimeZone
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(isAllDay, forKey: .isAllDay)
+        try container.encode(isHard, forKey: .isHard)
+        switch due {
+        case .moment(let date): try container.encode(date, forKey: .dueDate)
+        case .day(let day): try container.encode(day, forKey: .dueDay)
+        }
     }
 }
 
@@ -47,7 +99,7 @@ public struct AttachmentReference: Identifiable, Codable, Equatable, Hashable, S
 }
 
 /// Flexible category for tasks, projects, and routines.
-public struct Category: Identifiable, Codable, Equatable, Sendable {
+public struct Category: Identifiable, Equatable, Sendable {
     public let id: UUID
     public var name: String
     public var colorHex: String
@@ -69,10 +121,8 @@ public struct Category: Identifiable, Codable, Equatable, Sendable {
         updatedAt: Date = Date(),
         deletedAt: Date? = nil
     ) throws {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw DomainError.emptyTitle }
         self.id = id
-        self.name = trimmed
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.colorHex = colorHex
         self.iconName = iconName
         self.isSystem = isSystem
@@ -80,35 +130,78 @@ public struct Category: Identifiable, Codable, Equatable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+        try validate()
     }
 
-    public static var defaultCategories: [Category] {
-        let specs: [(String, String, String)] = [
-            ("Professional", "#2563EB", "briefcase"),
-            ("Research", "#7C3AED", "magnifyingglass"),
-            ("Personal", "#10B981", "person"),
-            ("Financial", "#059669", "dollarsign.circle"),
-            ("Learning", "#D97706", "book"),
-            ("Administrative", "#64748B", "folder"),
-            ("Travel", "#0891B2", "airplane"),
-            ("Routines", "#EC4899", "repeat"),
-            ("Household", "#EA580C", "house")
+    /// Built-in categories. IDs and timestamps are permanent so that relaunching or syncing never duplicates them,
+    /// and so that any user edit is newer than the built-in version. Never change an ID below.
+    public static let defaultCategories: [Category] = {
+        let specs: [(id: String, name: String, colorHex: String, iconName: String)] = [
+            ("A0A4E502-3440-45F2-861D-B86425919B5C", "Professional", "#2563EB", "briefcase"),
+            ("458B82C9-4723-4243-8A51-8151BCAAFE33", "Research", "#7C3AED", "magnifyingglass"),
+            ("C9C9E8AB-D9C7-43D3-9F74-3CF359041AF4", "Personal", "#10B981", "person"),
+            ("6C56F306-732C-4A9C-9DC6-C10E5EFCEDB7", "Financial", "#059669", "dollarsign.circle"),
+            ("7A442D05-9D8E-4AB8-8CFA-F4AB8AA51F50", "Learning", "#D97706", "book"),
+            ("7FB023C1-D213-413E-AB2D-E544BBC5C55D", "Administrative", "#64748B", "folder"),
+            ("9C6C3A86-7C6C-4665-9174-A02326DB8015", "Travel", "#0891B2", "airplane"),
+            ("7B2A6D7E-AD0E-4970-92EA-A656C15828A6", "Routines", "#EC4899", "repeat"),
+            ("D65FBF0F-7764-4E69-AAEB-A8E8B472E0EB", "Household", "#EA580C", "house")
         ]
-        return specs.enumerated().compactMap { index, spec in
-            try? Category(
-                name: spec.0,
-                colorHex: spec.1,
-                iconName: spec.2,
-                isSystem: true,
-                sortOrder: index
+        let builtInDate = Date(timeIntervalSince1970: 0)
+        return specs.enumerated().map { index, spec in
+            Category(
+                builtInID: UUID(uuidString: spec.id)!,
+                name: spec.name,
+                colorHex: spec.colorHex,
+                iconName: spec.iconName,
+                sortOrder: index,
+                date: builtInDate
             )
         }
+    }()
+
+    private init(builtInID: UUID, name: String, colorHex: String, iconName: String, sortOrder: Int, date: Date) {
+        id = builtInID
+        self.name = name
+        self.colorHex = colorHex
+        self.iconName = iconName
+        isSystem = true
+        self.sortOrder = sortOrder
+        createdAt = date
+        updatedAt = date
+        deletedAt = nil
+    }
+
+    public func validate() throws {
+        try Validation.title(name)
+    }
+}
+
+extension Category: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, colorHex, iconName, isSystem, sortOrder, createdAt, updatedAt, deletedAt
+    }
+
+    /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: container.decode(UUID.self, forKey: .id),
+            name: container.decode(String.self, forKey: .name),
+            colorHex: container.decode(String.self, forKey: .colorHex),
+            iconName: container.decode(String.self, forKey: .iconName),
+            isSystem: container.decode(Bool.self, forKey: .isSystem),
+            sortOrder: container.decode(Int.self, forKey: .sortOrder),
+            createdAt: container.decode(Date.self, forKey: .createdAt),
+            updatedAt: container.decode(Date.self, forKey: .updatedAt),
+            deletedAt: container.decodeIfPresent(Date.self, forKey: .deletedAt)
+        )
     }
 }
 
 /// Core task entity. Independent tasks and project-associated tasks coexist via optional `projectID`.
 /// Ordinary recurring tasks use `recurrenceRule`; dedicated habit/routine tracking uses `Routine`.
-public struct TaskItem: Identifiable, Codable, Equatable, Sendable {
+public struct TaskItem: Identifiable, Equatable, Sendable {
     public let id: UUID
     public var title: String
     public var notes: String
@@ -120,10 +213,15 @@ public struct TaskItem: Identifiable, Codable, Equatable, Sendable {
     public var deadline: Deadline?
     public var estimatedDuration: TimeInterval?
     public var recurrenceRule: RecurrenceRule?
+    /// First occurrence, in local wall-clock time. Needed to expand `recurrenceRule`.
+    public var recurrenceStart: LocalDateTime?
+    /// Completed, skipped and moved occurrences, identified by their original day.
+    public var exceptions: [RecurrenceException]
     public var attachments: [AttachmentReference]
     public var sensitivity: SensitivityLevel
     public var sortOrder: Int
     public var completedAt: Date?
+    /// Set when the task is put away. Independent of `status`, so archiving never implies completion.
     public var archivedAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
@@ -141,6 +239,8 @@ public struct TaskItem: Identifiable, Codable, Equatable, Sendable {
         deadline: Deadline? = nil,
         estimatedDuration: TimeInterval? = nil,
         recurrenceRule: RecurrenceRule? = nil,
+        recurrenceStart: LocalDateTime? = nil,
+        exceptions: [RecurrenceException] = [],
         attachments: [AttachmentReference] = [],
         sensitivity: SensitivityLevel = .standard,
         sortOrder: Int = 0,
@@ -150,16 +250,8 @@ public struct TaskItem: Identifiable, Codable, Equatable, Sendable {
         updatedAt: Date = Date(),
         deletedAt: Date? = nil
     ) throws {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw DomainError.emptyTitle }
-        if let estimatedDuration, estimatedDuration <= 0 {
-            throw DomainError.invalidDuration(estimatedDuration)
-        }
-        if let recurrenceRule {
-            try recurrenceRule.validate()
-        }
         self.id = id
-        self.title = trimmed
+        self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         self.notes = notes
         self.status = status
         self.priority = priority
@@ -169,6 +261,8 @@ public struct TaskItem: Identifiable, Codable, Equatable, Sendable {
         self.deadline = deadline
         self.estimatedDuration = estimatedDuration
         self.recurrenceRule = recurrenceRule
+        self.recurrenceStart = recurrenceStart
+        self.exceptions = exceptions
         self.attachments = attachments
         self.sensitivity = sensitivity
         self.sortOrder = sortOrder
@@ -177,22 +271,97 @@ public struct TaskItem: Identifiable, Codable, Equatable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+        try validate()
     }
 
-    /// Returns true if the task has a deadline before `referenceDate` and is not completed or archived.
-    public func isOverdue(asOf referenceDate: Date) -> Bool {
-        guard status != .completed && status != .archived && deletedAt == nil else {
-            return false
-        }
-        guard let dueDate = deadline?.dueDate else {
-            return false
-        }
-        return dueDate < referenceDate
+    public var isCompleted: Bool { status == .completed }
+    public var isArchived: Bool { archivedAt != nil }
+
+    /// Returns true if the deadline has passed and the task is neither completed, archived nor deleted.
+    public func isOverdue(asOf referenceDate: Date, in timeZone: TimeZone = .current) -> Bool {
+        guard !isCompleted, !isArchived, deletedAt == nil, let deadline else { return false }
+        return deadline.isOverdue(asOf: referenceDate, in: timeZone)
+    }
+
+    /// Keeps the first completion time if the task was already completed.
+    public mutating func complete(at date: Date) {
+        completedAt = isCompleted ? completedAt ?? date : date
+        status = .completed
+        updatedAt = date
+    }
+
+    /// Returns the task to active work, which also takes it out of the archive.
+    public mutating func reopen(at date: Date) {
+        status = .todo
+        completedAt = nil
+        archivedAt = nil
+        updatedAt = date
+    }
+
+    /// Puts the task away without changing whether it was completed.
+    public mutating func archive(at date: Date) {
+        archivedAt = archivedAt ?? date
+        updatedAt = date
+    }
+
+    public mutating func unarchive(at date: Date) {
+        archivedAt = nil
+        updatedAt = date
+    }
+
+    public func validate() throws {
+        try Validation.title(title)
+        try Validation.duration(estimatedDuration)
+        try recurrenceRule?.validate()
+        try exceptions.forEach { try $0.validate() }
+        if parentTaskID == id { throw DomainError.selfParent(taskID: id) }
+    }
+}
+
+extension TaskItem: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, title, notes, status, priority, categoryID, projectID, parentTaskID, deadline,
+            estimatedDuration, recurrenceRule, recurrenceStart, exceptions, attachments, sensitivity,
+            sortOrder, completedAt, archivedAt, createdAt, updatedAt, deletedAt
+    }
+
+    /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        // Older payloads spelled archiving as a status, losing whether the task was done. `completedAt` recovers it.
+        let legacyArchived = try container.decode(String.self, forKey: .status) == "archived"
+        let completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
+        let updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        try self.init(
+            id: container.decode(UUID.self, forKey: .id),
+            title: container.decode(String.self, forKey: .title),
+            notes: container.decode(String.self, forKey: .notes),
+            status: legacyArchived
+                ? (completedAt == nil ? .todo : .completed)
+                : container.decode(TaskStatus.self, forKey: .status),
+            priority: container.decode(Priority.self, forKey: .priority),
+            categoryID: container.decodeIfPresent(UUID.self, forKey: .categoryID),
+            projectID: container.decodeIfPresent(UUID.self, forKey: .projectID),
+            parentTaskID: container.decodeIfPresent(UUID.self, forKey: .parentTaskID),
+            deadline: container.decodeIfPresent(Deadline.self, forKey: .deadline),
+            estimatedDuration: container.decodeIfPresent(TimeInterval.self, forKey: .estimatedDuration),
+            recurrenceRule: container.decodeIfPresent(RecurrenceRule.self, forKey: .recurrenceRule),
+            recurrenceStart: container.decodeIfPresent(LocalDateTime.self, forKey: .recurrenceStart),
+            exceptions: container.decodeIfPresent([RecurrenceException].self, forKey: .exceptions) ?? [],
+            attachments: container.decode([AttachmentReference].self, forKey: .attachments),
+            sensitivity: container.decode(SensitivityLevel.self, forKey: .sensitivity),
+            sortOrder: container.decode(Int.self, forKey: .sortOrder),
+            completedAt: completedAt,
+            archivedAt: container.decodeIfPresent(Date.self, forKey: .archivedAt) ?? (legacyArchived ? updatedAt : nil),
+            createdAt: container.decode(Date.self, forKey: .createdAt),
+            updatedAt: updatedAt,
+            deletedAt: container.decodeIfPresent(Date.self, forKey: .deletedAt)
+        )
     }
 }
 
 /// Directed dependency indicating `taskID` depends on `dependsOnTaskID` (finish-to-start).
-public struct TaskDependency: Identifiable, Codable, Equatable, Hashable, Sendable {
+public struct TaskDependency: Identifiable, Equatable, Hashable, Sendable {
     public let id: UUID
     public var taskID: UUID
     public var dependsOnTaskID: UUID
@@ -204,18 +373,37 @@ public struct TaskDependency: Identifiable, Codable, Equatable, Hashable, Sendab
         dependsOnTaskID: UUID,
         createdAt: Date = Date()
     ) throws {
-        guard taskID != dependsOnTaskID else {
-            throw DomainError.selfDependency(taskID: taskID)
-        }
         self.id = id
         self.taskID = taskID
         self.dependsOnTaskID = dependsOnTaskID
         self.createdAt = createdAt
+        try validate()
+    }
+
+    public func validate() throws {
+        if taskID == dependsOnTaskID { throw DomainError.selfDependency(taskID: taskID) }
+    }
+}
+
+extension TaskDependency: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, taskID, dependsOnTaskID, createdAt
+    }
+
+    /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: container.decode(UUID.self, forKey: .id),
+            taskID: container.decode(UUID.self, forKey: .taskID),
+            dependsOnTaskID: container.decode(UUID.self, forKey: .dependsOnTaskID),
+            createdAt: container.decode(Date.self, forKey: .createdAt)
+        )
     }
 }
 
 /// Local scheduled work block for executing a task or project work. Distinct from `Deadline` and external `CalendarEvent`.
-public struct ScheduledWorkBlock: Identifiable, Codable, Equatable, Sendable {
+public struct ScheduledWorkBlock: Identifiable, Equatable, Sendable {
     public let id: UUID
     public var taskID: UUID?
     public var projectID: UUID?
@@ -241,15 +429,10 @@ public struct ScheduledWorkBlock: Identifiable, Codable, Equatable, Sendable {
         updatedAt: Date = Date(),
         deletedAt: Date? = nil
     ) throws {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw DomainError.emptyTitle }
-        guard endDate > startDate else {
-            throw DomainError.invalidDateRange(start: startDate, end: endDate)
-        }
         self.id = id
         self.taskID = taskID
         self.projectID = projectID
-        self.title = trimmed
+        self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         self.startDate = startDate
         self.endDate = endDate
         self.linkedCalendarEventID = linkedCalendarEventID
@@ -257,15 +440,46 @@ public struct ScheduledWorkBlock: Identifiable, Codable, Equatable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+        try validate()
     }
 
     public var duration: TimeInterval {
         endDate.timeIntervalSince(startDate)
     }
+
+    public func validate() throws {
+        try Validation.title(title)
+        guard endDate > startDate else { throw DomainError.invalidDateRange(start: startDate, end: endDate) }
+    }
+}
+
+extension ScheduledWorkBlock: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, taskID, projectID, title, startDate, endDate, linkedCalendarEventID, source, createdAt,
+            updatedAt, deletedAt
+    }
+
+    /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: container.decode(UUID.self, forKey: .id),
+            taskID: container.decodeIfPresent(UUID.self, forKey: .taskID),
+            projectID: container.decodeIfPresent(UUID.self, forKey: .projectID),
+            title: container.decode(String.self, forKey: .title),
+            startDate: container.decode(Date.self, forKey: .startDate),
+            endDate: container.decode(Date.self, forKey: .endDate),
+            linkedCalendarEventID: container.decodeIfPresent(UUID.self, forKey: .linkedCalendarEventID),
+            source: container.decode(ScheduleSource.self, forKey: .source),
+            createdAt: container.decode(Date.self, forKey: .createdAt),
+            updatedAt: container.decode(Date.self, forKey: .updatedAt),
+            deletedAt: container.decodeIfPresent(Date.self, forKey: .deletedAt)
+        )
+    }
 }
 
 /// Minimal representation of an external calendar event used by the scheduling engine.
-public struct CalendarEventSnapshot: Identifiable, Codable, Equatable, Sendable {
+public struct CalendarEventSnapshot: Identifiable, Equatable, Sendable {
     public let id: UUID
     public var calendarSourceID: UUID
     public var provider: CalendarProviderKind
@@ -289,9 +503,6 @@ public struct CalendarEventSnapshot: Identifiable, Codable, Equatable, Sendable 
         isBusy: Bool = true,
         syncState: CalendarSyncState = .synced
     ) throws {
-        guard endDate >= startDate else {
-            throw DomainError.invalidDateRange(start: startDate, end: endDate)
-        }
         self.id = id
         self.calendarSourceID = calendarSourceID
         self.provider = provider
@@ -302,6 +513,35 @@ public struct CalendarEventSnapshot: Identifiable, Codable, Equatable, Sendable 
         self.isAllDay = isAllDay
         self.isBusy = isBusy
         self.syncState = syncState
+        try validate()
+    }
+
+    public func validate() throws {
+        guard endDate >= startDate else { throw DomainError.invalidDateRange(start: startDate, end: endDate) }
+    }
+}
+
+extension CalendarEventSnapshot: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, calendarSourceID, provider, externalEventID, title, startDate, endDate, isAllDay, isBusy,
+            syncState
+    }
+
+    /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: container.decode(UUID.self, forKey: .id),
+            calendarSourceID: container.decode(UUID.self, forKey: .calendarSourceID),
+            provider: container.decode(CalendarProviderKind.self, forKey: .provider),
+            externalEventID: container.decodeIfPresent(String.self, forKey: .externalEventID),
+            title: container.decode(String.self, forKey: .title),
+            startDate: container.decode(Date.self, forKey: .startDate),
+            endDate: container.decode(Date.self, forKey: .endDate),
+            isAllDay: container.decode(Bool.self, forKey: .isAllDay),
+            isBusy: container.decode(Bool.self, forKey: .isBusy),
+            syncState: container.decode(CalendarSyncState.self, forKey: .syncState)
+        )
     }
 }
 

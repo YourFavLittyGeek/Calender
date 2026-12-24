@@ -72,7 +72,8 @@ public struct SchedulingEngine: Sendable {
                 }
             }
             guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { break }
-            dayStart = nextDay
+            // Where a clock change skips midnight, adding a day alone would drift off the start of later days.
+            dayStart = calendar.startOfDay(for: nextDay)
         }
 
         return windows
@@ -213,6 +214,10 @@ public struct SchedulingEngine: Sendable {
     // MARK: - Helpers
 
     private func dateByAddingMinutes(_ minutes: Int, toStartOfDay dayStart: Date) -> Date? {
+        if minutes == 1440 {
+            guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
+            return calendar.startOfDay(for: nextDay)
+        }
         let hour = minutes / 60
         let minute = minutes % 60
         var comps = calendar.dateComponents([.year, .month, .day], from: dayStart)

@@ -2,14 +2,16 @@
 
 ## Overview
 
-`Calender` (temporary name) is a local-first, single-user productivity application targeting **iOS 18 / iPadOS 18 / macOS 15** using **Swift 6.0**, **SwiftUI**, and **SwiftData** (behind repository protocols).
+`Calender` (temporary name) is a local-first, single-user productivity application targeting **iOS 18 / iPadOS 18 / macOS 15** using **Swift 6.0**, **SwiftUI**, and a local database behind repository protocols. SwiftData is the candidate; Phase 2 starts by evaluating it against GRDB.
 
 ## Module Boundaries
 
-- **Domain:** Pure Swift value types, enums, validation rules, `DependencyValidator`, and `ProjectProgressCalculator`. Zero UI, persistence, or network dependencies.
-- **RecurrenceEngine:** Expands `RecurrenceRule`s with DST-safe `Calendar` arithmetic, month-end clamping, leap-year support, exception handling, deduplication, and routine streak calculation.
+- **Domain:** Value types, local-time types, validation, `DependencyValidator`, `TaskHierarchyValidator`, and `ProjectProgressCalculator`. Imports only Foundation, with no UI, persistence, or network dependencies.
+- **RecurrenceEngine:** `OccurrenceSequence` computes the days a rule produces directly by index. `RecurrenceEngine` applies end dates, moves, skips and completions, converts local times to instants, and calculates streaks.
 - **SchedulingEngine:** Computes weekday working-hour windows, merges busy intervals, suggests available slots without mutating state, and detects overlaps.
 - **Application:** Defines repository protocols (`TaskRepositoryProtocol`, `ProjectRepositoryProtocol`, `RoutineRepositoryProtocol`, `ActivityLogRepositoryProtocol`) and `PlanningCoordinator`.
+
+All four modules import only Foundation. CI builds and tests them on Linux as well as macOS, which enforces this.
 
 ## Calendar Architecture Distinction
 

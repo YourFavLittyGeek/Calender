@@ -74,4 +74,11 @@ public struct PlanningCoordinator: Sendable {
     ) throws -> [RecurrenceOccurrence] {
         try recurrenceEngine.occurrences(for: routine, within: range)
     }
+
+    public func taskOccurrences(
+        for task: TaskItem,
+        within range: DateInterval
+    ) throws -> [RecurrenceOccurrence] {
+        try recurrenceEngine.occurrences(for: task, within: range)
+    }
 }
