@@ -17,6 +17,8 @@ public enum DomainError: Error, Equatable, Sendable {
     case invalidLocalDay(year: Int, month: Int, day: Int)
     case invalidTimeOfDay(hour: Int, minute: Int, second: Int)
     case emptyWeekdaySelection
+    /// A payload has both a local end day and an older end instant, so its meaning is unclear.
+    case conflictingRecurrenceEnd
     case missingRecurrenceStart(taskID: UUID)
     case missingOverrideDate(originalDay: LocalDay)
     /// The rule is stored safely but this version cannot expand it.

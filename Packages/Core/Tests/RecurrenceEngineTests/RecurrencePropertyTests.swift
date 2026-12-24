@@ -43,7 +43,8 @@ final class RecurrencePropertyTests: XCTestCase {
         if Bool.random(using: &random) { rule.occurrenceLimit = Int.random(in: 1...40, using: &random) }
         if Bool.random(using: &random) { rule.anchorDayOfMonth = Int.random(in: 1...31, using: &random) }
         if Int.random(in: 0..<4, using: &random) == 0 {
-            rule.endDate = day.adding(days: Int.random(in: 0...600, using: &random)).start(in: timeZone)
+            let last = day.adding(days: Int.random(in: 0...600, using: &random))
+            rule.end = Bool.random(using: &random) ? .onDay(last) : .legacyInstant(last.start(in: timeZone))
         }
         return Case(
             rule: rule,
@@ -82,7 +83,11 @@ final class RecurrencePropertyTests: XCTestCase {
             if matches { found.append(day) }
         }
         if let limit = rule.occurrenceLimit { found = Array(found.prefix(limit)) }
-        if let end = rule.endDate { found = found.filter { test.start.on($0).date(in: test.timeZone) <= end } }
+        switch rule.end {
+        case .onDay(let last): found.removeAll { $0 > last }
+        case .legacyInstant(let end): found.removeAll { test.start.on($0).date(in: test.timeZone) > end }
+        case nil: break
+        }
         return found
     }
 

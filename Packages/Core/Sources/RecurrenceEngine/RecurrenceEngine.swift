@@ -188,8 +188,11 @@ public struct RecurrenceEngine: Sendable {
         let sequence = try OccurrenceSequence(rule: rule, start: start.day, firstWeekday: firstWeekday)
 
         func isBeforeRuleEnd(_ day: LocalDay) -> Bool {
-            guard let endDate = rule.endDate else { return true }
-            return start.on(day).date(in: timeZone) <= endDate
+            switch rule.end {
+            case .onDay(let lastDay): return day <= lastDay
+            case .legacyInstant(let instant): return start.on(day).date(in: timeZone) <= instant
+            case nil: return true
+            }
         }
 
         var exceptionByDay: [LocalDay: RecurrenceException] = [:]

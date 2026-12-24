@@ -33,6 +33,7 @@ Large binary files are **not** stored inside task or project records. `Attachmen
 - **Identity.** An occurrence is `OccurrenceID(ownerID, originalDay)`. Moving it, moving it again, completing it or travelling never changes that.
 - **Moved occurrences** never replace another: two occurrences can share a day, and each is completed separately.
 - **`RecurrenceException`** records what happened to one occurrence. Use `recordCompletion`, `recordSkip` and `recordReschedule`, which keep one record per occurrence.
+- **End.** `RecurrenceRule.end` is `.onDay(LocalDay)`: the last day that can have an occurrence, inclusive, and the same day in every time zone. For a moved occurrence, its original day is what counts.
 - **`completionHistory`** is older data without identity. Each timestamp completes one occurrence on its local day, an unmoved one first. New code should not add to it.
 - **`anchorDayOfMonth`** is validated to `1...31` for monthly, quarterly and yearly rules, and clamps to short months. If the anchor falls before the start in the first month, the first occurrence is one interval later.
 - **`selectedWeekdays`** with an interval above 1 counts calendar weeks from `RecurrenceEngine.firstWeekday` (default Monday). At least one weekday is required.
@@ -74,6 +75,7 @@ No released version or stored data exists, but payloads written by Phase 1 still
 |---|---|---|
 | All-day `Deadline.dueDate` instant | `dueDay`, `YYYY-MM-DD` | Local day of the instant |
 | `Routine.startDate` instant | `start` local date and time | Wall-clock time of the instant |
+| `RecurrenceRule.endDate` instant (also Phase 1.2) | `endDay` for new ends | Kept as an instant until converted; see below |
 | `RecurrenceException.originalDate` / `overrideDate` | `originalDay` / `overrideStart` | Local day / wall-clock time |
 | `TaskItem.status` = `archived` | `archivedAt` plus real status | Completed if `completedAt` exists, otherwise to do; archived at `archivedAt` or `updatedAt` |
 | No `recurrenceStart` or `exceptions` on tasks | Added | No start; empty list |
@@ -81,7 +83,21 @@ No released version or stored data exists, but payloads written by Phase 1 still
 | `.custom` rules | Unchanged | Unchanged, but no longer expanded as "every N days" |
 | Invalid values, including `selectedWeekdays` with no weekdays and a move with no new date | Rejected | Throws |
 
-- Instants are read in `decoder.userInfo[.legacyTimeZone]`, or the current time zone if absent. Set it if data moves between time zones.
+### Recurrence end instants
+
+Phase 1 and 1.2 stored `endDate` as an instant, which could add or drop a final day when read in another time zone. It is not converted on decoding: the correct day depends on the time zone it was written in, which was never stored, and on the owner's start time.
+
+- It decodes to `.legacyInstant`, behaves exactly as before, and is encoded again as the same `endDate`. New ends use the key `endDay`. A payload with both is rejected.
+- `convertLegacyRecurrenceEnd(writtenIn:)`, on `Routine` and `TaskItem`, converts it once the time zone is known or the user confirms it. The result has the same occurrences as before in that time zone. An end at midnight therefore still excludes that day's 9:00 occurrence.
+- Until converted, the last day can still depend on the time zone.
+
+### Older completions
+
+`completionHistory` is preserved and never converted. A timestamp does not say which time zone it was made in, or which occurrence it was for: 00:30 may belong to the day before, and two occurrences can share a day. The limitation is exact: a completion counts for whichever local day its instant falls on now, so travel can move it to a neighboring day and change a streak. Completions recorded in `exceptions` are not affected.
+
+### Other notes
+
+- Except for recurrence ends and completions, older instants are read in `decoder.userInfo[.legacyTimeZone]`, or the current time zone if absent. Set it if data moves between time zones.
 - An old archived task with no `completedAt` loads as not completed. Phase 1 never recorded the difference.
 - To keep the old behavior of a `.custom` rule, change its frequency to `.everyXDays`. This should be the user's choice, because the rule never did what its key said.
 - One invalid record fails the decoding of an array containing it. Import in Phase 2 must decode record by record and report rejects.

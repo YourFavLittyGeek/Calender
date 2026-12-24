@@ -178,12 +178,30 @@ public enum RecurrenceFrequency: String, Codable, CaseIterable, Sendable {
     case custom
 }
 
+/// The end of a recurrence, apart from any occurrence limit.
+public enum RecurrenceEnd: Equatable, Hashable, Sendable {
+    /// The last local day that can have an occurrence. The same day in every time zone.
+    case onDay(LocalDay)
+    /// An end written before local end days existed. Kept exactly as stored, and compared as an instant, so the last
+    /// day can depend on the time zone. Do not create new ones; see `convertLegacyRecurrenceEnd(writtenIn:)`.
+    case legacyInstant(Date)
+
+    /// The local end day that gives the same occurrences as this end does in `timeZone`.
+    func converted(start: LocalDateTime, writtenIn timeZone: TimeZone) -> RecurrenceEnd {
+        guard case .legacyInstant(let instant) = self else { return self }
+        let day = LocalDay(containing: instant, in: timeZone)
+        // An instant earlier in the day than the occurrence time, such as midnight, excluded that day.
+        let includesDay = start.on(day).date(in: timeZone) <= instant
+        return .onDay(includesDay ? day : day.adding(days: -1))
+    }
+}
+
 /// Structured recurrence rule supporting end dates, occurrence limits, and selected weekdays.
 public struct RecurrenceRule: Equatable, Hashable, Sendable {
     public var frequency: RecurrenceFrequency
     public var interval: Int
     public var weekdays: Set<Weekday>?
-    public var endDate: Date?
+    public var end: RecurrenceEnd?
     public var occurrenceLimit: Int?
     /// Optional day-of-month anchor (1...31) for monthly/quarterly/yearly rules to avoid month-end drift.
     public var anchorDayOfMonth: Int?
@@ -194,7 +212,7 @@ public struct RecurrenceRule: Equatable, Hashable, Sendable {
         frequency: RecurrenceFrequency,
         interval: Int = 1,
         weekdays: Set<Weekday>? = nil,
-        endDate: Date? = nil,
+        end: RecurrenceEnd? = nil,
         occurrenceLimit: Int? = nil,
         anchorDayOfMonth: Int? = nil,
         customRuleKey: String? = nil
@@ -202,7 +220,7 @@ public struct RecurrenceRule: Equatable, Hashable, Sendable {
         self.frequency = frequency
         self.interval = interval
         self.weekdays = weekdays
-        self.endDate = endDate
+        self.end = end
         self.occurrenceLimit = occurrenceLimit
         self.anchorDayOfMonth = anchorDayOfMonth
         self.customRuleKey = customRuleKey
@@ -233,22 +251,42 @@ public struct RecurrenceRule: Equatable, Hashable, Sendable {
 
 extension RecurrenceRule: Codable {
     private enum CodingKeys: String, CodingKey {
-        case frequency, interval, weekdays, endDate, occurrenceLimit, anchorDayOfMonth, customRuleKey
+        case frequency, interval, weekdays, endDay, endDate, occurrenceLimit, anchorDayOfMonth, customRuleKey
     }
 
     /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let endDay = try container.decodeIfPresent(LocalDay.self, forKey: .endDay)
+        let endInstant = try container.decodeIfPresent(Date.self, forKey: .endDate)
+        if endDay != nil, endInstant != nil { throw DomainError.conflictingRecurrenceEnd }
+        // An older instant is kept, not converted: its time zone and occurrence time are not known here.
+        let end = endDay.map(RecurrenceEnd.onDay) ?? endInstant.map(RecurrenceEnd.legacyInstant)
         try self.init(
             frequency: container.decode(RecurrenceFrequency.self, forKey: .frequency),
             interval: container.decode(Int.self, forKey: .interval),
             weekdays: container.decodeIfPresent(Set<Weekday>.self, forKey: .weekdays),
-            endDate: container.decodeIfPresent(Date.self, forKey: .endDate),
+            end: end,
             occurrenceLimit: container.decodeIfPresent(Int.self, forKey: .occurrenceLimit),
             anchorDayOfMonth: container.decodeIfPresent(Int.self, forKey: .anchorDayOfMonth),
             customRuleKey: container.decodeIfPresent(String.self, forKey: .customRuleKey)
         )
         try validate()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(frequency, forKey: .frequency)
+        try container.encode(interval, forKey: .interval)
+        try container.encodeIfPresent(weekdays, forKey: .weekdays)
+        switch end {
+        case .onDay(let day): try container.encode(day, forKey: .endDay)
+        case .legacyInstant(let instant): try container.encode(instant, forKey: .endDate)
+        case nil: break
+        }
+        try container.encodeIfPresent(occurrenceLimit, forKey: .occurrenceLimit)
+        try container.encodeIfPresent(anchorDayOfMonth, forKey: .anchorDayOfMonth)
+        try container.encodeIfPresent(customRuleKey, forKey: .customRuleKey)
     }
 }
 
@@ -510,6 +548,23 @@ extension Routine: Codable {
             updatedAt: container.decode(Date.self, forKey: .updatedAt),
             deletedAt: container.decodeIfPresent(Date.self, forKey: .deletedAt)
         )
+    }
+}
+
+public extension Routine {
+    /// Replaces an older end instant with a local end day, keeping the same occurrences as in `timeZone`.
+    /// Call only when the time zone it was written in is known or confirmed by the user. Other ends are unchanged.
+    mutating func convertLegacyRecurrenceEnd(writtenIn timeZone: TimeZone) {
+        recurrenceRule.end = recurrenceRule.end?.converted(start: start, writtenIn: timeZone)
+    }
+}
+
+public extension TaskItem {
+    /// See `Routine.convertLegacyRecurrenceEnd(writtenIn:)`. Does nothing without a `recurrenceStart`, which the
+    /// conversion needs.
+    mutating func convertLegacyRecurrenceEnd(writtenIn timeZone: TimeZone) {
+        guard let recurrenceStart, let end = recurrenceRule?.end else { return }
+        recurrenceRule?.end = end.converted(start: recurrenceStart, writtenIn: timeZone)
     }
 }
 

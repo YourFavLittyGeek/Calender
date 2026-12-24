@@ -1,8 +1,8 @@
 # Phase 1.2 report: core repair
 
-**Status: awaiting review.** Branch `phase-1.2/core-repair`, from `main` at `0c107aa`. Code is final at `ec7adff`; later commits change only documentation.
+**Status: approved, with one correction added after review (see [Travel correction](#travel-correction)).** Branch `phase-1.2/core-repair`, from `main` at `0c107aa`. The review covered the code at `ec7adff`, and the test results below are for that commit unless stated.
 
-`main` is unchanged, and Phase 2 has not started: there is no persistence, UI, calendar, notification or AI code.
+Phase 2 has not started: there is no persistence, UI, calendar, notification or AI code.
 
 ## Defects
 
@@ -55,11 +55,25 @@ Before the last test was added, the other 59 also passed with the machine set to
 - **Clock changes:** daily occurrences across 2026 in five zones, including Lord Howe (30 minutes) and Santiago (skips midnight).
 - **Do the tests detect mistakes?** Six deliberate bugs were introduced, one at a time. Each one failed at least one test.
 
+## Travel correction
+
+**Problem.** A daily rule ending on 10 March in New York ended on 11 March when read in Tokyo. One written in Tokyo ended on 9 March when read in Los Angeles. Cause: the end was stored as an instant.
+
+**Fix.** New rules end on a local day, inclusive. Ends stored earlier are kept unchanged and converted only on request, with a stated time zone. Older completions are kept and never converted. The reasons are in [domain-model.md](domain-model.md#recurrence-end-instants).
+
+**Tests.** `RecurrenceEndTests.swift` adds ten tests, for 70 in total:
+
+- The end day is the same, and includes its occurrence, in ten zones from UTC-11 to UTC+14.
+- It is also included when it falls on a clock change, in four zones that change their clocks.
+- A payload written by `ec7adff` decodes and encodes back to identical text.
+- Conversion leaves the occurrences unchanged in its own time zone, for 448 end instants at four times of day in each of ten zones.
+- One test documents the limitation of older completions, next to recorded ones that stay stable.
+
 ## Remaining limitations
 
 - Structured custom recurrence, such as "last Friday", does not exist yet.
-- `RecurrenceRule.endDate` is still an instant, so an end date can shift by a day when travelling. An end date set at midnight excludes that day's later occurrence.
-- `completionHistory` matches by day in the current time zone, so old completions can shift when travelling. New ones recorded by occurrence do not.
+- Recurrence ends stored before the travel correction keep their old behavior until converted.
+- Completions stored only in `completionHistory` can still shift by a day when travelling. They are preserved, not converted.
 - `.weekly` ignores `weekdays`; use `.selectedWeekdays`.
 - Working hours cannot cross midnight.
 - Edited values are checked only when `validate()` is called. Phase 2 use cases must call it before saving.
