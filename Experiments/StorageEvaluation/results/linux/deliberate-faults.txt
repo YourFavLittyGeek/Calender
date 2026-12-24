@@ -1,0 +1,9 @@
+ignore version | R7-conflict-two-connections FAIL The second editor was not told of the conflict
+ignore version | R7-conflict-inside-write PASS first saved, second refused (SQLite error 5: database is locked - while executing `BEGIN IMMEDIATE TRANSACTION`), stored "first" at version 2
+ignore version | R7-four-processes FAIL  categoryID = ?, completedAt = ?, createdAt = ?, deadline | counter 221 of 1000, version 222 | Confirmed edits were lost: counter 221 after 1000 confirmed edits
+ignore version | R7-cycle-from-two-connections PASS 1 saved, refused: ["SQLite error 5: database is locked - while executing `BEGIN IMMEDIATE TRANSACTION`"]
+not atomic | R1-error-at-every-step FAIL 10800.0), recurrenceRule: nil, recurrenceStart: nil, exceptions: [], attachments: [], sensitivity: Domain.SensitivityLevel.standard, sortOrder: 192, completedAt
+kill non-atomic | R2-kill-during-writes FAIL Round 1: half applied, 2 different values
+device time zone in migration | R3-migrate-three-versions PASS 3241 records accounted for in 0.2 s, peak memory 39 MB
+device time zone in migration | R3-migrate-legacy-payloads FAIL Without a time zone: legacyTimeZoneRequired | On a device in UTC: exit 1 ERROR
+drop a migrated record | R3-migrate-three-versions FAIL After migration: stored data differs. occurrences: 1739 found, 1999 expected (second version of this fault; the first one matched no record)
