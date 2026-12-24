@@ -1,0 +1,38 @@
+name: Storage evaluation variants (experiment)
+
+on:
+  push:
+    branches: ['phase-2/storage-evaluation']
+    paths: ['.github/workflows/storage-variants.yml']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: Experiments/StorageEvaluation
+
+jobs:
+  # Shows which SwiftData failures depend on how it is used.
+  swiftdata-variants:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p out && (swift --version; sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu; sqlite3 --version; git rev-parse HEAD) 2>&1 | tee out/environment.txt
+      - run: swift build -c release
+      - run: |
+          run() { echo "== $1 / $2"; EVAL_SWIFTDATA=$1 .build/release/storage-eval reliability swiftdata typical "out/variant-$1-$2.tsv" "$2"; }
+          run default R
+          run default I1
+          run convert-after R3
+          run convert-after R4
+          run file-lock R7
+          run rollback-no-read R8
+          run discard-context R8
+          EVAL_SWIFTDATA=nested-predicate .build/release/storage-eval bench swiftdata typical out/variant-nested-predicate.csv | grep B3 | tee out/variant-nested-predicate.txt
+          .build/release/storage-eval bench swiftdata typical out/bench-swiftdata-typical.csv
+          .build/release/storage-eval bench grdb typical out/bench-grdb-typical.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'swiftdata-variants', path: Experiments/StorageEvaluation/out }
