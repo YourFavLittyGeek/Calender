@@ -45,7 +45,9 @@ One Phase 1 test changed what it asserts: moving an occurrence onto an occupied 
 |---|---|---|---|
 | Linux, development container | Swift 6.2 | UTC | 60 of 60 pass |
 | Linux CI | Swift 6.2.4 | UTC, Tokyo | 60 of 60 pass |
-| macOS CI | Swift 6.1 (macos-15) | UTC, New York | Pending: waiting for a GitHub runner |
+| macOS CI (macos-15) | Swift 6.1.2 | UTC, New York | 60 of 60 pass |
+
+Both CI results are for `ec7adff`, in [run 51655978661](https://github.com/YourFavLittyGeek/Calender/actions/runs/51655978661). The first macOS attempt was cancelled because GitHub had no runner available; no code ran. The re-run passed.
 
 Before the last test was added, the other 59 also passed with the machine set to Tokyo, New York, Kiritimati and Santiago.
 
