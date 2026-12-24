@@ -1,6 +1,28 @@
 # Phase 2 proposal: SwiftData or GRDB
 
-**Status: awaiting approval.** Nothing here is implemented. No persistence code, dependency or benchmark exists yet.
+**Status: evaluation approved with amendments.** The evaluation runs on `phase-2/storage-evaluation` only. Production persistence is not approved.
+
+## Decisions and amendments
+
+These were made after the proposal and before any result was known. Where they differ from the text below, they win.
+
+Decisions:
+
+1. Explicit conflict control matters more than built-in iCloud sync. Decision rule 4 therefore points to GRDB.
+2. GRDB is acceptable as a dependency if the evidence supports it.
+3. The evaluation does not wait for physical devices. An M3 Mac with 32 GB is available for a later run.
+4. The Heavy dataset and targets below are the initial criteria.
+
+Amendments:
+
+1. Conflicts are detected by version, and tested across separate database connections and separate processes.
+2. Migration tests check that recurrence days stay the same across time zones and clock changes, with Phase 1 and Phase 1.2 payloads.
+3. Import and export tests cover identifiers, relationships, dependencies, recurrence history, completion states, duplicates and invalid references.
+4. Both candidates must return the same search results. Baseline and optimized timings are reported separately.
+5. The report states which layer enforces each integrity rule: the database or our code.
+6. Writes and migrations are interrupted by errors, failed disk writes and killed processes.
+
+Restrictions: no change to `main`, no persistence in the app, no merge of the experiment, and no CloudKit, App Groups or calendar sync. A failed mandatory test is investigated and documented, not hidden by a workaround.
 
 ## Recommendation
 
