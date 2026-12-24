@@ -82,4 +82,19 @@ final class DomainTests: XCTestCase {
         XCTAssertTrue(names.contains("Routines"))
         XCTAssertTrue(names.contains("Household"))
     }
+
+    func testAnchorDayOfMonthValidation() {
+        XCTAssertNoThrow(try RecurrenceRule(frequency: .monthly, anchorDayOfMonth: 1).validate())
+        XCTAssertNoThrow(try RecurrenceRule(frequency: .quarterly, anchorDayOfMonth: 31).validate())
+        XCTAssertNoThrow(try RecurrenceRule(frequency: .yearly, anchorDayOfMonth: 15).validate())
+        // Non-applicable frequencies should not fail even if anchorDayOfMonth is unused/out-of-range
+        XCTAssertNoThrow(try RecurrenceRule(frequency: .daily, anchorDayOfMonth: 0).validate())
+
+        XCTAssertThrowsError(try RecurrenceRule(frequency: .monthly, anchorDayOfMonth: 0).validate()) { error in
+            XCTAssertEqual(error as? DomainError, .invalidAnchorDayOfMonth(0))
+        }
+        XCTAssertThrowsError(try RecurrenceRule(frequency: .yearly, anchorDayOfMonth: 32).validate()) { error in
+            XCTAssertEqual(error as? DomainError, .invalidAnchorDayOfMonth(32))
+        }
+    }
 }

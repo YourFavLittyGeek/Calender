@@ -213,6 +213,10 @@ public struct SchedulingEngine: Sendable {
     // MARK: - Helpers
 
     private func dateByAddingMinutes(_ minutes: Int, toStartOfDay dayStart: Date) -> Date? {
+        if minutes == 1440 {
+            guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
+            return calendar.startOfDay(for: nextDay)
+        }
         let hour = minutes / 60
         let minute = minutes % 60
         var comps = calendar.dateComponents([.year, .month, .day], from: dayStart)

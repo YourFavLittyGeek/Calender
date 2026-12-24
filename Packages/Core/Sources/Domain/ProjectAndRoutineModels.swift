@@ -156,6 +156,16 @@ public struct RecurrenceRule: Codable, Equatable, Hashable, Sendable {
         if let occurrenceLimit, occurrenceLimit < 1 {
             throw DomainError.invalidOccurrenceLimit(occurrenceLimit)
         }
+        if let anchorDayOfMonth {
+            switch frequency {
+            case .monthly, .quarterly, .yearly:
+                guard (1...31).contains(anchorDayOfMonth) else {
+                    throw DomainError.invalidAnchorDayOfMonth(anchorDayOfMonth)
+                }
+            default:
+                break
+            }
+        }
     }
 }
 

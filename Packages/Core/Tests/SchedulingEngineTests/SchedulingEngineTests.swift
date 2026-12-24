@@ -103,4 +103,48 @@ final class SchedulingEngineTests: XCTestCase {
         let windows = engine.workingWindows(within: range, rules: WorkingHoursRule.defaultMondayToFriday)
         XCTAssertTrue(windows.isEmpty)
     }
+
+    func testWorkingWindowEndingAtMidnight() throws {
+        let cal = makeUTC()
+        let engine = SchedulingEngine(calendar: cal)
+        let rule = try WorkingHoursRule(weekday: .monday, isWorkingDay: true, startMinutes: 22 * 60, endMinutes: 1440)
+        let range = DateInterval(
+            start: date(2026, 1, 5, 0, 0, calendar: cal),
+            end: date(2026, 1, 6, 6, 0, calendar: cal)
+        )
+        let windows = engine.workingWindows(within: range, rules: [rule])
+        XCTAssertEqual(windows.count, 1)
+        XCTAssertEqual(windows[0].start, date(2026, 1, 5, 22, 0, calendar: cal))
+        XCTAssertEqual(windows[0].end, date(2026, 1, 6, 0, 0, calendar: cal))
+    }
+
+    func testMidnightSpanningEventAndOverlappingWorkBlocksMerge() throws {
+        let cal = makeUTC()
+        let engine = SchedulingEngine(calendar: cal)
+        let event = try CalendarEventSnapshot(
+            calendarSourceID: UUID(),
+            provider: .appleEventKit,
+            title: "Late Call",
+            startDate: date(2026, 1, 5, 23, 0, calendar: cal),
+            endDate: date(2026, 1, 6, 1, 0, calendar: cal)
+        )
+        let block1 = try ScheduledWorkBlock(
+            title: "Block A",
+            startDate: date(2026, 1, 5, 22, 30, calendar: cal),
+            endDate: date(2026, 1, 5, 23, 30, calendar: cal)
+        )
+        let block2 = try ScheduledWorkBlock(
+            title: "Block B",
+            startDate: date(2026, 1, 6, 0, 30, calendar: cal),
+            endDate: date(2026, 1, 6, 2, 0, calendar: cal)
+        )
+        let range = DateInterval(
+            start: date(2026, 1, 5, 22, 0, calendar: cal),
+            end: date(2026, 1, 6, 3, 0, calendar: cal)
+        )
+        let merged = engine.busyIntervals(within: range, events: [event], workBlocks: [block1, block2])
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged[0].start, date(2026, 1, 5, 22, 30, calendar: cal))
+        XCTAssertEqual(merged[0].end, date(2026, 1, 6, 2, 0, calendar: cal))
+    }
 }
