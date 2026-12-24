@@ -1,0 +1,34 @@
+name: Swift Core CI
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'Packages/Core/**'
+      - '.github/workflows/swift-core.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'Packages/Core/**'
+      - '.github/workflows/swift-core.yml'
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Test (macOS)
+    runs-on: macos-15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift toolchain version
+        run: swift --version
+
+      - name: Build Packages/Core
+        working-directory: Packages/Core
+        run: swift build
+
+      - name: Test Packages/Core
+        working-directory: Packages/Core
+        run: swift test --parallel

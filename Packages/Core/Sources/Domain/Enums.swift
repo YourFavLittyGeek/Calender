@@ -1,0 +1,111 @@
+import Foundation
+
+/// Domain-level errors thrown by validation, dependency, and progress logic.
+public enum DomainError: Error, Equatable, Sendable {
+    case emptyTitle
+    case invalidDuration(TimeInterval)
+    case invalidDateRange(start: Date, end: Date)
+    case selfDependency(taskID: UUID)
+    case dependencyCycle(from: UUID, to: UUID)
+    case duplicateDependency(taskID: UUID, dependsOnTaskID: UUID)
+    case invalidRecurrenceInterval(Int)
+    case invalidOccurrenceLimit(Int)
+    case invalidWorkingHours(weekday: Weekday, startMinutes: Int, endMinutes: Int)
+    case invalidManualProgress(Double)
+    case invalidBudgetAmount(Decimal)
+}
+
+/// Priority levels supported for tasks.
+public enum Priority: Int, Codable, CaseIterable, Comparable, Sendable {
+    case low = 0
+    case medium = 1
+    case high = 2
+    case urgent = 3
+
+    public static func < (lhs: Priority, rhs: Priority) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    public var weight: Double {
+        switch self {
+        case .low: return 1.0
+        case .medium: return 2.0
+        case .high: return 3.0
+        case .urgent: return 4.0
+        }
+    }
+}
+
+/// Lifecycle status of a task.
+public enum TaskStatus: String, Codable, CaseIterable, Sendable {
+    case todo
+    case inProgress
+    case completed
+    case archived
+}
+
+/// Lifecycle status of a project.
+public enum ProjectStatus: String, Codable, CaseIterable, Sendable {
+    case active
+    case onHold
+    case completed
+    case archived
+}
+
+/// Privacy classification used to guard cloud AI and external integrations.
+public enum SensitivityLevel: String, Codable, CaseIterable, Sendable {
+    case standard
+    case sensitive
+}
+
+/// Weekday representation aligned with ISO / Foundation weekday values (1 = Sunday ... 7 = Saturday).
+public enum Weekday: Int, Codable, CaseIterable, Hashable, Comparable, Sendable {
+    case sunday = 1
+    case monday = 2
+    case tuesday = 3
+    case wednesday = 4
+    case thursday = 5
+    case friday = 6
+    case saturday = 7
+
+    public static func < (lhs: Weekday, rhs: Weekday) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+/// Configurable week start day. Default is Monday per product requirements.
+public enum WeekStartDay: String, Codable, CaseIterable, Sendable {
+    case monday
+    case sunday
+}
+
+/// Actor responsible for an activity log record.
+public enum ActivityActor: String, Codable, Sendable {
+    case user
+    case automation
+    case aiApproved
+    case sync
+}
+
+/// Source of a scheduled work block.
+public enum ScheduleSource: String, Codable, Sendable {
+    case manual
+    case suggestedApproved
+}
+
+/// Distinguishes calendar access providers with differing capabilities.
+public enum CalendarProviderKind: String, Codable, Sendable {
+    /// Apple EventKit access to calendars configured on the device (including Google calendars synced via iOS/macOS Settings).
+    case appleEventKit
+    /// Direct Google Calendar API access via independent OAuth.
+    case googleOAuth
+}
+
+/// Sync state for external calendar events.
+public enum CalendarSyncState: String, Codable, Sendable {
+    case localOnly
+    case synced
+    case pendingPush
+    case conflict
+    case deletedRemotely
+}
