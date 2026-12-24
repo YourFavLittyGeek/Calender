@@ -24,12 +24,16 @@ public struct RecurrenceOccurrence: Equatable, Hashable, Sendable {
 /// Generates recurrence occurrences with DST safety, month-end anchoring, exception handling, and deduplication.
 public struct RecurrenceEngine: Sendable {
     public let calendar: Calendar
+    /// First weekday used to align calendar weeks for `selectedWeekdays` intervals. Defaults to Monday.
+    public let firstWeekday: Weekday
 
-    public init(calendar: Calendar = .autoupdatingCurrent) {
+    public init(calendar: Calendar = .autoupdatingCurrent, firstWeekday: Weekday = .monday) {
         self.calendar = calendar
+        self.firstWeekday = firstWeekday
     }
 
     /// Generates occurrences for a `RecurrenceRule` starting at `startDate`, bounded by `range`.
+    /// Note: `.skipped` exceptions still count toward `rule.occurrenceLimit`, matching RFC 5545 `COUNT` semantics.
     public func occurrences(
         for rule: RecurrenceRule,
         startDate: Date,
@@ -111,7 +115,7 @@ public struct RecurrenceEngine: Sendable {
         case .selectedWeekdays:
             let targetWeekdays = rule.weekdays ?? []
             guard !targetWeekdays.isEmpty else { return [] }
-            let startWeek = calendar.startOfDay(for: startDate)
+            let startWeek = startOfWeek(for: startDate)
             var current = startDate
             var iterations = 0
             while current <= effectiveEndDate && iterations < maxSafetyIterations {
@@ -237,6 +241,14 @@ public struct RecurrenceEngine: Sendable {
     }
 
     // MARK: - DST-safe & month-end-safe helpers
+
+    private func startOfWeek(for date: Date) -> Date {
+        let dayStart = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: dayStart)
+        let offset = (weekday - firstWeekday.rawValue + 7) % 7
+        guard offset > 0 else { return dayStart }
+        return calendar.date(byAdding: .day, value: -offset, to: dayStart) ?? dayStart
+    }
 
     private func advanceDayPreservingTime(
         _ date: Date,

@@ -10,6 +10,7 @@ public enum DomainError: Error, Equatable, Sendable {
     case duplicateDependency(taskID: UUID, dependsOnTaskID: UUID)
     case invalidRecurrenceInterval(Int)
     case invalidOccurrenceLimit(Int)
+    case invalidAnchorDayOfMonth(Int)
     case invalidWorkingHours(weekday: Weekday, startMinutes: Int, endMinutes: Int)
     case invalidManualProgress(Double)
     case invalidBudgetAmount(Decimal)

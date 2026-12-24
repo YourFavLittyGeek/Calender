@@ -2,7 +2,9 @@ name: Swift Core CI
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - 'hardening/**'
     paths:
       - 'Packages/Core/**'
       - '.github/workflows/swift-core.yml'

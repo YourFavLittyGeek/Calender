@@ -21,3 +21,17 @@ Large binary files are **not** stored inside task or project records. `Attachmen
 ## Activity History
 
 `ActivityLogEntry` records lightweight audit metadata (`entityType`, `entityID`, `action`, `summary`, `actor`, `timestamp`). It is attached to source entities by ID rather than implementing full event sourcing. Operations that should generate entries in Phase 2+: task/project creation, status changes, completion/archiving, dependency edits, approved AI/automation changes, and calendar sync conflicts.
+
+## Recurrence Semantics (Phase 1.1)
+
+- **`anchorDayOfMonth`:** Validated to `1...31` for `.monthly`, `.quarterly`, and `.yearly` rules; ignored for frequencies that do not use it.
+- **`selectedWeekdays` week alignment:** Multi-week intervals (`interval > 1`) align to calendar weeks starting on `RecurrenceEngine.firstWeekday` (default: `.monday`), rather than rolling 7-day blocks from `startDate`.
+- **Skipped occurrences and `occurrenceLimit`:** `.skipped` exceptions still count toward `occurrenceLimit`, matching RFC 5545 `COUNT` semantics, and are never regenerated as duplicates.
+
+## Task Completion Consistency (Phase 2 Boundary)
+
+`TaskItem.init` intentionally does **not** enforce a rigid invariant requiring `completedAt != nil` when `status == .completed`, so legacy decoding and future schema migrations remain resilient. In Phase 2, the `Application` layer use cases (`completeTask`, `reopenTask`, `archiveTask`) will own timestamp consistency:
+
+- Completing a task sets `status = .completed` and `completedAt = now` (if nil).
+- Reopening a task sets `status = .todo` and clears `completedAt`.
+- Archiving a task preserves `completedAt` and sets `archivedAt = now`.
