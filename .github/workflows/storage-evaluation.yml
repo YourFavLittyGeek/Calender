@@ -1,0 +1,26 @@
+name: Storage evaluation (experiment)
+
+on:
+  push:
+    branches: ['phase-2/storage-evaluation']
+    paths: ['Experiments/**', '.github/workflows/storage-evaluation.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  first-look:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: Experiments/StorageEvaluation
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version && sw_vers && sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu
+      - run: swift build -c release
+      - run: mkdir -p out && .build/release/storage-eval reliability swiftdata typical out/reliability-swiftdata-typical.tsv
+      - run: .build/release/storage-eval bench swiftdata typical out/bench-swiftdata-typical.csv
+        if: success() || failure()
+      - run: .build/release/storage-eval bench grdb typical out/bench-grdb-typical.csv
+        if: success() || failure()
