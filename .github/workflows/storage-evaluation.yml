@@ -8,19 +8,42 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: Experiments/StorageEvaluation
+
 jobs:
-  first-look:
+  reliability:
     runs-on: macos-15
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: Experiments/StorageEvaluation
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [swiftdata, grdb]
     steps:
       - uses: actions/checkout@v4
-      - run: swift --version && sw_vers && sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu
+      - run: mkdir -p out && (swift --version; sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu; sqlite3 --version; git rev-parse HEAD) 2>&1 | tee out/environment.txt
       - run: swift build -c release
-      - run: mkdir -p out && .build/release/storage-eval reliability swiftdata typical out/reliability-swiftdata-typical.tsv
-      - run: .build/release/storage-eval bench swiftdata typical out/bench-swiftdata-typical.csv
+      - run: .build/release/storage-eval reliability ${{ matrix.candidate }} heavy out/reliability-${{ matrix.candidate }}-heavy.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'reliability-${{ matrix.candidate }}', path: Experiments/StorageEvaluation/out }
+
+  # Both candidates run one after the other on the same machine, so their timings can be compared.
+  bench:
+    runs-on: macos-15
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [heavy, stress]
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p out && (swift --version; sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu; sqlite3 --version; git rev-parse HEAD) 2>&1 | tee out/environment.txt
+      - run: swift build -c release
+      - run: .build/release/storage-eval bench grdb ${{ matrix.scale }} out/bench-grdb-${{ matrix.scale }}.csv
+      - run: .build/release/storage-eval bench swiftdata ${{ matrix.scale }} out/bench-swiftdata-${{ matrix.scale }}.csv
         if: success() || failure()
-      - run: .build/release/storage-eval bench grdb typical out/bench-grdb-typical.csv
-        if: success() || failure()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'bench-${{ matrix.scale }}', path: Experiments/StorageEvaluation/out }
