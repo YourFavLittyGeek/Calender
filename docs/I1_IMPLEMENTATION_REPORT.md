@@ -113,7 +113,9 @@ After the complete run I changed only how failures are named and one action's ve
 | iOS 18, on 18.5 | 171 of 171 | New York: 171 of 171 | 0, 0 | 7 min 43 s |
 | iOS 26 | **Not run** | **Not run** | | |
 
-**What this means:** the complete run is the verification of C1.1. `ios_verify.py`, which builds and tests, is the same file in both. Only the iOS 26 job has not yet run together with the final verdict script.
+**What this means:** the complete run is the verification of C1.1. `ios_verify.py`, which builds and tests, is the same file in both. In this repeat, the iOS 26 job did not run, and that has not changed.
+
+**Added later on 25 December 2026:** all three jobs have since run together with the final verdict script, in the [check of pull request 1](https://github.com/YourFavLittyGeek/Calender/actions/runs/51724453403). It was VERIFIED, with 70 of 70 tests on Linux, iOS 18.5 and iOS 26.2. It tested the core of `main`, not C1.1.
 
 ### Optional macOS job: [51707485414](https://github.com/YourFavLittyGeek/Calender/actions/runs/51707485414)
 
@@ -161,7 +163,7 @@ For C1.1 at `358f236` there were four separate runs of the new workflow in all, 
 - **iOS 18.0 to 18.4 were not tested.** 18.5 is the oldest simulator on the machine. The compiler does check that nothing newer than 18.0 is used.
 - **No physical iPhone,** and no app: only the core exists.
 - **GitHub's Macs are often missing.** In I1, 11 of 22 requests for one were served. The others ended after 15 minutes. Then the result is INCOMPLETE and merging waits. This was a holiday, so it may be better on other days.
-- **The repeat with the final workflow lacks iOS 26,** see above.
+- **The repeat for C1.1 with the final workflow lacks iOS 26,** see above. A later run has it, for the core of `main`.
 - **`main` is not protected.** GitHub does not enforce the Verification result. After merging I1, it can be made a required check. That is a setting for you to decide.
 - **GitHub shows the workflow's commit beside a run started by hand.** The tested one is in its title and in the summary.
 - **The limit of three attempts holds only within one run.** Over several runs it is a rule, see [above](#how-it-works).
