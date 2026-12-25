@@ -39,3 +39,11 @@ public enum EstimateSteps {
         return all.last { $0 < estimate }
     }
 }
+
+extension LocalDay {
+    /// The day that "Tomorrow" meant when it was tapped, for a tap that may be carried out days later. Never a day that
+    /// is over by then: that would only make the task late, so it becomes `today`.
+    public static func tomorrow(tappedAt date: Date, carriedOutOn today: LocalDay, in timeZone: TimeZone) -> LocalDay {
+        max(LocalDay(containing: date, in: timeZone).adding(days: 1), today)
+    }
+}

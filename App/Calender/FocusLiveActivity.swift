@@ -108,12 +108,14 @@ final class FocusActivityController {
         let row = model.taskRow(session.taskID)
         let area = model.category(row?.task.categoryID)
         let project = model.project(row?.task.projectID)
+        // It is on the Lock Screen, like a banner.
+        let hideTitles = AppSettings.notificationPreferences.hideTitles
         return FocusMirror(
             sessionID: session.id.uuidString,
-            taskTitle: row?.task.title ?? "Focus",
+            taskTitle: hideTitles ? "Focus" : row?.task.title ?? "Focus",
             // Area first, project as the context when there is no
             // area — the same precedence as the lamp glow in-app.
-            areaName: area?.name ?? project?.title,
+            areaName: hideTitles ? nil : area?.name ?? project?.title,
             areaColorHex: area?.colorHex ?? project?.colorHex,
             state: FocusActivityAttributes.ContentState(
                 endDate: session.endsAt,

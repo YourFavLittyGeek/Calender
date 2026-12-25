@@ -63,7 +63,8 @@ and does not pretend otherwise.
 ## How it works
 
 Attributes (immutable per activity): session ID, task title, area
-name (project title when the task has no area), area colour hex.
+name (project title when the task has no area), area colour hex. With
+Hide task titles on, the title is "Focus" and there is no area name.
 Content state: end date (nil while paused), paused flag, frozen
 remaining, planned duration, extend step. Renaming the task or
 changing its area mid-focus replaces the activity, since attributes

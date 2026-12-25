@@ -56,7 +56,10 @@ Honest iOS constraints, stated in the priming sheet too:
     `calender.notif.*` pending requests, add the current set nearest
     first, capped at 60 (iOS allows 64). Completed/skipped/deleted
     items lose their reminders by construction; snoozed copies
-    (`calender.snooze.*`) survive rebuilds unless their item is done.
+    (`calender.snooze.*`) survive rebuilds unless their item is done,
+    or, for a summary, that summary is turned off. Tomorrow means the
+    day after the tap, also when the app applies it later; if that day
+    is over by then, today.
   - Morning planning / evening review: next 7 days at the chosen
     times, counts only (never titles). Morning is `.active`, evening
     `.passive`.

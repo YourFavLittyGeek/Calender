@@ -409,6 +409,13 @@ extension NotificationManager {
         let staleSnoozes = ours.filter { request in
             guard request.identifier.hasPrefix(NotificationID.snoozePrefix)
             else { return false }
+            // A summary belongs to no task: its snooze stays as long
+            // as that summary is on.
+            switch request.content.userInfo[NotificationID.kindKey] as? String {
+            case "digest-morning": return !prefs.morningPlanning
+            case "digest-evening": return !prefs.eveningReview
+            default: break
+            }
             let recordID = request.content.userInfo[NotificationID.recordIDKey] as? String
             return recordID.map { !openIDs.contains($0) } ?? true
         }
@@ -843,6 +850,11 @@ extension AppModel {
         NotificationManager.shared.recompute(from: self)
     }
 
+    /// The day after the tap, which may have waited in the queue.
+    private func tomorrow(for pending: PendingNotificationAction) -> LocalDay {
+        .tomorrow(tappedAt: pending.queuedAt, carriedOutOn: todayDay, in: .current)
+    }
+
     /// One queued action from a notification. Mirrors the swipe
     /// actions exactly: Complete completes, Tomorrow moves the planned
     /// day (deadline untouched) or the single occurrence, Focus starts
@@ -859,7 +871,7 @@ extension AppModel {
             case .complete:
                 await setCompleted(row, true)
             case .tomorrow:
-                await reschedule(row, to: todayDay.adding(days: 1))
+                await reschedule(row, to: tomorrow(for: pending))
             case .focus:
                 await startFocus(
                     on: id,
@@ -881,7 +893,9 @@ extension AppModel {
             case .skip:
                 report(await occurrence(.skip, of: row))
             case .tomorrow:
-                report(await moveOccurrenceToTomorrow(row))
+                report(await moveOccurrenceToTomorrow(
+                    row, day: tomorrow(for: pending)
+                ))
             case .focus:
                 await startFocus(
                     on: id,
