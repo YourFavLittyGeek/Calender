@@ -14,11 +14,15 @@ phone.
   soft tint wash, one light outline icon (checkmark / sunrise)
   parallaxing and popping at the threshold, nothing revealed to
   press — the phone's four-swipe look at wrist scale. Tap opens
-  the same actions as a menu; VoiceOver carries them too. Below:
-  Focus tap row (start on the next task, or pause/resume with
-  the real timer) and a mic capture button. Status line says
-  what happened ("Completed", "Queued for iPhone",
-  "Starting on iPhone…") and how many are left.
+  the same actions as a menu; VoiceOver carries them too. The
+  meta line is dot, time, area name (area icon instead when
+  titles are hidden). Below, design B's one quiet row: scope +
+  minutes (start on the next task, or pause/resume with the
+  real timer) beside the mic capture button. The status/count
+  line sits above that row and says what happened ("Completed",
+  "Queued for iPhone", "Starting on iPhone…") and how many are
+  left. Based on main 49da9e7 (taller shelf spines, watch text
+  scaling, truth fixes); icon PNGs landed after that at d2a1899.
 - **Desk** — FRI / 25 / DEC like the desk page and notification
   B (red tracked weekday, bold Didot day, mono month, tracking
   compensated so caps sit on their axis), progress ring below
