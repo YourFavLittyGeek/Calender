@@ -1,6 +1,8 @@
 # Calender
 
-Temporary repository name for a standalone, local-first personal productivity & planning app for iPhone, iPad, and Mac.
+Temporary repository name for a standalone, local-first personal productivity & planning app. **The first release is for iPhone only** (iOS 18 or later). iPad and Mac are deferred: [platform strategy](docs/PRODUCT_PLATFORM_STRATEGY.md).
+
+Current plan: [roadmap](docs/DEVELOPMENT_ROADMAP.md) · [testing and CI policy](docs/IOS_TESTING_AND_CI_POLICY.md) · [release acceptance](docs/IPHONE_RELEASE_ACCEPTANCE.md) · [iOS CI proposal](docs/I1_IOS_CI_PROPOSAL.md)
 
 ## Status
 
@@ -28,4 +30,4 @@ swift build
 swift test
 ```
 
-> `Packages/Core` also builds and passes its tests on Linux with the swift.org toolchain (checked with Swift 6.2). App targets will need macOS and Xcode.
+> `Packages/Core` also builds and passes its tests on Linux with the swift.org toolchain (checked with Swift 6.2). The app will need macOS with Xcode to build. A Linux pass says nothing about iOS.
