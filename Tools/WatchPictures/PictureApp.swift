@@ -35,7 +35,7 @@ struct PictureApp: App {
             doneCount: 3, totalCount: 8, overdueCount: 1,
             items: [WatchItem(
                 id: "1", kind: .task, recordID: "1", title: "Prepare the review slides", timeText: "09:00",
-                colorHex: "#2563EB", iconName: "briefcase", isOverdue: false
+                colorHex: "#2563EB", iconName: "briefcase", isOverdue: false, areaID: "Professional"
             )],
             areas: [
                 area("Professional", "#2563EB", "briefcase", 4),

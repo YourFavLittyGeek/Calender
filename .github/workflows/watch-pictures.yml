@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: bash Tools/WatchPictures/make.sh d270900 "$RUNNER_TEMP/pictures"
+      - run: bash Tools/WatchPictures/make.sh 49da9e7 "$RUNNER_TEMP/pictures"
       - if: always()
         uses: actions/upload-artifact@v6
         with:
