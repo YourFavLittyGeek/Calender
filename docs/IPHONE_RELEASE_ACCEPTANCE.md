@@ -1,6 +1,6 @@
 # iPhone release acceptance
 
-The first release is accepted when **every row marked Required has passed on the release commit**. Today none of the rows about the app can pass, because no app exists.
+The first release is accepted when **every row marked Required has passed on the release commit**. Today none of the rows about the app can pass, because no app exists. What exists is the core, and its [CI](IOS_TESTING_AND_CI_POLICY.md#ci-jobs) for iOS.
 
 Categories A, B and C are explained in the [testing policy](IOS_TESTING_AND_CI_POLICY.md). Features follow the [roadmap](DEVELOPMENT_ROADMAP.md#every-objective-classified). Values marked * are my proposals, to be confirmed after the first measurements.
 
@@ -62,6 +62,7 @@ At least one iPhone with iOS 18 or later. Whether you have one is [open](PRODUCT
 | R3 | Name, icon, bundle ID, privacy answers and permission texts are final |
 | R4 | Not offered for Mac (P4) |
 | R5 | A paid Apple Developer Program membership exists. TestFlight and the App Store both need it, installing on your own iPhone does not |
+| R6 | The Verification job says VERIFIED for exactly the release commit. INCOMPLETE is not enough, whatever the reason |
 
 Whether you publish in the App Store or only use TestFlight is open. The other rows apply either way.
 
@@ -77,7 +78,7 @@ iPad layouts, a Mac app, sync between devices, a cloud account, and tests on iPa
 |---|---|
 | Commit | |
 | A: Linux run | |
-| B: iOS build and simulator run, versions | |
+| B: Verification run, Xcode and iOS versions, every attempt | |
 | C: iPhone models, iOS versions, dates | |
 | Rows not passed, and why | |
 | Approved by you on | |

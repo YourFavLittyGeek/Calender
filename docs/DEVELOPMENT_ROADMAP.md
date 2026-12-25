@@ -9,11 +9,11 @@
 | Work | State |
 |---|---|
 | Phase 0, 1, 1.2 | Merged |
-| C1, C1.1 data shapes and rules | Logic passed on Linux. **Merging waits for I1:** iOS build and simulator tests ([status](IOS_TESTING_AND_CI_POLICY.md#c11-status)) |
+| C1, C1.1 data shapes and rules | Passed on Linux and in the iPhone simulator ([status](IOS_TESTING_AND_CI_POLICY.md#c11-status)). **Merging awaits your approval** |
 | UI-0, UI-0.1 interface specification | Awaiting your approval |
 | Phase 2 storage evaluation | Final report on hold. **No database is chosen** |
 | iPhone first | Decided, with the [five decisions](PRODUCT_PLATFORM_STRATEGY.md#decisions-of-25-december-2026) of 25 December 2026 |
-| I1 iOS job | [Proposed](I1_IOS_CI_PROPOSAL.md), awaiting your approval |
+| I1 iOS job | Built ([report](I1_IMPLEMENTATION_REPORT.md)). Merging awaits your approval |
 
 ## The order
 
@@ -195,8 +195,8 @@ Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked
 
 ## Next steps
 
-1. Your approval of the [I1 proposal](I1_IOS_CI_PROPOSAL.md). It comes first, because C1.1 cannot be merged without it.
-2. I1, then its run for C1.1 at `358f236`, then your decision about merging.
+1. Your review of the [I1 report](I1_IMPLEMENTATION_REPORT.md).
+2. Your decision about merging I1 and C1.1.
 3. C2, on top of the merged C1.1.
 4. The storage decision, before S1.
 5. Your answers about [Mac, iPhone and membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.

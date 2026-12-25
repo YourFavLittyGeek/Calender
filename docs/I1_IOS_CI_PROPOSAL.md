@@ -1,5 +1,7 @@
 # I1 proposal: an iOS job in CI
 
+> **Approved and built on 25 December 2026.** The [report](I1_IMPLEMENTATION_REPORT.md) says what was built, what differs, and what the results are. The text below is the proposal as you approved it.
+
 **A proposal of 25 December 2026. Nothing here is implemented, and no command below has been run.** What I measured or looked up is marked as such.
 
 **Goal:** reliable evidence that `Packages/Core` compiles for iOS and passes its tests in an iPhone simulator, for an exactly known commit.
