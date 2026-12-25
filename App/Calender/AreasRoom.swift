@@ -703,6 +703,13 @@ struct RoutineCardView: View {
         }
     }
 
+    /// The bookmark ribbon's color: the routine's area (its spine
+    /// color), or the milestone amber when it has no area.
+    private var ribbonColor: Color {
+        model.category(routine.categoryID).map { Color.fill(hex: $0.colorHex) }
+            ?? Color.milestone
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
@@ -740,8 +747,20 @@ struct RoutineCardView: View {
                 }
             }
         }
-        .padding(14)
+        // Extra leading room is the bookmark's margin: the ribbon
+        // hangs there, clear of the icon and title.
+        .padding(.leading, 40)
+        .padding(.trailing, 14)
+        .padding(.vertical, 14)
         .cardSurface(radius: 18)
+        .overlay(alignment: .topLeading) {
+            BookmarkRibbon()
+                .fill(ribbonColor)
+                .frame(width: 18, height: 30)
+                .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
+                .padding(.leading, 13)
+                .accessibilityHidden(true)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             "\(routine.title), \(detail), completed \(weekDots.filter { $0 }.count) of the last 7 days"
@@ -795,10 +814,28 @@ struct RoutineCardView: View {
     }
 }
 
+/// A bookmark ribbon: a strip hanging from the card's top edge,
+/// ending in the classic V notch. Decorative — the routine's area
+/// is already named in its accessibility label's detail.
+private struct BookmarkRibbon: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - 7))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
 // MARK: - Project detail
 
-/// A project up close: progress, its tasks (completable here), milestones,
-/// and the dependency-link panel with real validation.
+/// A project up close, opened like a book chapter: spine-color band,
+/// Didot title, "page x of y" progress, its tasks (completable here),
+/// milestones as chapter marks, and the dependency-link panel with
+/// real validation.
 struct ProjectDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -858,37 +895,112 @@ struct ProjectDetailView: View {
         }
     }
 
+    /// Book-chapter opening: the area's spine color as a band across
+    /// the top, the project title set large in Didot, an ornament
+    /// rule, then progress as "page x of y" over a thin bar. Tasks,
+    /// milestones and dependencies follow below, unchanged.
     private func header(_ project: Project) -> some View {
         let progress = model.progress(of: project)
         let done = tasks.filter(\.task.isCompleted).count
-        return HStack(spacing: 16) {
-            ProgressRing(
-                progress: progress,
-                color: Color.fill(hex: project.colorHex),
-                size: 72, lineWidth: 7,
-                label: "\(Int((progress * 100).rounded()))%"
-            )
-            VStack(alignment: .leading, spacing: 5) {
-                if let category = model.category(project.categoryID) {
-                    TagPill(text: category.name, color: Color.text(hex: category.colorHex))
+        let category = model.category(project.categoryID)
+        // Spine color: the area's, falling back to the project's own.
+        let spineHex = category?.colorHex ?? project.colorHex
+        let spineColor = Color.fill(hex: spineHex)
+        return VStack(spacing: 0) {
+            // The spine-color band: area name in tracked caps, status
+            // (when not active) at the trailing end.
+            HStack(spacing: 7) {
+                Image(systemName: category?.iconName ?? "folder")
+                    .font(.caption.weight(.light))
+                Text((category?.name ?? "No area").uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.8)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if project.status != .active {
+                    Text((project.status == .onHold ? "On hold" : "Completed").uppercased())
+                        .font(.caption.weight(.semibold))
+                        .tracking(1.8)
+                        .lineLimit(1)
+                } else {
+                    Image(systemName: "diamond")
+                        .font(.caption2.weight(.light))
                 }
-                Text("\(done) of \(tasks.count) tasks done")
-                    .font(.headline)
-                    .monospacedDigit()
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 36)
+            .background(
+                spineColor,
+                in: UnevenRoundedRectangle(
+                    topLeadingRadius: 20, bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 0, topTrailingRadius: 20,
+                    style: .continuous
+                )
+            )
+            .accessibilityElement(children: .combine)
+
+            VStack(spacing: 10) {
+                // Didot ships with iOS; if unavailable the system font
+                // substitutes (same convention as Today's desk page).
+                Text(project.title)
+                    .font(.custom("Didot", size: 34, relativeTo: .largeTitle))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !project.summary.isEmpty {
                     Text(project.summary)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
-                if project.status != .active {
-                    Text(project.status == .onHold ? "On hold" : "Completed")
-                        .font(.subheadline.weight(.medium))
+                // Ornament rule: hairline, diamond, hairline.
+                HStack(spacing: 8) {
+                    Capsule().fill(Color.hairlineStrong).frame(height: 1)
+                    Image(systemName: "diamond.fill")
+                        .font(.system(size: 7, weight: .light))
+                        .foregroundStyle(spineColor)
+                    Capsule().fill(Color.hairlineStrong).frame(height: 1)
+                }
+                .frame(maxWidth: 180)
+                .accessibilityHidden(true)
+
+                if tasks.isEmpty {
+                    Text("No tasks yet")
+                        .font(.caption.weight(.semibold))
+                        .tracking(1.4)
                         .foregroundStyle(.secondary)
+                } else {
+                    Text("Page \(done) of \(tasks.count) · \(Int((progress * 100).rounded()))%")
+                        .font(.caption.monospaced().weight(.semibold))
+                        .tracking(1.2)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .animation(Motion.number(reduceMotion: reduceMotion), value: done)
+                        .accessibilityLabel(
+                            "\(done) of \(tasks.count) tasks done, \(Int((progress * 100).rounded())) percent"
+                        )
+                    // Thin progress bar in the spine color.
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.pill)
+                            Capsule()
+                                .fill(spineColor)
+                                .frame(width: geometry.size.width * max(0, min(1, progress)))
+                        }
+                    }
+                    .frame(height: 3)
+                    .animation(Motion.number(reduceMotion: reduceMotion), value: progress)
+                    .accessibilityHidden(true)
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            .padding(.bottom, 20)
         }
-        .padding(16)
         .cardSurface(radius: 20)
     }
 
@@ -921,7 +1033,7 @@ struct ProjectDetailView: View {
     private var milestonesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Milestones", detail: "\(milestones.filter(\.isCompleted).count)/\(milestones.count)")
-            ForEach(milestones) { milestone in
+            ForEach(Array(milestones.enumerated()), id: \.element.id) { index, milestone in
                 HStack(spacing: 4) {
                     Button {
                         Task { await model.setMilestoneCompleted(milestone, !milestone.isCompleted) }
@@ -934,9 +1046,21 @@ struct ProjectDetailView: View {
                     .accessibilityLabel(
                         milestone.isCompleted ? "Reopen \(milestone.title)" : "Complete \(milestone.title)"
                     )
-                    Image(systemName: "diamond.fill")
-                        .font(.caption)
-                        .foregroundStyle(Color.milestone)
+                    // Chapter mark: diamond over its roman numeral,
+                    // filled once the chapter is reached (completed).
+                    VStack(spacing: 2) {
+                        Image(systemName: milestone.isCompleted ? "diamond.fill" : "diamond")
+                            .font(.caption.weight(.light))
+                            .foregroundStyle(Color.milestone)
+                        Text(romanNumeral(index + 1))
+                            .font(.custom("Didot", size: 14, relativeTo: .subheadline))
+                            .tracking(1)
+                            .foregroundStyle(
+                                milestone.isCompleted ? Color.secondary : Color.milestone
+                            )
+                    }
+                    .frame(minWidth: 36)
+                    .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(milestone.title)
                             .font(.body.weight(.medium))
@@ -985,6 +1109,24 @@ struct ProjectDetailView: View {
             .padding(14)
             .cardSurface(radius: 18)
         }
+    }
+
+    /// Roman numeral for a milestone's chapter mark (I, II, III…).
+    private func romanNumeral(_ value: Int) -> String {
+        let table: [(Int, String)] = [
+            (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+            (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+            (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")
+        ]
+        var remaining = max(1, value)
+        var result = ""
+        for (amount, symbol) in table {
+            while remaining >= amount {
+                result += symbol
+                remaining -= amount
+            }
+        }
+        return result
     }
 
     // MARK: Dependency panel

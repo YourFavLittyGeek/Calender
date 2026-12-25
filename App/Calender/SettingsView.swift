@@ -1,6 +1,59 @@
 import SwiftUI
 import Domain
 
+// MARK: - Settings look
+//
+// Paper-card sections: warm paper page behind inset grouped cards
+// (white in the light, near-black on AMOLED), hairline separators.
+// Rows lead with a light-outline SF icon in a tinted rounded square,
+// matching the day-tile language elsewhere in the app.
+
+/// Light-outline icon in a tinted rounded square.
+struct SettingsIconBadge: View {
+    let systemImage: String
+    var tint: Color = .secondary
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 15, weight: .light))
+            .foregroundStyle(tint)
+            .frame(width: 30, height: 30)
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(tint.opacity(0.22), lineWidth: 0.5)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// A settings row's label: icon badge plus the row's title, unchanged.
+struct SettingsRowLabel: View {
+    let title: String
+    let systemImage: String
+    var tint: Color = .secondary
+
+    var body: some View {
+        HStack(spacing: 10) {
+            SettingsIconBadge(systemImage: systemImage, tint: tint)
+            Text(title)
+        }
+    }
+}
+
+extension View {
+    /// Inset grouped cards on the warm paper page (true black in the
+    /// dark), card-colored rows, hairline separators.
+    func settingsPaperList() -> some View {
+        self
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color.page)
+            .listRowBackground(Color.card)
+            .listRowSeparatorTint(Color.hairline)
+    }
+}
+
 /// Settings: every component from docs/settings-design.md, in its order.
 /// Working components change real behavior immediately (or on next
 /// launch, where the footer says so). Components whose subsystem does
@@ -64,6 +117,7 @@ struct SettingsView: View {
                 comingLater
                 aboutAndAdvanced
             }
+            .settingsPaperList()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -91,23 +145,29 @@ struct SettingsView: View {
 
     private var general: some View {
         Section {
-            Picker("Appearance", selection: $appearance) {
+            Picker(selection: $appearance) {
                 ForEach(AppearanceSetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
+            } label: {
+                SettingsRowLabel(title: "Appearance", systemImage: "circle.lefthalf.filled", tint: .indigo)
             }
-            Picker("Start room", selection: $startRoom) {
+            Picker(selection: $startRoom) {
                 ForEach(StartRoomSetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
+            } label: {
+                SettingsRowLabel(title: "Start room", systemImage: "square.grid.2x2", tint: .blue)
             }
-            Picker("Card density", selection: $cardDensity) {
+            Picker(selection: $cardDensity) {
                 ForEach(CardDensitySetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
+            } label: {
+                SettingsRowLabel(title: "Card density", systemImage: "rectangle.compress.vertical", tint: .teal)
             }
-            Toggle("Haptics", isOn: $haptics)
-            Toggle("Reduce animation", isOn: $reduceAnimation)
+            Toggle(isOn: $haptics) { SettingsRowLabel(title: "Haptics", systemImage: "waveform", tint: .pink) }
+            Toggle(isOn: $reduceAnimation) { SettingsRowLabel(title: "Reduce animation", systemImage: "tortoise", tint: .green) }
         } header: {
             Text("General")
         } footer: {
@@ -119,36 +179,48 @@ struct SettingsView: View {
 
     private var todayAndCapture: some View {
         Section {
-            NavigationLink("Swipe Actions") { SwipeSettingsView() }
-            Picker("Completed section", selection: $completedExpanded) {
+            NavigationLink { SwipeSettingsView() } label: {
+                SettingsRowLabel(title: "Swipe Actions", systemImage: "hand.draw", tint: .orange)
+            }
+            Picker(selection: $completedExpanded) {
                 Text("Collapsed").tag(false)
                 Text("Expanded").tag(true)
+            } label: {
+                SettingsRowLabel(title: "Completed section", systemImage: "checkmark.circle", tint: .green)
             }
-            Picker("Coming up window", selection: $comingUpDays) {
+            Picker(selection: $comingUpDays) {
                 Text("3 days").tag(3)
                 Text("7 days").tag(7)
                 Text("14 days").tag(14)
+            } label: {
+                SettingsRowLabel(title: "Coming up window", systemImage: "calendar.badge.clock", tint: .blue)
             }
-            Picker("Auto-archive completed", selection: $autoArchiveDays) {
+            Picker(selection: $autoArchiveDays) {
                 Text("Never").tag(0)
                 Text("After 1 day").tag(1)
                 Text("After 7 days").tag(7)
                 Text("After 30 days").tag(30)
+            } label: {
+                SettingsRowLabel(title: "Auto-archive completed", systemImage: "archivebox", tint: .brown)
             }
-            Picker("Default area for new tasks", selection: $defaultAreaID) {
+            Picker(selection: $defaultAreaID) {
                 Text("None").tag("")
                 ForEach(model.categories) { category in
                     Text(category.name).tag(category.id.uuidString)
                 }
+            } label: {
+                SettingsRowLabel(title: "Default area for new tasks", systemImage: "tag", tint: .purple)
             }
-            Picker("Default task duration", selection: $defaultDuration) {
+            Picker(selection: $defaultDuration) {
                 Text("None").tag(0)
                 Text("15 min").tag(15)
                 Text("30 min").tag(30)
                 Text("45 min").tag(45)
                 Text("60 min").tag(60)
+            } label: {
+                SettingsRowLabel(title: "Default task duration", systemImage: "clock", tint: .teal)
             }
-            Toggle("Conflict warnings in quick capture", isOn: $conflictWarnings)
+            Toggle(isOn: $conflictWarnings) { SettingsRowLabel(title: "Conflict warnings in quick capture", systemImage: "exclamationmark.triangle", tint: .orange) }
         } header: {
             Text("Today & Capture")
         } footer: {
@@ -160,32 +232,44 @@ struct SettingsView: View {
 
     private var calendarAndScheduling: some View {
         Section {
-            NavigationLink("Working Hours") { WorkingHoursEditor() }
-            Picker("First day of week", selection: $firstWeekday) {
+            NavigationLink { WorkingHoursEditor() } label: {
+                SettingsRowLabel(title: "Working Hours", systemImage: "briefcase", tint: .brown)
+            }
+            Picker(selection: $firstWeekday) {
                 ForEach(FirstWeekdaySetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
+            } label: {
+                SettingsRowLabel(title: "First day of week", systemImage: "calendar", tint: .red)
             }
-            Picker("Default calendar mode", selection: $calendarMode) {
+            Picker(selection: $calendarMode) {
                 ForEach(CalendarModeSetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
+            } label: {
+                SettingsRowLabel(title: "Default calendar mode", systemImage: "calendar.day.timeline.left", tint: .indigo)
             }
-            Picker("Timeline hours", selection: $timelineHours) {
+            Picker(selection: $timelineHours) {
                 ForEach(TimelineHoursSetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
+            } label: {
+                SettingsRowLabel(title: "Timeline hours", systemImage: "clock.badge", tint: .purple)
             }
-            Picker("Slot suggestions shown", selection: $suggestionsShown) {
+            Picker(selection: $suggestionsShown) {
                 Text("1").tag(1)
                 Text("3").tag(3)
                 Text("5").tag(5)
+            } label: {
+                SettingsRowLabel(title: "Slot suggestions shown", systemImage: "sparkles", tint: .purple)
             }
-            Picker("Buffer between blocks", selection: $bufferMinutes) {
+            Picker(selection: $bufferMinutes) {
                 Text("None").tag(0)
                 Text("5 min").tag(5)
                 Text("10 min").tag(10)
                 Text("15 min").tag(15)
+            } label: {
+                SettingsRowLabel(title: "Buffer between blocks", systemImage: "arrow.left.and.right", tint: .teal)
             }
         } header: {
             Text("Calendar & Scheduling")
@@ -198,25 +282,31 @@ struct SettingsView: View {
 
     private var focus: some View {
         Section {
-            Picker("Default focus length", selection: $focusDefault) {
+            Picker(selection: $focusDefault) {
                 Text("Estimate, else 25 min").tag(0)
                 Text("15 min").tag(15)
                 Text("25 min").tag(25)
                 Text("45 min").tag(45)
                 Text("60 min").tag(60)
+            } label: {
+                SettingsRowLabel(title: "Default focus length", systemImage: "timer", tint: .pink)
             }
-            Picker("Extend step", selection: $focusExtend) {
+            Picker(selection: $focusExtend) {
                 Text("5 min").tag(5)
                 Text("10 min").tag(10)
                 Text("15 min").tag(15)
+            } label: {
+                SettingsRowLabel(title: "Extend step", systemImage: "plus.circle", tint: .green)
             }
-            Toggle("Complete task when focus finishes", isOn: $focusCompleteOnFinish)
+            Toggle(isOn: $focusCompleteOnFinish) { SettingsRowLabel(title: "Complete task when focus finishes", systemImage: "checkmark.circle", tint: .teal) }
             NotBuiltRow(
                 title: "Live Activity",
+                systemImage: "rectangle.on.rectangle", tint: .indigo,
                 detail: "Focus on the Lock Screen and Dynamic Island needs a widget extension, which is not built yet. Focus works in the app."
             )
             NotBuiltRow(
                 title: "End-of-focus sound",
+                systemImage: "speaker.wave.2", tint: .orange,
                 detail: "There is no sound yet; the timer ends silently."
             )
         } header: {
@@ -228,15 +318,21 @@ struct SettingsView: View {
 
     private var areasAndProjects: some View {
         Section {
-            NavigationLink("Manage Areas") { ManageAreasScreen() }
-            NavigationLink("Manage Projects") { ManageProjectsScreen() }
-            Picker("New project progress", selection: $projectProgress) {
+            NavigationLink { ManageAreasScreen() } label: {
+                SettingsRowLabel(title: "Manage Areas", systemImage: "square.grid.2x2", tint: .purple)
+            }
+            NavigationLink { ManageProjectsScreen() } label: {
+                SettingsRowLabel(title: "Manage Projects", systemImage: "folder", tint: .blue)
+            }
+            Picker(selection: $projectProgress) {
                 ForEach(
                     [ProjectProgressMethod.taskCount, .milestoneBased, .manual],
                     id: \.self
                 ) { method in
                     Text(method.settingsTitle).tag(method.rawValue)
                 }
+            } label: {
+                SettingsRowLabel(title: "New project progress", systemImage: "chart.bar", tint: .teal)
             }
         } header: {
             Text("Areas & Projects")
@@ -249,31 +345,47 @@ struct SettingsView: View {
 
     private var dataAndBackup: some View {
         Section {
-            LabeledContent("Newest backup", value: model.newestBackup?.text ?? "None yet")
-            NavigationLink("Backups and Restore") { BackupRestoreScreen() }
+            LabeledContent {
+                Text(model.newestBackup?.text ?? "None yet").foregroundStyle(.secondary)
+            } label: {
+                SettingsRowLabel(title: "Newest backup", systemImage: "clock.arrow.circlepath", tint: .blue)
+            }
+            NavigationLink { BackupRestoreScreen() } label: {
+                SettingsRowLabel(title: "Backups and Restore", systemImage: "arrow.counterclockwise.circle", tint: .blue)
+            }
             if let exportURL {
-                ShareLink("Export Data (JSON)", item: exportURL)
+                ShareLink(item: exportURL) { SettingsRowLabel(title: "Export Data (JSON)", systemImage: "square.and.arrow.up", tint: .green) }
             } else {
-                LabeledContent("Export Data (JSON)") {
+                LabeledContent {
                     Text("Preparing…").foregroundStyle(.secondary)
+                } label: {
+                    SettingsRowLabel(title: "Export Data (JSON)", systemImage: "square.and.arrow.up", tint: .green)
                 }
             }
             NotBuiltRow(
                 title: "Import Data",
+                systemImage: "square.and.arrow.down", tint: .gray,
                 detail: "Export works; importing an export back in is not built yet. Restoring a backup is the way back today."
             )
-            Picker("Keep deleted items in Trash", selection: $trashKeepDays) {
+            Picker(selection: $trashKeepDays) {
                 Text("7 days").tag(7)
                 Text("30 days").tag(30)
                 Text("90 days").tag(90)
                 Text("Never delete").tag(0)
+            } label: {
+                SettingsRowLabel(title: "Keep deleted items in Trash", systemImage: "trash", tint: .gray)
             }
             .onChange(of: trashKeepDays) { _, _ in
                 Task { await model.applyTrashRetention() }
             }
-            LabeledContent("Storage used", value: model.storageUsedText)
+            LabeledContent {
+                Text(model.storageUsedText).foregroundStyle(.secondary)
+            } label: {
+                SettingsRowLabel(title: "Storage used", systemImage: "internaldrive", tint: .indigo)
+            }
             NotBuiltRow(
                 title: "Delete All Data",
+                systemImage: "trash.fill", tint: .red,
                 detail: "Not built yet, on purpose: deleting everything needs a careful, complete implementation. Deleting the app removes its data and backups from this iPhone."
             )
         } header: {
@@ -287,23 +399,37 @@ struct SettingsView: View {
 
     private var comingLater: some View {
         Section {
-            Text("Notifications")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            NotBuiltRow(title: "Morning planning", value: "Off")
-            NotBuiltRow(title: "Evening review", value: "Off")
-            NotBuiltRow(title: "Deadline reminder", value: "1 hour before")
-            NotBuiltRow(title: "Routine reminders", value: "On")
-            NotBuiltRow(title: "Badge", value: "Off")
-            Text("Apple Calendar")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                SettingsIconBadge(systemImage: "bell", tint: .gray)
+                Text("Notifications")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            NotBuiltRow(title: "Morning planning",
+                systemImage: "sunrise", tint: .gray, value: "Off")
+            NotBuiltRow(title: "Evening review",
+                systemImage: "sunset", tint: .gray, value: "Off")
+            NotBuiltRow(title: "Deadline reminder",
+                systemImage: "bell.badge", tint: .gray, value: "1 hour before")
+            NotBuiltRow(title: "Routine reminders",
+                systemImage: "repeat", tint: .gray, value: "On")
+            NotBuiltRow(title: "Badge",
+                systemImage: "app.badge", tint: .gray, value: "Off")
+            HStack(spacing: 8) {
+                SettingsIconBadge(systemImage: "calendar", tint: .gray)
+                Text("Apple Calendar")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
             NotBuiltRow(
                 title: "Apple Calendar",
+                systemImage: "calendar", tint: .gray,
                 detail: "Showing your iPhone calendars here is not built yet. Events in the calendar today are the app's own records."
             )
-            NotBuiltRow(title: "Calendars shown", value: "None")
-            NotBuiltRow(title: "Sync direction", value: "Read-only")
+            NotBuiltRow(title: "Calendars shown",
+                systemImage: "eye", tint: .gray, value: "None")
+            NotBuiltRow(title: "Sync direction",
+                systemImage: "arrow.triangle.2.circlepath", tint: .gray, value: "Read-only")
         } header: {
             Text("Coming Later")
         } footer: {
@@ -315,24 +441,38 @@ struct SettingsView: View {
 
     private var aboutAndAdvanced: some View {
         Section {
-            LabeledContent("Version", value: versionText)
-            NavigationLink("Speed Test") { SpeedTestView() }
-            NavigationLink("Acknowledgements") { AcknowledgementsView() }
-            ShareLink("Export Diagnostics", item: model.diagnosticsText)
-            Button("Show Swipe Hint Again") {
+            LabeledContent {
+                Text(versionText).foregroundStyle(.secondary)
+            } label: {
+                SettingsRowLabel(title: "Version", systemImage: "info.circle", tint: .gray)
+            }
+            NavigationLink { SpeedTestView() } label: {
+                SettingsRowLabel(title: "Speed Test", systemImage: "gauge", tint: .orange)
+            }
+            NavigationLink { AcknowledgementsView() } label: {
+                SettingsRowLabel(title: "Acknowledgements", systemImage: "doc.text", tint: .brown)
+            }
+            ShareLink(item: model.diagnosticsText) { SettingsRowLabel(title: "Export Diagnostics", systemImage: "wrench.and.screwdriver", tint: .indigo) }
+            Button {
                 AppSettings.resetHints()
                 hintResetDone = true
+            } label: {
+                SettingsRowLabel(title: "Show Swipe Hint Again", systemImage: "hand.draw", tint: .orange)
             }
             if hintResetDone {
                 Text("The first card in Today will nudge left once, showing the swipe.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Button("Reset Hints", role: .destructive) {
+            Button(role: .destructive) {
                 confirmsResetHints = true
+            } label: {
+                SettingsRowLabel(title: "Reset Hints", systemImage: "arrow.counterclockwise", tint: .red)
             }
-            Button("Reset All Settings", role: .destructive) {
+            Button(role: .destructive) {
                 confirmsResetSettings = true
+            } label: {
+                SettingsRowLabel(title: "Reset All Settings", systemImage: "arrow.counterclockwise.circle", tint: .red)
             }
         } header: {
             Text("About & Advanced")
@@ -381,7 +521,13 @@ private struct SpeedTestView: View {
     var body: some View {
         List {
             Section {
-                Button(isRunning ? "Measuring…" : "Start") { run() }.disabled(isRunning)
+                Button { run() } label: {
+                    SettingsRowLabel(
+                        title: isRunning ? "Measuring…" : "Start",
+                        systemImage: "play.fill", tint: .green
+                    )
+                }
+                .disabled(isRunning)
             } footer: {
                 Text("Uses 10,000 invented tasks in a separate place and removes them afterwards. Your own tasks are not touched. Takes up to a minute.")
             }
@@ -406,6 +552,7 @@ private struct SpeedTestView: View {
                 }
             }
         }
+        .settingsPaperList()
         .navigationTitle("Speed Test")
     }
 
@@ -486,14 +633,17 @@ struct SwipeSettingsView: View {
             }
 
             Section {
-                Button("Reset Swipe Actions to Defaults", role: .destructive) {
+                Button(role: .destructive) {
                     reset()
-                }
+                } label: {
+                SettingsRowLabel(title: "Reset Swipe Actions to Defaults", systemImage: "arrow.counterclockwise", tint: .red)
+            }
                 .frame(minHeight: 44)
             } footer: {
                 Text("A short swipe is about a quarter of the card's width; keep going for the long swipe, and the card shows which action will run — a quick flick counts too, and flicking back cancels. An action that does not apply to a card (Archive on an open task, Focus on a completed one) does nothing on that card; deleting a repeating occurrence skips it instead of deleting the series. Everything a card can do, including Archive and Reschedule…, is always in its long-press menu. Events and work blocks do not swipe. Delete always goes to Trash, and swipe actions offer Undo for a few seconds.")
             }
         }
+        .settingsPaperList()
         .navigationTitle("Swipe Actions")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -526,9 +676,10 @@ struct SwipeSettingsView: View {
     ) -> some View {
         let kind = SwipeActionKind(rawValue: selection.wrappedValue) ?? .none
         return HStack(spacing: 10) {
-            Image(systemName: direction == .left ? "arrow.left" : "arrow.right")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+            SettingsIconBadge(
+                systemImage: direction == .left ? "arrow.left" : "arrow.right",
+                tint: .secondary
+            )
             Text(tier.title)
                 .frame(width: 96, alignment: .leading)
             Image(systemName: "arrow.right")

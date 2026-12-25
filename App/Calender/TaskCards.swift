@@ -139,9 +139,15 @@ struct TaskCardView: View {
             .accessibilityLabel(task.isCompleted ? "Reopen \(task.title)" : "Complete \(task.title)")
             .appSensoryFeedback(.success, trigger: task.isCompleted)
 
-            VStack(alignment: .leading, spacing: 5) {
+            // Typography: title is body text (never Didot — that is
+            // for display sizes like the project chapter title);
+            // meta sits tight under it with tabular figures so
+            // dates/times/counts don't jitter; area + project form
+            // one quiet context line below.
+            VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
                     .font(.body.weight(.medium))
+                    .lineSpacing(1)
                     .strikethrough(task.isCompleted)
                     .foregroundStyle(task.isCompleted ? .secondary : .primary)
                     .animation(Motion.smooth(reduceMotion: reduceMotion), value: task.isCompleted)
@@ -150,13 +156,16 @@ struct TaskCardView: View {
                         .font(.subheadline)
                         .foregroundStyle(isOverdue ? AnyShapeStyle(Color.overdue) : AnyShapeStyle(.secondary))
                         .monospacedDigit()
+                        .lineLimit(2)
                 }
+                contextLine
                 if !tags.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(tags, id: \.text) { tag in
                             TagPill(text: tag.text, systemImage: tag.symbol, color: tag.color)
                         }
                     }
+                    .padding(.top, 3)
                 }
             }
             .padding(.vertical, preferences.cardDensity.cardVerticalPadding)
@@ -169,7 +178,7 @@ struct TaskCardView: View {
                     Task { await model.startFocus(on: task.id, minutes: minutes) }
                 } label: {
                     Image(systemName: "timer")
-                        .font(.body.weight(.medium))
+                        .font(.body.weight(.light))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -212,14 +221,56 @@ struct TaskCardView: View {
         let color: Color
     }
 
+    /// Area dot + area name, then the project: one context line with
+    /// a clear hierarchy (area leads in its color, project follows
+    /// quieter) instead of two equal pills. The dot is decorative;
+    /// both names stay as text for VoiceOver.
+    @ViewBuilder
+    private var contextLine: some View {
+        let project = showsProject ? model.project(task.projectID) : nil
+        if category != nil || project != nil {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(
+                        category.map { Color.fill(hex: $0.colorHex) }
+                            ?? project.map { Color.fill(hex: $0.colorHex) }
+                            ?? Color.secondary
+                    )
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                if let category {
+                    Text(category.name)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.text(hex: category.colorHex))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+                if category != nil, project != nil {
+                    Text("›")
+                        .font(.caption.weight(.light))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                if let project {
+                    HStack(spacing: 3) {
+                        Image(systemName: "folder")
+                            .font(.caption2.weight(.light))
+                            .accessibilityHidden(true)
+                        Text(project.title)
+                            .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 3)
+        }
+    }
+
+    /// Pills are now only for state that needs flagging (priority,
+    /// waiting-for); area/project live in `contextLine` above.
     private var tags: [Tag] {
         var tags: [Tag] = []
-        if let category {
-            tags.append(Tag(text: category.name, symbol: nil, color: Color.text(hex: category.colorHex)))
-        }
-        if showsProject, let project = model.project(task.projectID) {
-            tags.append(Tag(text: project.title, symbol: "folder", color: Color.text(hex: project.colorHex)))
-        }
         if task.priority == .high || task.priority == .urgent {
             tags.append(Tag(
                 text: task.priority.label, symbol: "exclamationmark",
@@ -399,9 +450,10 @@ struct OccurrenceCardView: View {
             )
             .appSensoryFeedback(.success, trigger: occurrence.isCompleted)
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(occurrence.title)
                     .font(.body.weight(.medium))
+                    .lineSpacing(1)
                     .strikethrough(occurrence.isCompleted)
                     .foregroundStyle(occurrence.isCompleted ? .secondary : .primary)
                     .animation(Motion.smooth(reduceMotion: reduceMotion), value: occurrence.isCompleted)
@@ -409,6 +461,7 @@ struct OccurrenceCardView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(2)
                 HStack(spacing: 6) {
                     TagPill(text: "Repeats", systemImage: "repeat")
                     if streak > 0 {
@@ -421,6 +474,7 @@ struct OccurrenceCardView: View {
                         TagPill(text: "Paused", systemImage: "pause.circle")
                     }
                 }
+                .padding(.top, 3)
             }
             .padding(.vertical, preferences.cardDensity.cardVerticalPadding)
 
@@ -430,7 +484,7 @@ struct OccurrenceCardView: View {
                 showsRecurrence = true
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .font(.body.weight(.medium))
+                    .font(.body.weight(.light))
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -505,6 +559,7 @@ struct EntryCardView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.body.weight(.medium))
+                    .lineSpacing(1)
                     .strikethrough(isDone)
                     .foregroundStyle(isDone ? .secondary : .primary)
                 Text(time)

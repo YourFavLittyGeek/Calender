@@ -877,7 +877,8 @@ struct CalendarRoom: View {
                 dayCell(
                     selectedDay.startOfWeek(firstWeekday: preferences.resolvedFirstWeekday)
                         .adding(days: offset),
-                    inMonth: true
+                    inMonth: true,
+                    inWeekStrip: true
                 )
             }
         }
@@ -1005,7 +1006,7 @@ struct CalendarRoom: View {
         .frame(width: size + 6, height: size + 6)
     }
 
-    private func dayCell(_ day: LocalDay, inMonth: Bool) -> some View {
+    private func dayCell(_ day: LocalDay, inMonth: Bool, inWeekStrip: Bool = false) -> some View {
         let isSelected = day == selectedDay
         let isToday = day == model.todayDay
         let dayTile = inMonth ? tile(on: day) : nil
@@ -1023,7 +1024,9 @@ struct CalendarRoom: View {
             VStack(spacing: 0) {
                 ZStack {
                     if isSelected, !isToday {
-                        Circle().fill(Color.pill).frame(width: 32, height: 32)
+                        Circle()
+                            .fill(inWeekStrip ? Color.primary.opacity(0.12) : Color.pill)
+                            .frame(width: 32, height: 32)
                     }
                     if let dayTile {
                         tileView(dayTile, day: day)
@@ -1051,11 +1054,34 @@ struct CalendarRoom: View {
                             .foregroundStyle(inMonth ? Color.primary : Color.secondary.opacity(0.5))
                     }
                 }
+                .overlay {
+                    if inWeekStrip, isSelected {
+                        if dayTile != nil {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(
+                                    isToday ? Color.overdue : Color.primary,
+                                    lineWidth: 1.6
+                                )
+                                .frame(width: 36, height: 36)
+                        } else {
+                            Circle()
+                                .strokeBorder(
+                                    isToday ? Color.overdue : Color.primary,
+                                    lineWidth: 1.6
+                                )
+                                .frame(width: 36, height: 36)
+                        }
+                    }
+                }
                 .frame(height: 35)
                 Text(isToday ? "TODAY" : " ")
                     .font(.system(size: 6.5, weight: .semibold))
                     .tracking(0.8)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(
+                        inWeekStrip && isToday
+                            ? AnyShapeStyle(Color.overdue)
+                            : AnyShapeStyle(.secondary)
+                    )
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .frame(minWidth: 0, maxWidth: .infinity)
@@ -1362,7 +1388,9 @@ struct CalendarRoom: View {
                                 .clipped()
                             ZStack(alignment: .topLeading) {
                                 if !isWorkingHour(hour, working: working, dayStart: dayStart) {
-                                    HatchPattern()
+                                    // Softer than the shared pattern:
+                                    // off-hours recede behind blocks.
+                                    HatchPattern().opacity(0.5)
                                 }
                                 Rectangle()
                                     .fill(Color.hairline)
@@ -1398,12 +1426,13 @@ struct CalendarRoom: View {
                                 .truncationMode(.tail)
                                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                         }
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                        .background(Color.card.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Color.card.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                                .strokeBorder(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1.1, dash: [4, 4]))
                         }
                         .contentShape(Rectangle())
                     }
@@ -1414,14 +1443,24 @@ struct CalendarRoom: View {
                 }
 
                 if selectedDay == model.todayDay {
-                    let nowMinutes = minutes(Date())
+                    let now = Date()
+                    let nowMinutes = minutes(now)
                     if nowMinutes >= startHour * 60, nowMinutes < endHour * 60 {
-                        HStack(spacing: 6) {
-                            Circle().fill(Color.overdue).frame(width: 7, height: 7)
+                        HStack(spacing: 5) {
+                            Text(now.formatted(date: .omitted, time: .shortened))
+                                .font(.caption2.monospaced().weight(.semibold))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Color.overdue, in: Capsule())
                             Rectangle().fill(Color.overdue).frame(height: 1.5)
                         }
-                        .padding(.leading, 50)
-                        .offset(y: CGFloat(nowMinutes - startHour * 60) / 60 * hourHeight)
+                        .padding(.leading, 1)
+                        // Center the pill on the line's minute.
+                        .offset(y: CGFloat(nowMinutes - startHour * 60) / 60 * hourHeight - 8)
                         .accessibilityHidden(true)
                     }
                 }
@@ -1471,7 +1510,10 @@ struct CalendarRoom: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(
+            conflicts ? Color.overdue.opacity(0.10) : color.opacity(0.16),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(

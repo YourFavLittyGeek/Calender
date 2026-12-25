@@ -6,6 +6,10 @@ final class CalenderUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
+        // Skips the one-time welcome sheet, which would otherwise
+        // cover the rooms on a fresh install. The argument stays set
+        // across terminate/launch within a test.
+        app.launchArguments = ["-uiTesting"]
         app.launch()
     }
 
@@ -33,6 +37,19 @@ final class CalenderUITests: XCTestCase {
             }
         }
         XCTAssertTrue(element.exists && element.isHittable, "\(element)", line: line)
+    }
+
+
+    /// Settings lives behind the one round Menu button now:
+    /// Menu → Settings, and Done returns to the rooms.
+    private func openSettings() {
+        let menu = app.buttons["Menu"].firstMatch
+        wait(menu)
+        menu.tap()
+        let settings = app.buttons["Settings"].firstMatch
+        wait(settings)
+        settings.tap()
+        wait(app.navigationBars["Settings"])
     }
 
     private func addTask(_ text: String) {
@@ -124,9 +141,7 @@ final class CalenderUITests: XCTestCase {
     }
 
     func testSettingsShowsSwipeActions() {
-        let settings = app.buttons["Settings"].firstMatch
-        wait(settings)
-        settings.tap()
+        openSettings()
         let swipeActions = app.buttons["Swipe Actions"].firstMatch
         scrollTo(swipeActions)
         swipeActions.tap()
@@ -145,9 +160,7 @@ final class CalenderUITests: XCTestCase {
     }
 
     func testSpeedTestFinishesAndLeavesNoTasks() {
-        let settings = app.buttons["Settings"].firstMatch
-        wait(settings)
-        settings.tap()
+        openSettings()
         scrollTo(app.buttons["Speed Test"].firstMatch)
         keepPicture("Settings")
         app.buttons["Speed Test"].firstMatch.tap()
@@ -165,9 +178,7 @@ final class CalenderUITests: XCTestCase {
     /// Every section of the settings design is presented, in order,
     /// including the not-built-yet ones.
     func testSettingsPresentsEverySection() {
-        let settings = app.buttons["Settings"].firstMatch
-        wait(settings)
-        settings.tap()
+        openSettings()
         wait(app.navigationBars["Settings"])
         // General, at the top.
         let appearance = app.buttons.matching(
@@ -200,7 +211,7 @@ final class CalenderUITests: XCTestCase {
     /// The simulator has to be dark already, as app.yml does it: switching it from here had no effect.
     func testDarkModeAndLargeText() throws {
         app.terminate()
-        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launchArguments = ["-uiTesting", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
         wait(app.navigationBars["Today"])
         keepPicture("Dark, large text")
