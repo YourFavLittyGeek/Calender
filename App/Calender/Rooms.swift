@@ -2,128 +2,165 @@ import SwiftUI
 import Domain
 import Application
 
-/// Whether this room's Settings sheet is covering it. Today uses it so
-/// the one-time swipe peek plays after Settings closes, not behind it.
-private struct SettingsSheetPresentedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var settingsSheetPresented: Bool {
-        get { self[SettingsSheetPresentedKey.self] }
-        set { self[SettingsSheetPresentedKey.self] = newValue }
-    }
-}
-
-/// The frame that all rooms share: its own navigation stack, the page
-/// color, and Settings in the top corner. Adding a task lives on the
-/// floating + button in `RootView`, so it is reachable from every room
-/// without reaching for the top of the screen.
-struct RoomFrame<Content: View>: View {
+/// The frame that all rooms share.
+private struct RoomFrame<Content: View>: View {
     let title: String
+    var plansToday = false
     @ViewBuilder let content: Content
-    @State private var showsSettings = false
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPanel) private var open
 
     var body: some View {
         NavigationStack {
             content
-                .environment(\.settingsSheetPresented, showsSettings)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.page.ignoresSafeArea())
+                .onPage()
                 .navigationTitle(title)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Settings", systemImage: "gearshape") { showsSettings = true }
-                            .accessibilityLabel("Settings")
+                        Menu("Menu", systemImage: "line.3.horizontal") {
+                            Button(inboxTitle, systemImage: "tray") { open(.inbox) }
+                            Button("Search", systemImage: "magnifyingglass") { open(.search) }
+                            Button("Archive", systemImage: "archivebox") { open(.archive) }
+                            Button("Trash", systemImage: "trash") { open(.trash) }
+                            Divider()
+                            Button("Settings", systemImage: "gearshape") { open(.settings) }
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Add Task", systemImage: "plus") { open(.add(plansToday: plansToday)) }
                     }
                 }
         }
-        .sheet(isPresented: $showsSettings) { SettingsView() }
+    }
+
+    private var inboxTitle: String {
+        let count = model.today?.inboxCount ?? 0
+        return count == 0 ? "Inbox" : "Inbox (\(count))"
     }
 }
 
-// MARK: - Shared text
+// MARK: - Areas
 
-extension Deadline {
-    var text: String {
-        switch due {
-        case .moment(let date): date.formatted(date: .abbreviated, time: .shortened)
-        case .day(let day): day.text
-        }
-    }
+struct AreasRoom: View {
+    @Environment(AppModel.self) private var model
 
-    /// The local day this deadline falls on.
-    var day: LocalDay {
-        switch due {
-        case .moment(let date): LocalDay(containing: date, in: .current)
-        case .day(let day): day
-        }
-    }
-}
-
-extension LocalDay {
-    /// "25 Dec 2026" in the user's format.
-    var text: String { start(in: .current).formatted(date: .abbreviated, time: .omitted) }
-
-    /// "Thu 25 Dec".
-    var shortText: String {
-        start(in: .current).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-    }
-
-    /// "December 2026".
-    var monthText: String {
-        start(in: .current).formatted(.dateTime.month(.wide).year())
-    }
-
-    /// The Monday of this day's week.
-    var mondayOfWeek: LocalDay {
-        startOfWeek(firstWeekday: .monday)
-    }
-
-    /// The first day of this day's week, for the Settings first weekday.
-    func startOfWeek(firstWeekday: Weekday) -> LocalDay {
-        adding(days: -((weekday.rawValue - firstWeekday.rawValue + 7) % 7))
-    }
-
-    /// The first day of this day's month.
-    var firstOfMonth: LocalDay {
-        // Safe: the first of a real month is always a real day.
-        try! LocalDay(year: year, month: month, day: 1)
-    }
-
-    func addingMonths(_ months: Int) -> LocalDay {
-        let total = (year * 12 + (month - 1)) + months
-        let newYear = total / 12
-        let newMonth = total % 12 + 1
-        let newDay = min(day, LocalDay.daysInMonth(newMonth, year: newYear))
-        // Safe: clamped to a real day of that month.
-        return try! LocalDay(year: newYear, month: newMonth, day: newDay)
-    }
-}
-
-extension Date {
-    var timeText: String { formatted(date: .omitted, time: .shortened) }
-
-    func rangeText(to end: Date) -> String {
-        (min(self, end)..<max(self, end)).formatted(date: .omitted, time: .shortened)
-    }
-}
-
-/// "45m", "1h", "1h 30m".
-func durationText(_ seconds: TimeInterval) -> String {
-    let minutes = Int((seconds / 60).rounded())
-    if minutes < 60 { return "\(minutes)m" }
-    let hours = minutes / 60, rest = minutes % 60
-    return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
-}
-
-extension Priority {
-    var label: String {
-        switch self {
-        case .low: "Low"
-        case .medium: "Medium"
-        case .high: "High"
-        case .urgent: "Urgent"
+    var body: some View {
+        RoomFrame(title: "Areas") {
+            List {
+                Section("All open tasks") {
+                    ForEach(model.openTasks) { TaskRowView(task: $0.task) }
+                }
+                .listRowBackground(Color.card)
+            }
+            .overlay {
+                if model.openTasks.isEmpty {
+                    ContentUnavailableView("No open tasks", systemImage: "tray", description: Text("Projects and routines come in a later version."))
+                }
+            }
         }
     }
 }
+
+// MARK: - Today
+
+struct TodayRoom: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        RoomFrame(title: "Today", plansToday: true) {
+            List {
+                if let today = model.today {
+                    group("Overdue", today.overdue.indices) { index in
+                        switch today.overdue[index] {
+                        case .task(let row): TaskRowView(task: row.task)
+                        case .occurrence(let row): EntryRow(entry: .occurrence(row))
+                        }
+                    }
+                    group("Schedule", today.schedule.indices) { EntryRow(entry: today.schedule[$0]) }
+                    group("To do", today.toDo.indices) { TaskRowView(task: today.toDo[$0].task) }
+                    group("Tomorrow", today.tomorrow.indices) { EntryRow(entry: today.tomorrow[$0]) }
+                    group("Coming up", today.comingUp.indices) { TaskRowView(task: today.comingUp[$0].task) }
+                    group("Done", today.done.indices) { TaskRowView(task: today.done[$0].task) }
+                    if !today.unreadable.isEmpty {
+                        Text("\(today.unreadable.count) repeating items cannot be shown by this version.").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .overlay {
+                if isEmpty {
+                    ContentUnavailableView("Nothing for today", systemImage: "checkmark.circle", description: Text("Tap + to add a task."))
+                }
+            }
+        }
+    }
+
+    private var isEmpty: Bool {
+        guard let today = model.today else { return false }
+        return today.overdue.isEmpty && today.schedule.isEmpty && today.toDo.isEmpty && today.tomorrow.isEmpty
+            && today.comingUp.isEmpty && today.done.isEmpty && today.unreadable.isEmpty
+    }
+
+    @ViewBuilder
+    private func group(_ title: String, _ indices: Range<Int>, @ViewBuilder row: @escaping (Int) -> some View) -> some View {
+        if !indices.isEmpty {
+            Section(title) { ForEach(indices, id: \.self) { row($0) } }.listRowBackground(Color.card)
+        }
+    }
+}
+
+/// An event, a work block or an occurrence, by time.
+private struct EntryRow: View {
+    let entry: Today.Entry
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).strikethrough(isDone).foregroundStyle(isDone ? .secondary : .primary)
+                Text(time).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Spacer()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var title: String {
+        switch entry {
+        case .event(let event): event.title
+        case .block(let block, _): block.title
+        case .occurrence(let row): row.title
+        }
+    }
+
+    private var isDone: Bool {
+        switch entry {
+        case .event: false
+        case .block(_, let isDone): isDone
+        case .occurrence(let row): row.occurrence.isCompleted
+        }
+    }
+
+    private var time: String {
+        func range(_ start: Date, _ end: Date) -> String {
+            (min(start, end)..<max(start, end)).formatted(date: .omitted, time: .shortened)
+        }
+        switch entry {
+        case .event(let event):
+            if case .timed(let start, let end) = event.timing { return range(start, end) }
+            return "All day"
+        case .block(let block, _): return range(block.startDate, block.endDate)
+        case .occurrence(let row): return row.occurrence.effectiveDate.formatted(date: .omitted, time: .shortened)
+        }
+    }
+}
+
+// MARK: - Calendar
+
+struct CalendarRoom: View {
+    var body: some View {
+        RoomFrame(title: "Calendar") {
+            ContentUnavailableView("Not built yet", systemImage: "calendar", description: Text("The calendar comes in a later version."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+

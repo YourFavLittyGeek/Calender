@@ -20,21 +20,6 @@ final class CalenderUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "\(element)", line: line)
     }
 
-    /// Settings is a long list now; scroll it until the row can be tapped.
-    /// No coordinate swipes: the list itself is swiped.
-    private func scrollTo(_ element: XCUIElement, line: UInt = #line) {
-        for _ in 0..<20 {
-            if element.exists, element.isHittable { return }
-            let list = app.collectionViews.firstMatch
-            if list.exists {
-                list.swipeUp()
-            } else {
-                app.swipeUp()
-            }
-        }
-        XCTAssertTrue(element.exists && element.isHittable, "\(element)", line: line)
-    }
-
     private func addTask(_ text: String) {
         let add = app.buttons["Add Task"].firstMatch
         wait(add)
@@ -47,56 +32,81 @@ final class CalenderUITests: XCTestCase {
         app.buttons["Save"].tap()
     }
 
+    private func openFromMenu(_ name: String) {
+        let menu = app.buttons["Menu"].firstMatch
+        wait(menu)
+        menu.tap()
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        wait(item)
+        item.tap()
+        wait(app.navigationBars[name])
+    }
+
+    /// Creates a task, finds it, moves it to Trash, and brings it back, once with Undo and once from Trash.
+    func testMenuSearchTrashAndUndo() {
+        let title = "Pay rent \(Int.random(in: 1_000...9_999))"
+        addTask(title + " @household")
+        let actions = app.buttons["Actions for \(title)"].firstMatch
+        wait(actions)
+        openFromMenu("Search")
+        app.textFields["search-text"].tap()
+        app.textFields["search-text"].typeText(String(title.suffix(4)))
+        wait(actions)
+        XCTAssertTrue(app.staticTexts["Household"].firstMatch.exists)
+        keepPicture("Search")
+        app.buttons["Done"].firstMatch.tap()
+
+        actions.tap()
+        wait(app.buttons["Move to Trash"])
+        keepPicture("Task menu")
+        app.buttons["Move to Trash"].tap()
+        wait(app.staticTexts["Moved to Trash"])
+        keepPicture("Undo")
+        app.buttons["Undo"].tap()
+        wait(actions)
+
+        actions.tap()
+        wait(app.buttons["Move to Trash"])
+        app.buttons["Move to Trash"].tap()
+        openFromMenu("Trash")
+        let restore = app.buttons["Restore \(title)"]
+        wait(restore)
+        keepPicture("Trash")
+        restore.tap()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 10))
+        app.buttons["Done"].firstMatch.tap()
+        wait(actions)
+
+        for name in ["Inbox", "Archive"] {
+            openFromMenu(name)
+            keepPicture(name)
+            app.buttons["Done"].firstMatch.tap()
+        }
+    }
+
+    func testWorkingHoursAreKept() {
+        openFromMenu("Settings")
+        app.buttons["Working Hours"].tap()
+        wait(app.switches["Monday"])
+        keepPicture("Working hours")
+        app.buttons["Save"].tap()
+        wait(app.buttons["Speed Test"])
+        app.buttons["Working Hours"].tap()
+        wait(app.switches["Monday"])
+        XCTAssertFalse(app.staticTexts["You have not set working hours yet. This is a suggestion until you save it."].exists)
+    }
+
     func testRoomsBySwipeAndByBar() {
         wait(app.navigationBars["Today"])
         app.buttons["room-Calendar"].tap()
-        wait(app.navigationBars["Calendar"])
-        // The calendar is built: month/week switch, page flip, unscheduled tray.
-        wait(app.buttons["Month"])
-        wait(app.buttons["Week"])
-        wait(app.buttons["Next month"])
-        wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'UNSCHEDULED'")).firstMatch)
+        wait(app.staticTexts["Not built yet"])
         keepPicture("Calendar")
         app.buttons["room-Areas"].tap()
         wait(app.navigationBars["Areas"])
-        keepPicture("Areas")
         app.swipeLeft()
         XCTAssertTrue(app.buttons["room-Today"].waitForExistence(timeout: 5))
         expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.buttons["room-Today"])
         waitForExpectations(timeout: 10)
-    }
-
-    func testCalendarFlipsMonthsAndWeeks() {
-        wait(app.navigationBars["Today"])
-        app.buttons["room-Calendar"].tap()
-        wait(app.navigationBars["Calendar"])
-        app.buttons["Next month"].tap()
-        app.buttons["Previous month"].tap()
-        app.buttons["Week"].tap()
-        wait(app.buttons["Next week"])
-        app.buttons["Next week"].tap()
-        app.buttons["Go to today"].tap()
-        keepPicture("Calendar week")
-        app.buttons["Month"].tap()
-        wait(app.buttons["Next month"])
-    }
-
-    func testQuickCaptureShowsWhatWasUnderstood() {
-        wait(app.navigationBars["Today"])
-        let add = app.buttons["Add Task"].firstMatch
-        wait(add)
-        add.tap()
-        let field = app.textFields["task-text"]
-        wait(field)
-        field.tap()
-        field.typeText("Call Mia tomorrow at 3pm for 30 min")
-        // Parsed parts appear as pills before anything is saved.
-        let scheduled = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH 'Scheduled'")
-        ).firstMatch
-        wait(scheduled)
-        keepPicture("Quick capture")
-        app.buttons["Cancel"].tap()
     }
 
     func testATaskIsStillThereAfterTheAppWasEnded() {
@@ -109,48 +119,18 @@ final class CalenderUITests: XCTestCase {
         app.launch()
         wait(complete)
         complete.tap()
-        // Completed tasks live in the drawer; open it to reopen.
-        let showCompleted = app.buttons["Show completed tasks"].firstMatch
-        wait(showCompleted)
-        showCompleted.tap()
         wait(app.buttons["Reopen \(title)"].firstMatch)
         app.terminate()
         app.launch()
-        let showCompletedAgain = app.buttons["Show completed tasks"].firstMatch
-        wait(showCompletedAgain)
-        showCompletedAgain.tap()
         wait(app.buttons["Reopen \(title)"].firstMatch)
         keepPicture("Done")
     }
 
-    func testSettingsShowsSwipeActions() {
-        let settings = app.buttons["Settings"].firstMatch
-        wait(settings)
-        settings.tap()
-        let swipeActions = app.buttons["Swipe Actions"].firstMatch
-        scrollTo(swipeActions)
-        swipeActions.tap()
-        wait(app.navigationBars["Swipe Actions"])
-        // Four slots: a short and a long swipe in each direction, each
-        // automatic on release. No revealed buttons anywhere.
-        XCTAssertTrue(app.staticTexts["Swipe left (right to left)"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Swipe right (left to right)"].exists)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Short swipe'")).firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Long swipe'")).firstMatch.exists)
-        scrollTo(app.buttons["Reset Swipe Actions to Defaults"].firstMatch)
-        keepPicture("Swipe Actions")
-        app.navigationBars.buttons["Settings"].firstMatch.tap()
-        app.buttons["Done"].tap()
-        wait(app.navigationBars["Today"])
-    }
-
     func testSpeedTestFinishesAndLeavesNoTasks() {
-        let settings = app.buttons["Settings"].firstMatch
-        wait(settings)
-        settings.tap()
-        scrollTo(app.buttons["Speed Test"].firstMatch)
+        openFromMenu("Settings")
+        wait(app.buttons["Speed Test"])
         keepPicture("Settings")
-        app.buttons["Speed Test"].firstMatch.tap()
+        app.buttons["Speed Test"].tap()
         wait(app.buttons["Start"])
         app.buttons["Start"].tap()
         XCTAssertTrue(app.buttons["Share Results"].waitForExistence(timeout: 180))
@@ -162,41 +142,6 @@ final class CalenderUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Invented task'")).count, 0)
     }
 
-    /// Every section of the settings design is presented, in order,
-    /// including the not-built-yet ones.
-    func testSettingsPresentsEverySection() {
-        let settings = app.buttons["Settings"].firstMatch
-        wait(settings)
-        settings.tap()
-        wait(app.navigationBars["Settings"])
-        // General, at the top.
-        let appearance = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH 'Appearance'")
-        ).firstMatch
-        scrollTo(appearance)
-        keepPicture("Settings top")
-        // One working row per later section, in the approved order:
-        // General, Today & Capture, Calendar & Scheduling, Focus,
-        // Areas & Projects, Data & Backup, Coming Later,
-        // About & Advanced.
-        for name in [
-            "Swipe Actions", "Working Hours", "Manage Areas",
-            "Backups and Restore"
-        ] {
-            scrollTo(app.buttons[name].firstMatch)
-        }
-        scrollTo(app.staticTexts["Coming Later"].firstMatch)
-        scrollTo(app.buttons["Speed Test"].firstMatch)
-        // Not-built-yet components are presented and say so.
-        let notBuilt = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'Not built yet'")
-        ).firstMatch
-        XCTAssertTrue(notBuilt.exists)
-        keepPicture("Settings bottom")
-        app.buttons["Done"].tap()
-        wait(app.navigationBars["Today"])
-    }
-
     /// The simulator has to be dark already, as app.yml does it: switching it from here had no effect.
     func testDarkModeAndLargeText() throws {
         app.terminate()
@@ -206,6 +151,8 @@ final class CalenderUITests: XCTestCase {
         keepPicture("Dark, large text")
         XCTAssertLessThan(try pageBrightness(), 0.05, "Not dark. Was the simulator switched to dark?")
         for name in ["room-Areas", "room-Today", "room-Calendar"] { XCTAssertTrue(app.buttons[name].isHittable, name) }
+        openFromMenu("Settings")
+        keepPicture("Settings, dark, large text")
     }
 
     /// Of a point at the left edge, halfway down, where only the page is: 0 is black, 1 is white.

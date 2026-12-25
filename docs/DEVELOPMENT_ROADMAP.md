@@ -18,7 +18,8 @@
 | C3 task lifecycle, focus | **Merged** ([rules](c3-lifecycle.md)) |
 | C4 lists, search, typed entries | **Merged** ([rules](c4-lists-and-entry.md)) |
 | S1 database, with backups and export (C8) | Merged ([rules](s1-storage.md)). Speed on an iPhone is open |
-| App project | First version built ([app](app.md)). Merging awaits your approval |
+| App project | First version merged ([app](app.md)). Not yet run on an iPhone |
+| Interface 1: colors, menu, search, Archive, Trash, undo | Built ([app](app.md)). Merging awaits your approval |
 | Interface | **Three rooms,** decided on 25 December 2026: Areas, Today, Calendar. See [decisions](CORE_UI_BINDING_MATRIX.md#decisions-of-25-december-2026) |
 
 ## The order
@@ -202,6 +203,5 @@ Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked
 
 ## Next steps
 
-1. Your approval to merge the app project.
-2. The speed test on your iPhone, which completes S1.
-3. Whether you have a [paid developer membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.
+1. The speed test on your iPhone, which completes S1.
+2. Whether you have a [paid developer membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.

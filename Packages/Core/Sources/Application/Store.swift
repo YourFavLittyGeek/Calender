@@ -33,6 +33,8 @@ public protocol PlanningRepository: Sendable {
     // Reading
     func record(_ id: RecordID) async throws -> Versioned<Record>?
     func records(_ query: RecordQuery, after cursor: PageCursor?, limit: Int) async throws -> Page<Record>
+    /// How many tasks are `TaskItem.isUnorganized` and have no work block outside Trash.
+    func unorganizedTaskCount() async throws -> Int
 
     // Writing
     @discardableResult
@@ -102,12 +104,14 @@ public struct TaskFilter: Equatable, Sendable {
         case any
         case none
         case to(UUID)
+        case toAny(Set<UUID>)
 
         func matches(_ id: UUID?) -> Bool {
             switch self {
             case .any: true
             case .none: id == nil
             case .to(let wanted): id == wanted
+            case .toAny(let wanted): id.map(wanted.contains) ?? false
             }
         }
     }
@@ -139,11 +143,40 @@ public struct TaskFilter: Equatable, Sendable {
     }
 }
 
+public extension TaskItem {
+    /// The earliest moment at which the planned day or the deadline of an open task begins, wherever you are. The distant
+    /// past if it repeats. Nil without any of them, and for a completed task.
+    var mattersFrom: Date? {
+        func start(_ day: LocalDay) -> Date { day.start(in: .gmt) - 86_400 }
+        if isCompleted { return nil }
+        if schedule != nil { return .distantPast }
+        let due = deadline.map { deadline in
+            switch deadline.due {
+            case .moment(let date): date
+            case .day(let day): start(day)
+            }
+        }
+        return [due, plannedDay.map(start)].compactMap { $0 }.min()
+    }
+
+    /// Open, current, and without project, category, parent, deadline, planned day and repetition.
+    var isUnorganized: Bool {
+        !isCompleted && archivedAt == nil && deletedAt == nil && projectID == nil && categoryID == nil && parentTaskID == nil
+            && mattersFrom == nil
+    }
+}
+
 /// Each query returns one kind of record, in a fixed order. Only `tasks`, `projects`, `routines` and `categories` can show
 /// what is in Trash; the others leave it out.
 public enum RecordQuery: Equatable, Sendable {
     /// By `sortOrder`.
     case tasks(TaskFilter)
+    /// Current ones whose `mattersFrom` is earlier. By `sortOrder`.
+    case openTasks(mattersBefore: Date)
+    /// Current ones, from the start of the interval until before its end. By `sortOrder`.
+    case tasksCompleted(DateInterval)
+    /// Those of these tasks that are not in Trash. By `sortOrder`.
+    case tasksWithIDs(Set<UUID>)
     /// Oldest first.
     case projects(Place)
     /// By `sortOrder`.
@@ -154,10 +187,13 @@ public enum RecordQuery: Equatable, Sendable {
     case categories(Place)
     /// What a task depends on, and what depends on it.
     case dependencies(taskID: UUID)
+    /// What these tasks depend on.
+    case dependenciesOf(Set<UUID>)
     case allDependencies
     /// By start. Those that share time with the interval, not only touch it.
     case workBlocks(DateInterval)
     case workBlocksOfTask(UUID)
+    case workBlocksOfTasks(Set<UUID>)
     /// Those that name the project itself.
     case workBlocksOfProject(UUID)
     /// By start. All-day events take up their days in this time zone.
@@ -179,6 +215,15 @@ public enum RecordQuery: Equatable, Sendable {
         switch (self, record) {
         case (.tasks(let filter), .task(let task)):
             return filter.matches(task) ? Double(task.sortOrder) : nil
+        case (.openTasks(let date), .task(let task)):
+            let isCurrent = task.archivedAt == nil && task.deletedAt == nil
+            return isCurrent && task.mattersFrom.map { $0 < date } ?? false ? Double(task.sortOrder) : nil
+        case (.tasksCompleted(let range), .task(let task)):
+            let isCurrent = task.archivedAt == nil && task.deletedAt == nil
+            return isCurrent && task.isCompleted && task.completedAt.map { $0 >= range.start && $0 < range.end } ?? false
+                ? Double(task.sortOrder) : nil
+        case (.tasksWithIDs(let ids), .task(let task)):
+            return task.deletedAt == nil && ids.contains(task.id) ? Double(task.sortOrder) : nil
         case (.projects(let place), .project(let project)):
             return place == Place(archivedAt: project.archivedAt, deletedAt: project.deletedAt)
                 ? project.createdAt.timeIntervalSinceReferenceDate : nil
@@ -192,6 +237,8 @@ public enum RecordQuery: Equatable, Sendable {
         case (.dependencies(let taskID), .dependency(let dependency)):
             return dependency.taskID == taskID || dependency.dependsOnTaskID == taskID
                 ? dependency.createdAt.timeIntervalSinceReferenceDate : nil
+        case (.dependenciesOf(let ids), .dependency(let dependency)):
+            return ids.contains(dependency.taskID) ? dependency.createdAt.timeIntervalSinceReferenceDate : nil
         case (.allDependencies, .dependency(let dependency)):
             return dependency.createdAt.timeIntervalSinceReferenceDate
         case (.workBlocks(let range), .workBlock(let block)):
@@ -199,6 +246,9 @@ public enum RecordQuery: Equatable, Sendable {
                 ? block.startDate.timeIntervalSinceReferenceDate : nil
         case (.workBlocksOfTask(let taskID), .workBlock(let block)):
             return block.deletedAt == nil && block.taskID == taskID
+                ? block.startDate.timeIntervalSinceReferenceDate : nil
+        case (.workBlocksOfTasks(let ids), .workBlock(let block)):
+            return block.deletedAt == nil && block.taskID.map(ids.contains) ?? false
                 ? block.startDate.timeIntervalSinceReferenceDate : nil
         case (.workBlocksOfProject(let projectID), .workBlock(let block)):
             return block.deletedAt == nil && block.projectID == projectID
