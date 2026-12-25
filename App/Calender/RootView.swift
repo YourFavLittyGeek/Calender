@@ -328,7 +328,7 @@ struct RootView: View {
                     .background {
                         if isSelected {
                             Capsule()
-                                .fill(Color.primary)
+                                .fill(Color.ink)
                                 .overlay {
                                     Capsule().strokeBorder(
                                         Color.white.opacity(0.22), lineWidth: 1

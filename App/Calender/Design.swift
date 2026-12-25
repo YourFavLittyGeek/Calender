@@ -13,6 +13,8 @@ import SwiftUI
 extension Color {
     /// The page behind everything. True black in the dark.
     static let page = adaptive(light: 0xF7F5F0, dark: 0x000000)
+    /// The same black or white as `primary`, but fixed: on glass the system blends `primary` into what is behind.
+    static let ink = adaptive(light: 0x000000, dark: 0xFFFFFF)
     static let card = adaptive(light: 0xFFFFFF, dark: 0x0E0E11)
     static let elevated = adaptive(light: 0xFFFFFF, dark: 0x121216)
     static let cardHover = adaptive(light: 0xF2EFE9, dark: 0x16161B)

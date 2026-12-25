@@ -73,7 +73,7 @@ final class CalenderUITests: XCTestCase {
         app.buttons["Save"].tap()
     }
 
-    func testRoomsBySwipeAndByBar() {
+    func testRoomsBySwipeAndByBar() throws {
         wait(app.navigationBars["Today"])
         app.buttons["room-Calendar"].tap()
         wait(app.navigationBars["Calendar"])
@@ -86,6 +86,8 @@ final class CalenderUITests: XCTestCase {
         app.buttons["room-Areas"].tap()
         wait(app.navigationBars["Areas"])
         keepPicture("Areas")
+        XCTAssertLessThan(try roomBrightness("room-Areas"), 0.5, "The selected room does not stand out")
+        XCTAssertGreaterThan(try roomBrightness("room-Today"), 0.5)
         app.swipeLeft()
         XCTAssertTrue(app.buttons["room-Today"].waitForExistence(timeout: 5))
         expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.buttons["room-Today"])
@@ -240,19 +242,33 @@ final class CalenderUITests: XCTestCase {
         wait(app.navigationBars["Today"])
         keepPicture("Dark, large text")
         XCTAssertLessThan(try pageBrightness(), 0.05, "Not dark. Was the simulator switched to dark?")
+        XCTAssertGreaterThan(try roomBrightness("room-Today"), 0.5, "The selected room does not stand out")
+        XCTAssertLessThan(try roomBrightness("room-Areas"), 0.5)
         for name in ["room-Areas", "room-Today", "room-Calendar"] { XCTAssertTrue(app.buttons[name].isHittable, name) }
     }
 
-    /// Of a point at the left edge, halfway down, where only the page is: 0 is black, 1 is white.
+    /// Of a point at the left edge, halfway down, where only the page is.
     private func pageBrightness() throws -> Double {
         let image = try XCTUnwrap(app.screenshot().image.cgImage)
-        let point = try XCTUnwrap(image.cropping(to: CGRect(x: 4, y: image.height / 2, width: 1, height: 1)))
-        var gray: UInt8 = 255
-        let context = try XCTUnwrap(CGContext(
-            data: &gray, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ))
-        context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return Double(gray) / 255
+        return try brightness(XCTUnwrap(image.cropping(to: CGRect(x: 4, y: image.height / 2, width: 1, height: 1))))
+    }
+
+    /// The selected room stands on a filled capsule, black in light mode and white in dark mode.
+    private func roomBrightness(_ name: String) throws -> Double {
+        try brightness(XCTUnwrap(app.buttons[name].screenshot().image.cgImage))
+    }
+
+    /// The average: 0 is black, 1 is white.
+    private func brightness(_ image: CGImage) throws -> Double {
+        let side = 32
+        var grays = [UInt8](repeating: 0, count: side * side)
+        try grays.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        return Double(grays.reduce(0) { $0 + Int($1) }) / Double(side * side * 255)
     }
 }
