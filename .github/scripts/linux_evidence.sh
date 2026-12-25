@@ -8,6 +8,7 @@ class=verified
 [ "$utc" = success ] || class=test-failure
 [ "$build" = success ] || class=build-failure
 [ "$source" = success ] || class=configuration-error
+case " $source $build $utc $tokyo " in *" cancelled "*) class=stopped ;; esac
 
 run() { # zone, log
     local names total failed skipped

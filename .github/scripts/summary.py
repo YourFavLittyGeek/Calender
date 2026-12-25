@@ -28,11 +28,12 @@ def classify(key, need, job):
         return "configuration-error", "the evidence cannot be read", {}
     if result != "success":
         if e and e.get("class") not in (None, "verified"):
-            return e["class"], e.get("reason", ""), e
+            return e["class"], e.get("reason") or "see its log", e
         if job is None:
             return "configuration-error", f"result: {result}, and GitHub does not list the job", e
-        if result == "cancelled" and not job.get("steps"):
-            return "infrastructure-unavailable", "no runner started the job", e
+        # GitHub says "abandoned" when it found no runner, and "cancelled" when someone stopped the waiting.
+        if result in ("abandoned", "cancelled") and not job.get("steps"):
+            return "infrastructure-unavailable", "no runner started the job: none was free, or it was cancelled while waiting", e
         if result == "skipped":
             return "configuration-error", "the job was skipped", e
         if result == "failure" and not any(s.get("conclusion") == "cancelled" for s in job["steps"]):
