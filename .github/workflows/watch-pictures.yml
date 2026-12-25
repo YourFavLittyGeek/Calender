@@ -1,0 +1,29 @@
+name: Watch pictures
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['Tools/WatchPictures/**', '.github/workflows/watch-pictures.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    if: github.run_attempt <= 3
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash Tools/WatchPictures/make.sh d270900 "$RUNNER_TEMP/pictures"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: watch-pictures
+          path: ${{ runner.temp }}/pictures
+          retention-days: 30
