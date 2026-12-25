@@ -22,6 +22,7 @@ struct TaskCardView: View {
     var peekActive = false
     @State private var showsReschedule = false
     @State private var showsRepetition = false
+    @State private var showsEditor = false
     /// Chosen in the reschedule sheet, and used once it has closed, so
     /// that a question or a problem can appear.
     @State private var pickedDay: LocalDay?
@@ -37,14 +38,14 @@ struct TaskCardView: View {
                 TodaySwipeCard(
                     resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
                     peekActive: peekActive,
-                    extraMenuItems: repetitionMenuItems
+                    extraMenuItems: editorMenuItems + repetitionMenuItems
                 ) {
                     card
                 }
             } else {
                 card
                     .contextMenu {
-                        ForEach(repetitionMenuItems) { item in
+                        ForEach(editorMenuItems + repetitionMenuItems) { item in
                             Button(item.title, systemImage: item.symbol) {
                                 item.perform()
                             }
@@ -66,6 +67,18 @@ struct TaskCardView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showsEditor) {
+            TaskEditorSheet(task: task)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// Tap opens the editor; long-press and VoiceOver carry Edit too.
+    private var editorMenuItems: [SwipeExtraMenuItem] {
+        [SwipeExtraMenuItem(title: "Edit…", symbol: "pencil") {
+            showsEditor = true
+        }]
     }
 
     /// Long-press (and VoiceOver) entry to the repetition editor.
@@ -224,6 +237,9 @@ struct TaskCardView: View {
         }
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
         .cardSurface()
+        .contentShape(Rectangle())
+        .onTapGesture { showsEditor = true }
+        .accessibilityAction(named: "Edit \(task.title)") { showsEditor = true }
     }
 
     private var isOverdue: Bool {

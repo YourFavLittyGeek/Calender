@@ -1,0 +1,975 @@
+import SwiftUI
+import Domain
+import Application
+
+// MARK: - Task editor
+//
+// Compact ledger, one screen, no scrolling: title, seven field rows,
+// notes, subtasks. Rows swipe to cycle/step their value and commit
+// automatically on release (AutomaticSwipeRow — soft tint, one light
+// outline icon, nothing revealed to press). Tapping a row opens its
+// picker; long-press and VoiceOver carry the same actions. Subtasks
+// swipe right to complete/reopen, left to delete to Trash; tapping
+// one toggles it. Save is the only button that matters.
+
+struct TaskEditorSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    let task: TaskItem
+
+    @State private var title: String
+    @State private var notes: String
+    @State private var categoryID: UUID?
+    @State private var projectID: UUID?
+    @State private var plannedDay: LocalDay?
+    @State private var deadline: Deadline?
+    @State private var estimate: TimeInterval?
+    @State private var priority: Priority
+    @State private var picker: PickerKind?
+    @State private var showsRepetition = false
+    @State private var newSubtask = ""
+    @State private var problem: String?
+    @State private var saving = false
+
+    enum PickerKind: String, Identifiable {
+        case area, project, planned, deadline, estimate, priority
+        var id: Self { self }
+    }
+
+    init(task: TaskItem) {
+        self.task = task
+        _title = State(initialValue: task.title)
+        _notes = State(initialValue: task.notes)
+        _categoryID = State(initialValue: task.categoryID)
+        _projectID = State(initialValue: task.projectID)
+        _plannedDay = State(initialValue: task.plannedDay)
+        _deadline = State(initialValue: task.deadline)
+        _estimate = State(initialValue: task.estimatedDuration)
+        _priority = State(initialValue: task.priority)
+    }
+
+    /// The live task, for repetition state and subtasks.
+    private var live: TaskItem {
+        model.taskRow(task.id)?.task ?? task
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Title", text: $title)
+                    .font(TypeScale.title)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("editor-title")
+
+                ledgerRow(
+                    icon: "square.grid.2x2", label: "Area",
+                    value: model.category(categoryID)?.name ?? "None",
+                    identifier: "editor-area",
+                    next: { cycleArea(1) }, previous: { cycleArea(-1) }
+                ) { picker = .area }
+                ledgerRow(
+                    icon: "folder", label: "Project",
+                    value: model.project(projectID)?.title ?? "None",
+                    identifier: "editor-project",
+                    next: { cycleProject(1) }, previous: { cycleProject(-1) }
+                ) { picker = .project }
+                ledgerRow(
+                    icon: "calendar", label: "Planned",
+                    value: plannedDay?.shortText ?? "None",
+                    identifier: "editor-planned",
+                    next: { stepPlanned(1) }, previous: { stepPlanned(-1) }
+                ) { picker = .planned }
+                ledgerRow(
+                    icon: "flag", label: "Deadline",
+                    value: deadline?.text ?? "None",
+                    identifier: "editor-deadline",
+                    next: { stepDeadline(1) }, previous: { stepDeadline(-1) }
+                ) { picker = .deadline }
+                ledgerRow(
+                    icon: "clock", label: "Estimate",
+                    value: estimate.map(durationText) ?? "None",
+                    identifier: "editor-estimate",
+                    next: { cycleEstimate(1) }, previous: { cycleEstimate(-1) }
+                ) { picker = .estimate }
+                ledgerRow(
+                    icon: "exclamationmark", label: "Priority",
+                    value: priority.label,
+                    identifier: "editor-priority",
+                    next: { cyclePriority(1) }, previous: { cyclePriority(-1) }
+                ) { picker = .priority }
+                repeatRow
+
+                ZStack(alignment: .topLeading) {
+                    if notes.isEmpty {
+                        Text("Notes")
+                            .font(TypeScale.body)
+                            .foregroundStyle(Color.secondaryText)
+                            .padding(.top, 8)
+                            .padding(.leading, 5)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $notes)
+                        .font(TypeScale.body)
+                        .foregroundStyle(Color.ink)
+                        .scrollContentBackground(.hidden)
+                        .accessibilityIdentifier("editor-notes")
+                }
+                .frame(height: 54)
+                .padding(.horizontal, 7)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                        .strokeBorder(Color.hairline, lineWidth: 1)
+                }
+
+                subtaskSection
+
+                if let problem {
+                    Text(problem)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.overdue)
+                        .lineLimit(2)
+                }
+                Text("Swipe a row to change it · tap for the picker")
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, Spacing.screenInset)
+            .padding(.vertical, Spacing.m)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Color.page.ignoresSafeArea())
+            .navigationTitle("Edit Task")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .disabled(saving)
+                        .accessibilityIdentifier("editor-save")
+                }
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .sheet(item: $picker) { kind in
+            pickerSheet(kind)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsRepetition) {
+            RepetitionEditorSheet(target: .task(live))
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .feedbackHost(showsUndo: false)
+    }
+
+    // MARK: Ledger rows
+
+    private func ledgerRow(
+        icon: String, label: String, value: String, identifier: String,
+        next: @escaping () -> Void, previous: @escaping () -> Void,
+        tap: @escaping () -> Void
+    ) -> some View {
+        AutomaticSwipeRow(
+            right: AutomaticSwipeAction(
+                title: "Next \(label.lowercased())", symbol: "chevron.right",
+                tint: .indigo, perform: next
+            ),
+            left: AutomaticSwipeAction(
+                title: "Previous \(label.lowercased())", symbol: "chevron.left",
+                tint: .indigo, perform: previous
+            ),
+            tapTitle: "Choose \(label.lowercased())…",
+            onTap: tap
+        ) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(TypeScale.icon(16))
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Text(label.uppercased())
+                    .font(TypeScale.micro)
+                    .tracking(1.2)
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(width: 82, alignment: .leading)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text(value)
+                    .font(TypeScale.callout.weight(.semibold))
+                    .foregroundStyle(Color.ink)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                    .strokeBorder(Color.hairline, lineWidth: 1)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label), \(value)")
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// Repetition is its own editor, so this row only taps (a
+    /// completed task cannot start repeating; the core refuses).
+    private var repeatRow: some View {
+        Button {
+            if !live.isCompleted { showsRepetition = true }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "repeat")
+                    .font(TypeScale.icon(16))
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Text("REPEAT")
+                    .font(TypeScale.micro)
+                    .tracking(1.2)
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(width: 82, alignment: .leading)
+                Spacer(minLength: 0)
+                Text(live.schedule == nil ? "Never" : "Repeating")
+                    .font(TypeScale.callout.weight(.semibold))
+                    .foregroundStyle(live.isCompleted ? Color.secondaryText : Color.ink)
+                    .lineLimit(1)
+                if !live.isCompleted {
+                    Image(systemName: "chevron.right")
+                        .font(TypeScale.caption.weight(.semibold))
+                        .foregroundStyle(Color.secondaryText)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                    .strokeBorder(Color.hairline, lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("editor-repeat")
+        .accessibilityLabel(
+            live.isCompleted
+                ? "Repeat, \(live.schedule == nil ? "never" : "repeating"). A completed task cannot change repetition."
+                : "Repeat, \(live.schedule == nil ? "never" : "repeating"). Opens the repetition editor."
+        )
+    }
+
+    // MARK: Subtasks
+
+    private var subtaskSection: some View {
+        let rows = model.subtasks(of: task.id)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("SUBTASKS")
+                    .font(TypeScale.micro)
+                    .tracking(1.4)
+                    .foregroundStyle(Color.secondaryText)
+                Spacer(minLength: 0)
+                if !rows.isEmpty {
+                    Text("\(rows.filter { $0.task.isCompleted }.count)/\(rows.count)")
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.secondaryText)
+                        .monospacedDigit()
+                }
+            }
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(rows) { row in
+                        subtaskRow(row)
+                    }
+                    if rows.isEmpty {
+                        Text("None yet. Add one below.")
+                            .font(TypeScale.caption)
+                            .foregroundStyle(Color.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 2)
+                    }
+                }
+            }
+            .frame(minHeight: 44, maxHeight: .infinity)
+            HStack(spacing: 8) {
+                TextField("Add subtask", text: $newSubtask)
+                    .font(TypeScale.body)
+                    .lineLimit(1)
+                    .submitLabel(.done)
+                    .onSubmit { addSubtask() }
+                    .accessibilityIdentifier("editor-add-subtask")
+                Button {
+                    addSubtask()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(TypeScale.icon(16))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.ink)
+                .accessibilityLabel("Add subtask")
+            }
+            .padding(.leading, 12)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                    .strokeBorder(Color.hairline, lineWidth: 1)
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func subtaskRow(_ row: TaskRow) -> some View {
+        let done = row.task.isCompleted
+        return AutomaticSwipeRow(
+            right: AutomaticSwipeAction(
+                title: done ? "Reopen \(row.task.title)" : "Complete \(row.task.title)",
+                symbol: done ? "arrow.uturn.backward" : "checkmark",
+                tint: done ? .indigo : Color(red: 0.16, green: 0.55, blue: 0.30)
+            ) {
+                Task { await model.setCompleted(row, !done, undoable: true) }
+            },
+            left: AutomaticSwipeAction(
+                title: "Delete \(row.task.title) to Trash",
+                symbol: "trash",
+                tint: Color(red: 0.78, green: 0.16, blue: 0.14)
+            ) {
+                Task { await model.trash(row) }
+            },
+            tapTitle: done ? "Reopen" : "Complete",
+            onTap: { Task { await model.setCompleted(row, !done, undoable: true) } }
+        ) {
+            HStack(spacing: 10) {
+                Circle()
+                    .strokeBorder(done ? Color.clear : Color.secondaryText, lineWidth: 1.4)
+                    .background(Circle().fill(done ? Color.green : Color.clear))
+                    .frame(width: 12, height: 12)
+                    .accessibilityHidden(true)
+                Text(row.task.title)
+                    .font(TypeScale.callout)
+                    .strikethrough(done)
+                    .foregroundStyle(done ? Color.secondaryText : Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+                if let estimate = row.task.estimatedDuration {
+                    Text(durationText(estimate))
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.secondaryText)
+                        .monospacedDigit()
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                    .strokeBorder(Color.hairline, lineWidth: 1)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(row.task.title)\(done ? ", completed" : "")")
+    }
+
+    private func addSubtask() {
+        let title = newSubtask
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        Task {
+            if let failure = await model.addSubtask(to: live, title: title) {
+                problem = failure
+            } else {
+                newSubtask = ""
+                problem = nil
+            }
+        }
+    }
+
+    private func save() {
+        saving = true
+        Task {
+            let failure = await model.saveTaskEdits(live, AppModel.TaskEdits(
+                title: title, notes: notes, categoryID: categoryID,
+                projectID: projectID, plannedDay: plannedDay,
+                deadline: deadline, estimatedDuration: estimate,
+                priority: priority
+            ))
+            saving = false
+            if let failure {
+                problem = failure
+            } else {
+                dismiss()
+            }
+        }
+    }
+
+    // MARK: Swipe cycling / stepping
+
+    private func cycled<T: Equatable>(_ options: [T], current: T, by step: Int) -> T {
+        guard !options.isEmpty else { return current }
+        let index = options.firstIndex(of: current) ?? 0
+        return options[(index + step + options.count) % options.count]
+    }
+
+    private func cycleArea(_ step: Int) {
+        categoryID = cycled([nil] + model.categories.map { Optional($0.id) },
+                            current: categoryID, by: step)
+    }
+
+    private func cycleProject(_ step: Int) {
+        projectID = cycled([nil] + model.projects.map { Optional($0.id) },
+                           current: projectID, by: step)
+    }
+
+    private func stepPlanned(_ step: Int) {
+        if let plannedDay {
+            let next = plannedDay.adding(days: step)
+            self.plannedDay = (step < 0 && plannedDay <= model.todayDay) ? nil : next
+        } else if step > 0 {
+            plannedDay = model.todayDay
+        }
+    }
+
+    private func stepDeadline(_ step: Int) {
+        guard let deadline else {
+            if step > 0 { self.deadline = Deadline(due: .day(model.todayDay)) }
+            return
+        }
+        switch deadline.due {
+        case .day(let day):
+            if step < 0, day <= model.todayDay {
+                self.deadline = nil
+            } else {
+                self.deadline = Deadline(due: .day(day.adding(days: step)), isHard: deadline.isHard)
+            }
+        case .moment(let date):
+            self.deadline = Deadline(
+                due: .moment(date.addingTimeInterval(Double(step) * 86_400)),
+                isHard: deadline.isHard
+            )
+        }
+    }
+
+    private func cycleEstimate(_ step: Int) {
+        let options: [TimeInterval?] = [
+            nil, 15 * 60, 30 * 60, 45 * 60, 60 * 60, 90 * 60, 120 * 60, 180 * 60
+        ]
+        estimate = cycled(options, current: estimate, by: step)
+    }
+
+    private func cyclePriority(_ step: Int) {
+        priority = cycled(Priority.allCases, current: priority, by: step)
+    }
+
+    // MARK: Pickers (the tap alternative)
+
+    @ViewBuilder
+    private func pickerSheet(_ kind: PickerKind) -> some View {
+        NavigationStack {
+            Group {
+                switch kind {
+                case .area:
+                    choiceList(
+                        options: [("None", UUID?.none)]
+                            + model.categories.map { ($0.name, Optional($0.id)) },
+                        selected: categoryID
+                    ) { categoryID = $0 }
+                case .project:
+                    choiceList(
+                        options: [("None", UUID?.none)]
+                            + model.projects.map { ($0.title, Optional($0.id)) },
+                        selected: projectID
+                    ) { projectID = $0 }
+                case .planned:
+                    dayPicker(day: plannedDay) { plannedDay = $0 }
+                case .deadline:
+                    deadlinePicker
+                case .estimate:
+                    choiceList(
+                        options: [("None", TimeInterval?.none),
+                                  ("15m", 15 * 60), ("30m", 30 * 60),
+                                  ("45m", 45 * 60), ("1h", 60 * 60),
+                                  ("1h 30m", 90 * 60), ("2h", 120 * 60),
+                                  ("3h", 180 * 60)],
+                        selected: estimate
+                    ) { estimate = $0 }
+                case .priority:
+                    choiceList(
+                        options: Priority.allCases.map { ($0.label, $0) },
+                        selected: priority
+                    ) { priority = $0 }
+                }
+            }
+            .background(Color.page.ignoresSafeArea())
+            .navigationTitle(kind.rawValue.capitalized)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { picker = nil }
+                }
+            }
+        }
+    }
+
+    private func choiceList<T: Equatable>(
+        options: [(String, T)], selected: T, choose: @escaping (T) -> Void
+    ) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                    if index > 0 { Divider().padding(.leading, 16) }
+                    Button {
+                        choose(option.1)
+                        picker = nil
+                    } label: {
+                        HStack {
+                            Text(option.0)
+                                .font(TypeScale.body)
+                                .foregroundStyle(Color.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if option.1 == selected {
+                                Image(systemName: "checkmark")
+                                    .font(TypeScale.icon(16))
+                                    .foregroundStyle(Color.ink)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, Spacing.l)
+            .cardSurface()
+            .padding(Spacing.xl)
+        }
+    }
+
+    private func dayPicker(
+        day: LocalDay?, choose: @escaping (LocalDay?) -> Void
+    ) -> some View {
+        VStack(spacing: 12) {
+            DatePicker(
+                "Day",
+                selection: Binding(
+                    get: { (day ?? model.todayDay).start(in: .current) },
+                    set: { choose(LocalDay(containing: $0, in: .current)) }
+                ),
+                displayedComponents: .date
+            )
+            .datePickerStyle(.graphical)
+            if day != nil {
+                Button("No planned day", role: .destructive) {
+                    choose(nil)
+                    picker = nil
+                }
+                .frame(minHeight: 44)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.xl)
+    }
+
+    private var deadlinePicker: some View {
+        VStack(spacing: 12) {
+            Toggle("All day", isOn: Binding(
+                get: { deadline?.isAllDay ?? true },
+                set: { allDay in
+                    let day = deadline?.day ?? model.todayDay
+                    deadline = allDay
+                        ? Deadline(due: .day(day), isHard: deadline?.isHard ?? true)
+                        : Deadline(
+                            due: .moment(day.start(in: .current).addingTimeInterval(17 * 3_600)),
+                            isHard: deadline?.isHard ?? true
+                        )
+                }
+            ))
+            .font(TypeScale.body)
+            .frame(minHeight: 44)
+            DatePicker(
+                "Deadline",
+                selection: Binding(
+                    get: {
+                        switch deadline?.due {
+                        case .moment(let date): date
+                        case .day(let day): day.start(in: .current)
+                        case nil: model.todayDay.start(in: .current)
+                        }
+                    },
+                    set: { date in
+                        deadline = (deadline?.isAllDay ?? true)
+                            ? Deadline(
+                                due: .day(LocalDay(containing: date, in: .current)),
+                                isHard: deadline?.isHard ?? true
+                              )
+                            : Deadline(due: .moment(date), isHard: deadline?.isHard ?? true)
+                    }
+                ),
+                displayedComponents: (deadline?.isAllDay ?? true) ? .date : [.date, .hourAndMinute]
+            )
+            .datePickerStyle(.graphical)
+            if deadline != nil {
+                Button("No deadline", role: .destructive) {
+                    deadline = nil
+                    picker = nil
+                }
+                .frame(minHeight: 44)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.xl)
+    }
+}
+
+// MARK: - History ledger
+//
+// Day sections, filter stamps, one fixed row grid. Swipe a row
+// either way and it undoes itself automatically on release — soft
+// indigo wash, one light undo icon, nothing revealed to press.
+// Swiping an undone row redoes it (undoing the undo; the core keeps
+// both rows). A row changed since, or erased, refuses with the
+// reason inline. Tap and long-press/VoiceOver do the same.
+
+struct HistorySheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var snapshot = AppModel.HistorySnapshot()
+    @State private var filter: Filter = .all
+    @State private var problem: String?
+    @State private var busy: Set<UUID> = []
+    @State private var loaded = false
+
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All"
+        case tasks = "Tasks"
+        case focus = "Focus"
+        case deleted = "Deleted"
+        var id: Self { self }
+    }
+
+    /// The undo entry that undid each entry, if any.
+    private var undoneBy: [UUID: HistoryEntry] {
+        Dictionary(
+            snapshot.entries.compactMap { entry in
+                entry.undoes.map { ($0, entry) }
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private var visible: [HistoryEntry] {
+        snapshot.entries.filter { entry in
+            switch filter {
+            case .all: true
+            case .tasks:
+                entry.action.hasPrefix("task") || entry.action.hasPrefix("occurrence")
+            case .focus: entry.action.hasPrefix("focus")
+            case .deleted:
+                entry.action == "movedToTrash" || entry.action == "deletedPermanently"
+                    || entry.action == "restored"
+            }
+        }
+    }
+
+    private var sections: [(day: LocalDay, entries: [HistoryEntry])] {
+        Dictionary(grouping: visible) {
+            LocalDay(containing: $0.date, in: .current)
+        }
+        .map { (day: $0.key, entries: $0.value) }
+        .sorted { $0.day > $1.day }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    ForEach(Filter.allCases) { item in
+                        Button {
+                            filter = item
+                        } label: {
+                            Text(item.rawValue)
+                                .font(TypeScale.caption.weight(.semibold))
+                                .foregroundStyle(filter == item ? Color.page : Color.ink)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 36)
+                                .background(
+                                    filter == item ? Color.ink : Color.pill,
+                                    in: Capsule()
+                                )
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("history-filter-\(item.rawValue.lowercased())")
+                        .accessibilityAddTraits(filter == item ? .isSelected : [])
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                if let problem {
+                    Text(problem)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.overdue)
+                        .lineLimit(2)
+                }
+
+                if loaded, visible.isEmpty {
+                    EmptyStateView(
+                        systemImage: "arrow.uturn.backward",
+                        headline: "Nothing here",
+                        subtitle: filter == .all
+                            ? "Changes you make will appear here, newest first. Swipe one to undo it."
+                            : "Nothing under \(filter.rawValue) yet."
+                    )
+                    .frame(maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            ForEach(sections, id: \.day) { section in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        Text("\(section.day.day)")
+                                            .font(TypeScale.display(22))
+                                            .foregroundStyle(Color.ink)
+                                            .monospacedDigit()
+                                        Text(section.day.shortText.uppercased())
+                                            .font(TypeScale.micro)
+                                            .tracking(1.4)
+                                            .foregroundStyle(Color.secondaryText)
+                                        Rectangle()
+                                            .fill(Color.hairline)
+                                            .frame(height: 1)
+                                    }
+                                    ForEach(section.entries) { entry in
+                                        historyRow(entry)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.bottom, 8)
+                    }
+                }
+
+                Text("Swipe a row either way to undo it · swipe again to redo")
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, Spacing.screenInset)
+            .padding(.vertical, Spacing.m)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Color.page.ignoresSafeArea())
+            .navigationTitle("History")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .task { await reload() }
+        .feedbackHost(showsUndo: false)
+    }
+
+    private func reload() async {
+        snapshot = await model.loadHistory()
+        loaded = true
+    }
+
+    /// What swiping this row would do: the entry to toggle (the undo
+    /// entry itself, when this row was already undone — that is the
+    /// redo), the verb, and whether the core still allows it.
+    private func toggle(for entry: HistoryEntry)
+        -> (target: HistoryEntry, verb: String, available: Bool, undone: Bool)
+    {
+        if let undoEntry = undoneBy[entry.id] {
+            return (undoEntry, "Redo",
+                    snapshot.undoStates[undoEntry.id] == .available, true)
+        }
+        let verb = entry.undoes == nil ? "Undo" : "Redo"
+        return (entry, verb, snapshot.undoStates[entry.id] == .available, false)
+    }
+
+    private func historyRow(_ entry: HistoryEntry) -> some View {
+        let action = toggle(for: entry)
+        let presentation = Self.presentation(entry)
+        let perform = {
+            guard !busy.contains(entry.id) else { return }
+            guard action.available else {
+                problem = snapshot.undoStates[action.target.id] == .erased
+                    ? "That was deleted permanently, so it cannot be \(action.verb.lowercased())ne."
+                    : "That can no longer be \(action.verb.lowercased())ne, because it was changed since."
+                return
+            }
+            busy.insert(entry.id)
+            Task {
+                problem = await model.toggleHistory(action.target)
+                busy.remove(entry.id)
+                await reload()
+            }
+        }
+        let swipe = AutomaticSwipeAction(
+            title: "\(action.verb) \(presentation.title)",
+            symbol: action.verb == "Undo" ? "arrow.uturn.backward" : "arrow.uturn.forward",
+            tint: .indigo,
+            perform: perform
+        )
+        return AutomaticSwipeRow(
+            right: swipe, left: swipe,
+            tapTitle: action.verb, onTap: perform
+        ) {
+            HStack(spacing: 10) {
+                Image(systemName: presentation.symbol)
+                    .font(TypeScale.icon(15))
+                    .foregroundStyle(presentation.tint)
+                    .frame(width: 30, height: 30)
+                    .background(presentation.tint.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(presentation.title)
+                        .font(TypeScale.callout.weight(.medium))
+                        .strikethrough(action.undone)
+                        .foregroundStyle(action.undone ? Color.secondaryText : Color.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let subtitle = presentation.subtitle {
+                        Text(subtitle)
+                            .font(TypeScale.caption)
+                            .foregroundStyle(Color.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                Spacer(minLength: 0)
+                if action.undone {
+                    Text("UNDONE")
+                        .font(TypeScale.micro)
+                        .tracking(0.8)
+                        .foregroundStyle(Color.indigo)
+                } else if entry.undoes != nil {
+                    Text("UNDO")
+                        .font(TypeScale.micro)
+                        .tracking(0.8)
+                        .foregroundStyle(Color.secondaryText)
+                }
+                Text(entry.date.timeText)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
+                    .monospacedDigit()
+                    .frame(width: 64, alignment: .trailing)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                    .strokeBorder(Color.hairline, lineWidth: 1)
+            }
+            .opacity(busy.contains(entry.id) ? 0.55 : 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(presentation.title)\(action.undone ? ", undone" : ""), \(entry.date.timeText). Swipe or tap to \(action.verb.lowercased())."
+        )
+        .accessibilityIdentifier("history-row")
+    }
+
+    // MARK: Entry wording
+
+    private struct Presentation {
+        let title: String
+        let subtitle: String?
+        let symbol: String
+        let tint: Color
+    }
+
+    private static func presentation(_ entry: HistoryEntry) -> Presentation {
+        let name = recordName(entry)
+        let verb: (String, String, Color) = switch entry.action {
+        case "taskCreated": ("Created", "plus", .green)
+        case "taskCompleted": ("Completed", "checkmark", Color(red: 0.16, green: 0.55, blue: 0.30))
+        case "taskReopened": ("Reopened", "arrow.uturn.backward", .indigo)
+        case "taskEdited": ("Edited", "pencil", .indigo)
+        case "taskEstimateSet": ("Estimate set", "clock", .indigo)
+        case "taskRescheduled": ("Rescheduled", "sunrise", .indigo)
+        case "taskMoved": ("Moved", "folder", .indigo)
+        case "taskReordered": ("Reordered", "arrow.up.arrow.down", .secondaryText)
+        case "taskArchived", "projectArchived": ("Archived", "archivebox", .brown)
+        case "taskUnarchived", "projectUnarchived": ("Unarchived", "tray.and.arrow.up", .brown)
+        case "taskRepetitionChanged", "routineChanged": ("Repetition changed", "repeat", .purple)
+        case "occurrenceCompleted": ("Occurrence completed", "checkmark", Color(red: 0.16, green: 0.55, blue: 0.30))
+        case "occurrenceSkipped": ("Occurrence skipped", "forward.end", .secondaryText)
+        case "occurrenceUndone": ("Occurrence reopened", "arrow.uturn.backward", .indigo)
+        case "occurrenceMoved", "seriesShiftedOneDayLater": ("Occurrence moved", "sunrise", .indigo)
+        case "occurrenceCorrectedInPast": ("Past corrected", "clock.arrow.circlepath", .orange)
+        case "movedToTrash": ("Deleted to Trash", "trash", Color(red: 0.78, green: 0.16, blue: 0.14))
+        case "restored": ("Restored", "arrow.uturn.backward", .green)
+        case "deletedPermanently": ("Deleted permanently", "trash.slash", Color(red: 0.78, green: 0.16, blue: 0.14))
+        case "focusStarted": ("Focus started", "scope", .orange)
+        case "focusPaused": ("Focus paused", "pause", .orange)
+        case "focusResumed": ("Focus resumed", "play", .orange)
+        case "focusExtended": ("Focus extended", "plus.circle", .orange)
+        case "focusFinished": ("Focus finished", "checkmark", .orange)
+        case "dependencyAdded": ("Link added", "link", .indigo)
+        case "dependencyRemoved": ("Link removed", "link", .secondaryText)
+        case "workBlockAdded": ("Work block added", "calendar", .blue)
+        case "categoryChanged", "projectChanged": ("Changed", "pencil", .indigo)
+        case "categoryReordered": ("Areas reordered", "arrow.up.arrow.down", .secondaryText)
+        case "workingHoursChanged": ("Working hours changed", "clock", .secondaryText)
+        case "trashTimeChanged": ("Trash time changed", "trash", .secondaryText)
+        case "writeBackKeepApple": ("Kept Apple version", "calendar", .blue)
+        case "imported": ("Imported", "square.and.arrow.down", .green)
+        default:
+            entry.action.hasSuffix("Created")
+                ? ("Created", "plus", .green)
+                : ("Changed", "pencil", .secondaryText)
+        }
+        let title = name.map { "\(verb.0) \($0)" } ?? verb.0
+        return Presentation(
+            title: title,
+            subtitle: entry.summary,
+            symbol: verb.1, tint: verb.2
+        )
+    }
+
+    /// The first named record the entry touched, after-state first
+    /// (before-state for deletions). Erased records stay unnamed.
+    private static func recordName(_ entry: HistoryEntry) -> String? {
+        for change in entry.changes where !change.isErased {
+            if let record = change.after ?? change.before,
+               let name = name(of: record) {
+                return "“\(name)”"
+            }
+        }
+        return nil
+    }
+
+    private static func name(of record: Record) -> String? {
+        switch record {
+        case .category(let value): value.name
+        case .task(let value): value.title
+        case .project(let value): value.title
+        case .milestone(let value): value.title
+        case .routine(let value): value.title
+        case .dependency, .workBlock, .event, .workingHours,
+             .reminder, .focusSession, .trashEntry: nil
+        }
+    }
+}

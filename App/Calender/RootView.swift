@@ -43,6 +43,7 @@ struct RootView: View {
     @State private var surface: Surface?
     @State private var showsMenu = false
     @State private var showsSettings = false
+    @State private var showsHistory = false
     @State private var showsWelcome = false
     /// The write-back conflict being asked about, if any. Kept
     /// separate from the manager's queue so swiping the sheet away
@@ -235,12 +236,18 @@ struct RootView: View {
         .sheet(isPresented: $showsMenu) {
             MenuSheet(
                 onSettings: { presentAfterMenu { showsSettings = true } },
+                onHistory: { presentAfterMenu { showsHistory = true } },
                 onSurface: { item in presentAfterMenu { surface = item } }
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsSettings) { SettingsView() }
+        .sheet(isPresented: $showsHistory) {
+            HistorySheet()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
         .sheet(item: $presentedConflict) { conflict in
             WriteBackConflictSheet(conflict: conflict) { choice in
                 Task { await model.resolveWriteBack(conflict, choice) }
@@ -458,12 +465,13 @@ struct RootView: View {
 
 
 /// The menu behind the one top-corner button: Settings, a quick
-/// appearance row, and the four places that are not rooms, with
+/// appearance row, History, and the four places that are not rooms, with
 /// real counts. Paper-card rows in the Settings look, a Didot
 /// title. Tapping a row hands back to `RootView`, which dismisses
 /// this sheet and presents the chosen one over the rooms.
 private struct MenuSheet: View {
     var onSettings: () -> Void
+    var onHistory: () -> Void
     var onSurface: (Surface) -> Void
 
     @Environment(AppModel.self) private var model
@@ -487,6 +495,12 @@ private struct MenuSheet: View {
                         )
                         Divider().padding(.leading, 56)
                         appearanceRow
+                        Divider().padding(.leading, 56)
+                        menuRow(
+                            title: "History", systemImage: "arrow.uturn.backward",
+                            tint: .indigo, count: nil,
+                            identifier: "History", action: onHistory
+                        )
                     }
                     .padding(.horizontal, Spacing.l)
                     .cardSurface()

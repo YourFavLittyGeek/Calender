@@ -871,6 +871,120 @@ final class AppModel {
         }
     }
 
+// MARK: Task editor
+
+    /// What the editor saves in one go. Project is separate because
+    /// moving a task to a project is a core move (subtasks and work
+    /// blocks go with it), not a field edit.
+    struct TaskEdits {
+        var title: String
+        var notes: String
+        var categoryID: UUID?
+        var projectID: UUID?
+        var plannedDay: LocalDay?
+        var deadline: Deadline?
+        var estimatedDuration: TimeInterval?
+        var priority: Priority
+    }
+
+    /// Saves the editor. Returns a readable problem, or nil. The
+    /// title is validated before anything moves, so a refused save
+    /// changes nothing; the field edit and the project move are two
+    /// history entries (each undoable), fields first so a failed
+    /// move never strands the task in a new project with old fields
+    /// the user thought they had changed.
+    func saveTaskEdits(_ task: TaskItem, _ edits: TaskEdits) async -> String? {
+        guard let store else { return "Your data is not open." }
+        let title = edits.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return "A title is needed. Nothing was changed." }
+        do {
+            let actions = PlanningActions(store)
+            try await actions.edit(
+                TaskItem.self, [task.id], action: "taskEdited", at: now
+            ) { item in
+                item.title = title
+                item.notes = edits.notes
+                item.categoryID = edits.categoryID
+                item.plannedDay = edits.plannedDay
+                item.deadline = edits.deadline
+                item.estimatedDuration = edits.estimatedDuration
+                item.priority = edits.priority
+            }
+            if edits.projectID != task.projectID {
+                try await actions.move([task.id], toProject: edits.projectID, at: now)
+            }
+            return nil
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
+    /// Adds a subtask under `parent`, inheriting its area; the core
+    /// files it in the parent's project. Returns a problem, or nil.
+    func addSubtask(to parent: TaskItem, title: String) async -> String? {
+        guard let store else { return "Your data is not open." }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "A title is needed." }
+        do {
+            let subtask = try TaskItem(
+                title: trimmed,
+                categoryID: parent.categoryID,
+                parentTaskID: parent.id,
+                createdAt: now.date, updatedAt: now.date
+            )
+            try await PlanningActions(store).create(subtask, at: now)
+            return nil
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
+    /// Direct subtasks of a task, in manual order, completed included.
+    func subtasks(of taskID: UUID) -> [TaskRow] {
+        allTasks
+            .filter { $0.task.parentTaskID == taskID }
+            .sorted { $0.task.sortOrder < $1.task.sortOrder }
+    }
+
+    // MARK: History ledger
+
+    /// One load of the ledger: newest first, with each entry's undo
+    /// state, so a row knows whether swiping it can do anything.
+    struct HistorySnapshot {
+        var entries: [HistoryEntry] = []
+        var undoStates: [UUID: UndoState] = [:]
+    }
+
+    func loadHistory(limit: Int = 120) async -> HistorySnapshot {
+        guard let store else { return HistorySnapshot() }
+        do {
+            let entries = try await store.history(of: nil, before: nil, limit: limit)
+            var states: [UUID: UndoState] = [:]
+            for entry in entries {
+                states[entry.id] = try await store.undoState(of: entry.id)
+            }
+            return HistorySnapshot(entries: entries, undoStates: states)
+        } catch {
+            problem = Self.text(for: error)
+            return HistorySnapshot()
+        }
+    }
+
+    /// Undoes one history entry — or redoes, when the entry passed
+    /// is itself an undo (undoing an undo is the redo; the core
+    /// keeps both rows). Refuses honestly when the entry was changed
+    /// since or erased. Returns a problem, or nil.
+    func toggleHistory(_ entry: HistoryEntry) async -> String? {
+        guard let store else { return "Your data is not open." }
+        do {
+            if undoOffer?.id == entry.id { dismissUndo() }
+            try await store.undo(entry.id, at: now.date)
+            return nil
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
     // MARK: Occurrences
 
     enum OccurrenceOutcome: Equatable {

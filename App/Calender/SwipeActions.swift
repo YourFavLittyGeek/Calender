@@ -669,3 +669,133 @@ struct TodaySwipeCard<Content: View>: View {
         seenSwipeHint = true
     }
 }
+
+// MARK: - Automatic swipe row (editor / history)
+//
+// The same contract as the Today four-swipe, for compact ledger rows:
+// the row follows the finger 1:1, a soft tint wash deepens behind it
+// with ONE light outline icon (no text, no circle, no button shape),
+// the icon parallaxes in and pops at the threshold, and releasing
+// past `Tuning.swipeShort` runs the action automatically. There is
+// nothing revealed to press. Below the threshold it springs back.
+// Tap and long-press/VoiceOver carry the same actions, so nothing is
+// swipe-only.
+
+struct AutomaticSwipeAction {
+    let title: String
+    let symbol: String
+    let tint: Color
+    let perform: () -> Void
+}
+
+struct AutomaticSwipeRow<Content: View>: View {
+    /// Runs on a rightward swipe (finger left to right).
+    var right: AutomaticSwipeAction?
+    /// Runs on a leftward swipe (finger right to left).
+    var left: AutomaticSwipeAction?
+    /// Visible alternative to swiping (picker, toggle). Also in the
+    /// long-press menu and VoiceOver actions when titled.
+    var tapTitle: String?
+    var onTap: (() -> Void)?
+    @ViewBuilder let content: Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offset: CGFloat = 0
+    @State private var axisIsHorizontal: Bool?
+    @State private var crossed = false
+    @State private var thresholdTick = 0
+
+    private var current: AutomaticSwipeAction? {
+        offset > 0 ? right : offset < 0 ? left : nil
+    }
+
+    var body: some View {
+        ZStack {
+            if let current {
+                let progress = min(1, abs(offset) / Tuning.swipeShort)
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                    .fill(current.tint.opacity(0.05 + 0.11 * progress))
+                    .overlay(alignment: offset > 0 ? .leading : .trailing) {
+                        Image(systemName: current.symbol)
+                            .font(TypeScale.icon(20))
+                            .foregroundStyle(current.tint)
+                            .padding(.horizontal, 14)
+                            .scaleEffect(reduceMotion || AppSettings.reduceAnimation
+                                ? 1 : 0.8 + 0.2 * progress)
+                            .opacity(min(1, progress * 1.4))
+                            .offset(x: offset * 0.10)
+                    }
+                    .accessibilityHidden(true)
+            }
+            content
+                .offset(x: offset)
+        }
+        .contentShape(Rectangle())
+        .gesture(drag)
+        .onTapGesture { onTap?() }
+        .contextMenu {
+            if let tapTitle, let onTap {
+                Button(tapTitle) { onTap() }
+            }
+            if let right {
+                Button(right.title, systemImage: right.symbol) { right.perform() }
+            }
+            if let left {
+                Button(left.title, systemImage: left.symbol) { left.perform() }
+            }
+        }
+        .accessibilityActions {
+            if let tapTitle, let onTap {
+                Button(tapTitle) { onTap() }
+            }
+            if let right {
+                Button(right.title) { right.perform() }
+            }
+            if let left {
+                Button(left.title) { left.perform() }
+            }
+        }
+        .appSensoryFeedback(.selection, trigger: thresholdTick)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: Tuning.swipeMinimumDistance)
+            .onChanged { value in
+                if axisIsHorizontal == nil {
+                    axisIsHorizontal =
+                        abs(value.translation.width) > abs(value.translation.height) * 1.4
+                }
+                guard axisIsHorizontal == true else { return }
+                offset = SwipeThresholds.cardOffset(for: value.translation.width)
+                let nowCrossed = abs(value.translation.width) >= Tuning.swipeShort
+                    && current != nil
+                if nowCrossed, !crossed { thresholdTick += 1 }
+                crossed = nowCrossed
+            }
+            .onEnded { value in
+                defer {
+                    axisIsHorizontal = nil
+                    crossed = false
+                }
+                let translation = value.translation.width
+                let velocity = SwipeThresholds.velocity(
+                    translation: translation,
+                    predictedEnd: value.predictedEndTranslation.width
+                )
+                let projected = SwipeThresholds.projectedEnd(
+                    translation: translation,
+                    predictedEnd: value.predictedEndTranslation.width
+                )
+                withAnimation(SwipeMotion.settle(
+                    reduceMotion: reduceMotion, velocity: velocity, distance: -offset
+                )) {
+                    offset = 0
+                }
+                guard axisIsHorizontal == true,
+                      projected * translation > 0,
+                      abs(projected) >= Tuning.swipeShort else { return }
+                // Automatic on release: nothing revealed to press.
+                if translation > 0 { right?.perform() } else { left?.perform() }
+            }
+    }
+}
