@@ -167,6 +167,7 @@ final class PolicyCorrectionTests: XCTestCase {
         try pausePast(&item, 2, 3, on: 4)
         let progress = try XCTUnwrap(engine.seriesProgress(for: item, asOf: noon(4)).first)
         XCTAssertEqual([progress.skipped, progress.paused, progress.remaining], [1, 1, 3])
+        XCTAssertEqual(try days(item), [1, 4, 5, 6])
     }
 
     // MARK: Streak

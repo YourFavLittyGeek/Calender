@@ -12,7 +12,7 @@ struct Timeline {
         let plan: RecurrencePlan?
         /// How many of its rule's days, counted from the start, can be occurrences.
         var limit: Int?
-        /// Completed days after that end.
+        /// Completed days after that end. There are none unless the limit is used up, so later versions need not know them.
         var keptDays: Set<LocalDay> = []
     }
 
@@ -119,7 +119,7 @@ struct Timeline {
             guard position + 1 < segments.count else { break }
 
             end = max(first, min(end, index(after: min(segment.lastDay, lastAllowedDay(of: plan)))))
-            used[seriesID, default: 0] += count.count(first..<end) + segments[position].keptDays.filter(isInEffect).count
+            used[seriesID, default: 0] += count.count(first..<end)
             for record in own where self.segment(on: record.originalDay)?.versionID != versionID {
                 guard try producer(of: record)?.versionID == versionID else { continue }
                 if usesOne(record.originalDay) { used[seriesID, default: 0] += 1 }
