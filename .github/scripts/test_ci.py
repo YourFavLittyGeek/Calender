@@ -25,7 +25,7 @@ def good():
 def verdict(evidence, results=None, jobs=None, attempt=1, commit=C, expected=None):
     needs = {k: {"result": (results or {}).get(k, "success"), "outputs": {"evidence": json.dumps(e)} if e else {}}
              for k, e in evidence.items()}
-    listed = {k: {"steps": [1]} for k in evidence}
+    listed = {k: {"steps": [{"conclusion": "success"}]} for k in evidence}
     listed.update(jobs or {})
     v, reasons, rows = summary.decide(commit, needs, listed, attempt, expected)
     summary.report(commit, v, reasons, rows, listed, attempt, "u", "w")
@@ -44,6 +44,11 @@ class Summary(unittest.TestCase):
     def test_cancelled_after_start(self):
         v, rows = verdict({**good(), "ios26": None}, {"ios26": "cancelled"})
         self.assertEqual((v, rows["ios26"]), ("INCOMPLETE", "stopped"))
+
+    def test_failure_without_evidence(self):
+        for step, want in (("failure", "configuration-error"), ("cancelled", "stopped")):
+            v, rows = verdict({**good(), "ios26": None}, {"ios26": "failure"}, {"ios26": {"steps": [{"conclusion": step}]}})
+            self.assertEqual((v, rows["ios26"]), ("INCOMPLETE", want))
 
     def test_classes_from_the_job(self):
         for kind, want in (("build-failure", "FAILED"), ("test-failure", "FAILED"),

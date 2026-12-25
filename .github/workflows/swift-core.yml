@@ -138,7 +138,7 @@ jobs:
             --zones UTC,America/New_York --results "$RUNNER_TEMP/results"
       - name: Keep the results
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ github.job }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/results

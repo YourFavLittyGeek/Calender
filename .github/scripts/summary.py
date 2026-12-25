@@ -35,6 +35,8 @@ def classify(key, need, job):
             return "infrastructure-unavailable", "no runner started the job", e
         if result == "skipped":
             return "configuration-error", "the job was skipped", e
+        if result == "failure" and not any(s.get("conclusion") == "cancelled" for s in job["steps"]):
+            return "configuration-error", "the job failed before it could test, see its log", e
         return "stopped", f"it began, but ended without a result ({result})", e
     problems = []
     if not e or e.get("class") != "verified":
