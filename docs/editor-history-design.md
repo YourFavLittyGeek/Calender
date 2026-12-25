@@ -37,7 +37,9 @@ right-aligned tabular, 44pt row height.
   project wrap through None + real records; planned/deadline step
   a day, stepping back past today clears; estimate cycles
   None/15m/30m/45m/1h/1h30m/2h/3h; priority cycles). A timed
-  deadline keeps its time and hard/soft flag when stepped.
+  deadline keeps its time and hard/soft flag when stepped, also
+  across a clock change. An estimate that is not in the list steps
+  to the nearest length in that direction.
 - Tap a row for its picker (list, graphical day, deadline
   all-day toggle + date/time, clear actions). Long-press and
   VoiceOver carry Next/Previous/Choose, so nothing is swipe-only.
@@ -46,7 +48,11 @@ right-aligned tabular, 44pt row height.
 - Subtasks are real core subtasks: swipe right complete/reopen,
   swipe left delete to Trash (Undo toast), tap toggles, add field
   at the bottom. New subtasks inherit the parent's area; the core
-  files them in the parent's project.
+  files them in the parent's project. A subtask's own project row
+  cannot be changed, because that would take it from its parent.
+- Closing with unsaved changes asks first, and the sheet cannot be
+  swiped away meanwhile. Subtask changes are saved at once. Text
+  left in the subtask field is added on Save.
 - Save writes fields as one `taskEdited` history entry; a project
   change is then the core move (subtasks and work blocks follow),
   a second undoable entry. An empty title refuses before anything
@@ -64,7 +70,9 @@ tabular time on a 64pt right column). Latest 120 entries.
   long-press/VoiceOver do the same.
 - An undone row is struck through with an UNDONE tag; swiping it
   again redoes (undoing the undo entry — the core keeps both
-  rows, and the undo row itself is tagged UNDO).
+  rows, tagged UNDO and REDO). This can be repeated: the last undo
+  or redo of a change is always the one that is reversed
+  (`HistoryToggles` in the core).
 - A row changed since, or permanently deleted, refuses inline
   with the reason; nothing is guessed or reversed by hand.
 - Titles come from the records the entry touched (after-state,

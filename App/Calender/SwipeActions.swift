@@ -697,6 +697,10 @@ struct AutomaticSwipeRow<Content: View>: View {
     /// long-press menu and VoiceOver actions when titled.
     var tapTitle: String?
     var onTap: (() -> Void)?
+    /// What VoiceOver reads for the whole row. Set here and not outside:
+    /// there it would make a new element without the actions below.
+    let spokenLabel: String
+    let identifier: String
     @ViewBuilder let content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -744,6 +748,11 @@ struct AutomaticSwipeRow<Content: View>: View {
                 Button(left.title, systemImage: left.symbol) { left.perform() }
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
+        .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onTap?() }
         .accessibilityActions {
             if let tapTitle, let onTap {
                 Button(tapTitle) { onTap() }

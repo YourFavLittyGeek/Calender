@@ -897,6 +897,10 @@ final class AppModel {
         guard let store else { return "Your data is not open." }
         let title = edits.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return "A title is needed. Nothing was changed." }
+        // Moving a subtask to a project would take it from its parent.
+        guard task.parentTaskID == nil || edits.projectID == task.projectID else {
+            return "A subtask stays in its parent's project. Nothing was changed."
+        }
         do {
             let actions = PlanningActions(store)
             try await actions.edit(
@@ -953,6 +957,7 @@ final class AppModel {
     struct HistorySnapshot {
         var entries: [HistoryEntry] = []
         var undoStates: [UUID: UndoState] = [:]
+        var toggles = HistoryToggles([])
     }
 
     func loadHistory(limit: Int = 120) async -> HistorySnapshot {
@@ -963,7 +968,9 @@ final class AppModel {
             for entry in entries {
                 states[entry.id] = try await store.undoState(of: entry.id)
             }
-            return HistorySnapshot(entries: entries, undoStates: states)
+            return HistorySnapshot(
+                entries: entries, undoStates: states, toggles: HistoryToggles(entries)
+            )
         } catch {
             problem = Self.text(for: error)
             return HistorySnapshot()

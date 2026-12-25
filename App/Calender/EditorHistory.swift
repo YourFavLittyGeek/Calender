@@ -31,6 +31,7 @@ struct TaskEditorSheet: View {
     @State private var newSubtask = ""
     @State private var problem: String?
     @State private var saving = false
+    @State private var confirmsDiscard = false
 
     enum PickerKind: String, Identifiable {
         case area, project, planned, deadline, estimate, priority
@@ -54,6 +55,16 @@ struct TaskEditorSheet: View {
         model.taskRow(task.id)?.task ?? task
     }
 
+    /// Whether closing now would lose something. Subtasks already in
+    /// the list are saved as they change.
+    private var hasUnsavedChanges: Bool {
+        title != task.title || notes != task.notes
+            || categoryID != task.categoryID || projectID != task.projectID
+            || plannedDay != task.plannedDay || deadline != task.deadline
+            || estimate != task.estimatedDuration || priority != task.priority
+            || !newSubtask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
@@ -74,7 +85,7 @@ struct TaskEditorSheet: View {
                     value: model.project(projectID)?.title ?? "None",
                     identifier: "editor-project",
                     next: { cycleProject(1) }, previous: { cycleProject(-1) }
-                ) { picker = .project }
+                ) { if canChangeProject() { picker = .project } }
                 ledgerRow(
                     icon: "calendar", label: "Planned",
                     value: plannedDay?.shortText ?? "None",
@@ -146,7 +157,10 @@ struct TaskEditorSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        if hasUnsavedChanges { confirmsDiscard = true } else { dismiss() }
+                    }
+                    .disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
@@ -167,7 +181,18 @@ struct TaskEditorSheet: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
-        .feedbackHost(showsUndo: false)
+        .confirmationDialog(
+            "Discard your changes?", isPresented: $confirmsDiscard,
+            titleVisibility: .visible
+        ) {
+            Button("Discard Changes", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+        } message: {
+            Text("Subtasks you added, completed or deleted here are already saved.")
+        }
+        // Swiping the sheet down would lose changes without asking.
+        .interactiveDismissDisabled(hasUnsavedChanges || saving)
+        .feedbackHost()
     }
 
     // MARK: Ledger rows
@@ -187,7 +212,8 @@ struct TaskEditorSheet: View {
                 tint: .indigo, perform: previous
             ),
             tapTitle: "Choose \(label.lowercased())…",
-            onTap: tap
+            onTap: tap,
+            spokenLabel: "\(label), \(value)", identifier: identifier
         ) {
             HStack(spacing: 10) {
                 Image(systemName: icon)
@@ -217,9 +243,6 @@ struct TaskEditorSheet: View {
                     .strokeBorder(Color.hairline, lineWidth: 1)
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label), \(value)")
-        .accessibilityIdentifier(identifier)
     }
 
     /// Repetition is its own editor, so this row only taps (a
@@ -349,7 +372,9 @@ struct TaskEditorSheet: View {
                 Task { await model.trash(row) }
             },
             tapTitle: done ? "Reopen" : "Complete",
-            onTap: { Task { await model.setCompleted(row, !done, undoable: true) } }
+            onTap: { Task { await model.setCompleted(row, !done, undoable: true) } },
+            spokenLabel: "\(row.task.title)\(done ? ", completed" : "")",
+            identifier: "editor-subtask"
         ) {
             HStack(spacing: 10) {
                 Circle()
@@ -379,21 +404,22 @@ struct TaskEditorSheet: View {
                     .strokeBorder(Color.hairline, lineWidth: 1)
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.task.title)\(done ? ", completed" : "")")
     }
 
     private func addSubtask() {
+        Task { await addTypedSubtask() }
+    }
+
+    /// Adds what is in the subtask field, if anything. False if it
+    /// could not be added; it then stays in the field.
+    @discardableResult
+    private func addTypedSubtask() async -> Bool {
         let title = newSubtask
-        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        Task {
-            if let failure = await model.addSubtask(to: live, title: title) {
-                problem = failure
-            } else {
-                newSubtask = ""
-                problem = nil
-            }
-        }
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+        newSubtask = ""
+        problem = await model.addSubtask(to: live, title: title)
+        if problem != nil { newSubtask = title }
+        return problem == nil
     }
 
     private func save() {
@@ -405,12 +431,12 @@ struct TaskEditorSheet: View {
                 deadline: deadline, estimatedDuration: estimate,
                 priority: priority
             ))
-            saving = false
             if let failure {
                 problem = failure
-            } else {
+            } else if await addTypedSubtask() {
                 dismiss()
             }
+            saving = false
         }
     }
 
@@ -427,7 +453,16 @@ struct TaskEditorSheet: View {
                             current: categoryID, by: step)
     }
 
+    /// A subtask is always in its parent's project. Moving it alone
+    /// would take it away from its parent.
+    private func canChangeProject() -> Bool {
+        guard live.parentTaskID != nil else { return true }
+        problem = "A subtask stays in its parent's project."
+        return false
+    }
+
     private func cycleProject(_ step: Int) {
+        guard canChangeProject() else { return }
         projectID = cycled([nil] + model.projects.map { Optional($0.id) },
                            current: projectID, by: step)
     }
@@ -453,19 +488,15 @@ struct TaskEditorSheet: View {
             } else {
                 self.deadline = Deadline(due: .day(day.adding(days: step)), isHard: deadline.isHard)
             }
-        case .moment(let date):
-            self.deadline = Deadline(
-                due: .moment(date.addingTimeInterval(Double(step) * 86_400)),
-                isHard: deadline.isHard
-            )
+        case .moment:
+            self.deadline = deadline.moved(byDays: step, in: .current)
         }
     }
 
     private func cycleEstimate(_ step: Int) {
-        let options: [TimeInterval?] = [
-            nil, 15 * 60, 30 * 60, 45 * 60, 60 * 60, 90 * 60, 120 * 60, 180 * 60
-        ]
-        estimate = cycled(options, current: estimate, by: step)
+        estimate = step > 0
+            ? EstimateSteps.next(after: estimate)
+            : EstimateSteps.previous(before: estimate)
     }
 
     private func cyclePriority(_ step: Int) {
@@ -592,9 +623,9 @@ struct TaskEditorSheet: View {
                     let day = deadline?.day ?? model.todayDay
                     deadline = allDay
                         ? Deadline(due: .day(day), isHard: deadline?.isHard ?? true)
-                        : Deadline(
-                            due: .moment(day.start(in: .current).addingTimeInterval(17 * 3_600)),
-                            isHard: deadline?.isHard ?? true
+                        : Deadline.timed(
+                            on: day, hour: 17,
+                            isHard: deadline?.isHard ?? true, in: .current
                         )
                 }
             ))
@@ -660,16 +691,6 @@ struct HistorySheet: View {
         case focus = "Focus"
         case deleted = "Deleted"
         var id: Self { self }
-    }
-
-    /// The undo entry that undid each entry, if any.
-    private var undoneBy: [UUID: HistoryEntry] {
-        Dictionary(
-            snapshot.entries.compactMap { entry in
-                entry.undoes.map { ($0, entry) }
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
     }
 
     private var visible: [HistoryEntry] {
@@ -792,18 +813,15 @@ struct HistorySheet: View {
         loaded = true
     }
 
-    /// What swiping this row would do: the entry to toggle (the undo
-    /// entry itself, when this row was already undone — that is the
-    /// redo), the verb, and whether the core still allows it.
+    /// What swiping this row would do: the entry to toggle (the last
+    /// undo or redo of this change), the verb, and whether the core
+    /// still allows it.
     private func toggle(for entry: HistoryEntry)
         -> (target: HistoryEntry, verb: String, available: Bool, undone: Bool)
     {
-        if let undoEntry = undoneBy[entry.id] {
-            return (undoEntry, "Redo",
-                    snapshot.undoStates[undoEntry.id] == .available, true)
-        }
-        let verb = entry.undoes == nil ? "Undo" : "Redo"
-        return (entry, verb, snapshot.undoStates[entry.id] == .available, false)
+        let toggle = snapshot.toggles.toggle(for: entry)
+        return (toggle.target, toggle.isRedo ? "Redo" : "Undo",
+                snapshot.undoStates[toggle.target.id] == .available, toggle.isUndone)
     }
 
     private func historyRow(_ entry: HistoryEntry) -> some View {
@@ -832,7 +850,9 @@ struct HistorySheet: View {
         )
         return AutomaticSwipeRow(
             right: swipe, left: swipe,
-            tapTitle: action.verb, onTap: perform
+            tapTitle: action.verb, onTap: perform,
+            spokenLabel: "\(presentation.title)\(action.undone ? ", undone" : ""), \(entry.date.timeText)",
+            identifier: "history-row"
         ) {
             HStack(spacing: 10) {
                 Image(systemName: presentation.symbol)
@@ -864,7 +884,7 @@ struct HistorySheet: View {
                         .tracking(0.8)
                         .foregroundStyle(Color.indigo)
                 } else if entry.undoes != nil {
-                    Text("UNDO")
+                    Text(snapshot.toggles.isUndo(entry) ? "UNDO" : "REDO")
                         .font(TypeScale.micro)
                         .tracking(0.8)
                         .foregroundStyle(Color.secondaryText)
@@ -884,11 +904,6 @@ struct HistorySheet: View {
             }
             .opacity(busy.contains(entry.id) ? 0.55 : 1)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(presentation.title)\(action.undone ? ", undone" : ""), \(entry.date.timeText). Swipe or tap to \(action.verb.lowercased())."
-        )
-        .accessibilityIdentifier("history-row")
     }
 
     // MARK: Entry wording

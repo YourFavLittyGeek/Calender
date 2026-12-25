@@ -171,6 +171,73 @@ final class CalenderUITests: XCTestCase {
         keepPicture("Done")
     }
 
+    private func button(_ identifier: String, startingWith label: String) -> XCUIElement {
+        app.buttons.matching(
+            NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", identifier, label)
+        ).firstMatch
+    }
+
+    func testEditorAsksBeforeDiscardingAndHistoryUndoesAndRedoes() {
+        let title = "Paint fence \(Int.random(in: 1_000...9_999))"
+        addTask(title)
+        wait(app.buttons["Complete \(title)"].firstMatch)
+        app.staticTexts[title].firstMatch.tap()
+
+        // A swipe changes the value, and closing asks first.
+        wait(app.navigationBars["Edit Task"])
+        wait(button("editor-estimate", startingWith: "Estimate, None"))
+        app.buttons["editor-estimate"].swipeRight()
+        wait(button("editor-estimate", startingWith: "Estimate, 15m"))
+        app.navigationBars["Edit Task"].buttons["Cancel"].tap()
+        wait(app.buttons["Discard Changes"])
+        app.buttons["Keep Editing"].firstMatch.tap()
+
+        // A subtask deleted here can be brought back here.
+        let field = app.textFields["editor-add-subtask"]
+        wait(field)
+        field.tap()
+        field.typeText("Buy brush\n")
+        let subtask = button("editor-subtask", startingWith: "Buy brush")
+        wait(subtask)
+        keepPicture("Editor")
+        subtask.swipeLeft()
+        wait(app.buttons["Undo"].firstMatch)
+        app.buttons["Undo"].firstMatch.tap()
+        wait(subtask)
+        app.buttons["editor-save"].tap()
+        waitForRoom("Today")
+
+        app.buttons["Menu"].firstMatch.tap()
+        wait(app.buttons["History"].firstMatch)
+        app.buttons["History"].firstMatch.tap()
+        wait(app.navigationBars["History"])
+        let edited = "Edited “\(title)”"
+        let undone = button("history-row", startingWith: edited + ", undone")
+        let row = button("history-row", startingWith: edited)
+        wait(row)
+        XCTAssertFalse(undone.exists)
+        // The newest row of this change comes first, so the oldest one, the edit itself, is the last.
+        func original() -> XCUIElement {
+            let rows = app.buttons.matching(NSPredicate(format: "identifier == 'history-row' AND label BEGINSWITH %@", edited))
+            return rows.element(boundBy: rows.count - 1)
+        }
+        func expectOriginal(undone: Bool) {
+            let done = expectation(for: NSPredicate { _, _ in
+                MainActor.assumeIsolated { original().label.contains(", undone") == undone }
+            }, evaluatedWith: nil)
+            wait(for: [done], timeout: 15)
+        }
+        original().swipeRight()
+        expectOriginal(undone: true)
+        original().swipeRight()
+        expectOriginal(undone: false)
+        original().swipeRight()
+        expectOriginal(undone: true)
+        keepPicture("History")
+        app.navigationBars["History"].buttons["Done"].tap()
+        waitForRoom("Today")
+    }
+
     func testSettingsShowsSwipeActions() {
         openSettings()
         let swipeActions = app.buttons["Swipe Actions"].firstMatch
