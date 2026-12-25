@@ -42,6 +42,7 @@ struct WatchRootView: View {
                 .tag(WatchPage.shelf)
         }
         .tabViewStyle(.verticalPage)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .sheet(isPresented: $capturing) {
             CaptureSheet()
         }
@@ -91,9 +92,7 @@ struct TrackedCaps: View {
 
     var body: some View {
         Text(text)
-            .font(mono
-                ? .system(size: size, weight: .medium, design: .monospaced)
-                : .system(size: size, weight: .semibold))
+            .watchFont(size, mono ? .medium : .semibold, design: mono ? .monospaced : .default)
             .tracking(tracking)
             .foregroundStyle(color)
             .offset(x: tracking / 2)
@@ -132,6 +131,33 @@ struct WatchRing: View {
     }
 }
 
+/// Text that grows with the text size chosen on the watch. Each page
+/// fits one screen without scrolling, so `WatchRootView` limits how far.
+private struct WatchFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+    private let design: Font.Design
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .caption2)
+        self.weight = weight
+        self.design = design
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size, weight: weight, design: design))
+    }
+}
+
+extension View {
+    func watchFont(
+        _ size: CGFloat, _ weight: Font.Weight = .regular,
+        design: Font.Design = .default
+    ) -> some View {
+        modifier(WatchFont(size: size, weight: weight, design: design))
+    }
+}
+
 struct StaleNote: View {
     var body: some View {
         VStack(spacing: 4) {
@@ -139,7 +165,7 @@ struct StaleNote: View {
                 .font(.system(size: 18, weight: .light))
                 .foregroundStyle(.secondary)
             Text("Open Calender\non iPhone")
-                .font(.system(size: 13, weight: .medium))
+                .watchFont(13, .medium)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
         }
@@ -169,13 +195,13 @@ struct NextPage: View {
             HStack(spacing: 8) {
                 if let status = store.status {
                     Text(status)
-                        .font(.system(size: 11))
+                        .watchFont(11)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 } else if store.isFresh, let snapshot = store.snapshot {
                     Text("\(snapshot.openCount) left")
-                        .font(.system(size: 11, design: .monospaced))
+                        .watchFont(11, design: .monospaced)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -200,7 +226,7 @@ struct NextPage: View {
             WatchRing(fraction: 1, label: "✓", size: 40)
             Text(snapshot.totalCount == 0
                 ? "Nothing planned" : "All done")
-                .font(.system(size: 15, weight: .semibold))
+                .watchFont(15, .semibold)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, minHeight: 92)
@@ -229,7 +255,7 @@ struct NextPage: View {
                         .font(.system(size: 13, weight: .light))
                         .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 14, weight: .medium))
+                .watchFont(14, .medium)
                 .frame(minHeight: 32)
             }
             .buttonStyle(.bordered)
@@ -251,7 +277,7 @@ struct NextPage: View {
                         .font(.system(size: 12, weight: .light))
                         .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 14, weight: .medium))
+                .watchFont(14, .medium)
                 .frame(minHeight: 32)
             }
             .buttonStyle(.bordered)
@@ -348,10 +374,7 @@ struct SwipeTaskCard: View {
                     .frame(width: 7, height: 7)
                 if let time = item.timeText {
                     Text(time)
-                        .font(.system(
-                            size: 11, weight: .medium,
-                            design: .monospaced
-                        ))
+                        .watchFont(11, .medium, design: .monospaced)
                         .foregroundStyle(item.isOverdue
                             ? Color.watchRed : .secondary)
                         .monospacedDigit()
@@ -363,7 +386,7 @@ struct SwipeTaskCard: View {
                     .foregroundStyle(.secondary)
             }
             Text(item.title ?? "Task")
-                .font(.system(size: 17, weight: .semibold))
+                .watchFont(17, .semibold)
                 .lineLimit(3)
                 .minimumScaleFactor(0.8)
                 .multilineTextAlignment(.leading)
@@ -466,14 +489,14 @@ struct DeskPage: View {
                 )
                 .padding(.top, 6)
                 Text("\(snapshot.openCount) left")
-                    .font(.system(size: 11, design: .monospaced))
+                    .watchFont(11, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             } else {
                 WatchRing(fraction: 0, label: "—", size: 44, tint: .gray)
                     .padding(.top, 6)
                 Text("Open iPhone app")
-                    .font(.system(size: 11))
+                    .watchFont(11)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -511,12 +534,12 @@ struct ShelfPage: View {
                 if let total = store.snapshot?.areas.count,
                    total > shown.count {
                     Text("+\(total - shown.count) areas")
-                        .font(.system(size: 10, design: .monospaced))
+                        .watchFont(11, design: .monospaced)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 } else if let snapshot = store.snapshot {
                     Text("\(snapshot.openCount) left today")
-                        .font(.system(size: 10, design: .monospaced))
+                        .watchFont(11, design: .monospaced)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -538,15 +561,18 @@ struct Spine: View {
     let area: WatchArea
 
     private var height: CGFloat {
-        min(104, max(72, 72 + CGFloat(area.openCount) * 5))
+        min(134, max(112, 112 + CGFloat(area.openCount) * 5))
     }
+
+    /// Without the padding, the count, the icon and the gaps.
+    private var nameLength: CGFloat { height - 12 - 17 - 15 - 6 }
 
     private var ink: Color { .ink(on: area.colorHex) }
 
     var body: some View {
         VStack(spacing: 3) {
             Text("\(area.openCount)")
-                .font(.system(size: 10, weight: .semibold))
+                .watchFont(11, .semibold)
                 .monospacedDigit()
                 .foregroundStyle(ink)
                 .padding(.horizontal, 5)
@@ -554,14 +580,17 @@ struct Spine: View {
                 .background(ink.opacity(0.22), in: Capsule())
             Spacer(minLength: 0)
             if let name = area.name {
+                // As long as the room between count and icon. A name
+                // that does not fit gets a little smaller, then "…".
                 Text(name.uppercased())
-                    .font(.system(size: 8, weight: .semibold))
-                    .tracking(1)
+                    .watchFont(11, .semibold)
+                    .tracking(0.5)
                     .foregroundStyle(ink)
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.85)
+                    .frame(width: nameLength)
                     .rotationEffect(.degrees(-90))
-                    .frame(width: 14, height: 44)
+                    .frame(width: 14, height: nameLength)
             }
             Spacer(minLength: 0)
             Image(systemName: area.iconName)
@@ -612,7 +641,7 @@ struct CaptureSheet: View {
             ).isEmpty)
             .accessibilityIdentifier("watch-capture-add")
             Text("Understood like quick capture")
-                .font(.system(size: 10))
+                .watchFont(11)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
