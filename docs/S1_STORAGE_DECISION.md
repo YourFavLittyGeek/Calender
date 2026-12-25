@@ -1,6 +1,6 @@
 # S1: which database?
 
-**Status: your decision.** Nothing is chosen, and no database code is in the app.
+**Status: GRDB approved on 25 December 2026.** What was built is described in [S1](s1-storage.md).
 
 ## Recommendation: GRDB
 

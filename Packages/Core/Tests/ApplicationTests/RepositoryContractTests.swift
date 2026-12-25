@@ -2,13 +2,13 @@ import XCTest
 import Domain
 import SchedulingEngine
 import Application
-import InMemoryStore
 
-/// What every `PlanningRepository` must do. A database runs the same tests by overriding `makeStore`.
+/// What every `PlanningRepository` must do. `Packages/Persistence` runs this file too, with the real
+/// database.
 class RepositoryContractTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    func makeStore() async throws -> any PlanningRepository { InMemoryStore() }
+    func makeStore() async throws -> any PlanningRepository { makeTestStore() }
 
     // MARK: Helpers
 

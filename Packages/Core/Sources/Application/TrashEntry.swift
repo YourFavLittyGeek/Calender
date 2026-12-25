@@ -22,6 +22,32 @@ public struct TrashEntry: Identifiable, Equatable, Sendable {
     static func end(_ date: Date, _ days: Int?) -> Date? { days.map { date + Double(max(0, $0)) * 86_400 } }
 }
 
+extension TrashEntry: Codable {
+    private enum CodingKeys: String, CodingKey { case id, roots, members, deletedAt, keepUntil }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        roots = try container.decode(Set<RecordID>.self, forKey: .roots)
+        members = try container.decode(Set<RecordID>.self, forKey: .members)
+        deletedAt = try container.decode(Date.self, forKey: .deletedAt)
+        keepUntil = try container.decodeIfPresent(Date.self, forKey: .keepUntil)
+    }
+
+    /// In a fixed order, so that two exports of the same data are identical.
+    public func encode(to encoder: Encoder) throws {
+        func sorted(_ ids: Set<RecordID>) -> [RecordID] {
+            ids.sorted { ($0.kind.rawValue, $0.id.uuidString) < ($1.kind.rawValue, $1.id.uuidString) }
+        }
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(sorted(roots), forKey: .roots)
+        try container.encode(sorted(members), forKey: .members)
+        try container.encode(deletedAt, forKey: .deletedAt)
+        try container.encodeIfPresent(keepUntil, forKey: .keepUntil)
+    }
+}
+
 extension TrashEntry: Storable {
     public static let kind = Record.Kind.trashEntry
     public var record: Record { .trashEntry(self) }

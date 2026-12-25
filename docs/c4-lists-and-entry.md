@@ -1,6 +1,6 @@
 # C4: Today, Inbox, lists, search and typed entries
 
-**Status:** built, waiting for your approval to merge. Builds on [C3](c3-lifecycle.md).
+**Status:** merged. Builds on [C3](c3-lifecycle.md).
 
 Three parts, all in `Application`: `PlanningLists` reads, `EntryParser` understands typed text, and `PlanningActions.add` saves it.
 

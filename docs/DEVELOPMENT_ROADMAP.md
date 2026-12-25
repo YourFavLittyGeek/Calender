@@ -11,12 +11,13 @@
 | Phase 0, 1, 1.2 | Merged |
 | C1, C1.1 data shapes and rules | Passed on Linux and in the iPhone simulator ([status](IOS_TESTING_AND_CI_POLICY.md#c11-status)). **Merged** |
 | UI-0, UI-0.1 interface specification | Awaiting your approval |
-| Phase 2 storage evaluation | Results are complete. **Your decision:** [GRDB is recommended](S1_STORAGE_DECISION.md) |
+| Phase 2 storage evaluation | Complete. **GRDB chosen** on 25 December 2026 ([reasons](S1_STORAGE_DECISION.md)) |
 | iPhone first | Decided, with the [five decisions](PRODUCT_PLATFORM_STRATEGY.md#decisions-of-25-december-2026) of 25 December 2026 |
 | I1 iOS job | Built ([report](I1_IMPLEMENTATION_REPORT.md)). **Merged** |
 | C2 contracts | **Merged** ([contracts](c2-contracts.md)) |
-| C3 task lifecycle, focus | Built ([rules](c3-lifecycle.md)). Merging approved once the simulator check passes |
-| C4 lists, search, typed entries | Built ([rules](c4-lists-and-entry.md)). Merging approved once the simulator check passes |
+| C3 task lifecycle, focus | **Merged** ([rules](c3-lifecycle.md)) |
+| C4 lists, search, typed entries | **Merged** ([rules](c4-lists-and-entry.md)) |
+| S1 database, with backups and export (C8) | Built ([rules](s1-storage.md)). Merging awaits your approval. Speed on an iPhone is open |
 | Interface | **Three rooms,** decided on 25 December 2026: Areas, Today, Calendar. See [decisions](CORE_UI_BINDING_MATRIX.md#decisions-of-25-december-2026) |
 
 ## The order
@@ -200,6 +201,6 @@ Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked
 
 ## Next steps
 
-1. [Your decision about the database](S1_STORAGE_DECISION.md).
-2. S1, then the app project.
+1. Your approval to merge S1.
+2. The app project.
 3. Whether you have a [paid developer membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.

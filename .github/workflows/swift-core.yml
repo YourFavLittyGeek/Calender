@@ -10,14 +10,14 @@ on:
       - 'phase-*/**'
       - 'claude/**'
     paths:
-      - 'Packages/Core/**'
+      - 'Packages/**'
       - '.github/workflows/swift-core.yml'
       - '.github/scripts/**'
   pull_request:
     branches:
       - main
     paths:
-      - 'Packages/Core/**'
+      - 'Packages/**'
       - '.github/workflows/swift-core.yml'
       - '.github/scripts/**'
   workflow_dispatch:
@@ -63,7 +63,7 @@ jobs:
       - name: Test on a machine in another time zone
         run: TZ=America/New_York swift test --skip-build
 
-  # Also proves that the core imports nothing beyond Foundation.
+  # Also proves that the core imports nothing beyond Foundation, and kills processes, which an iPhone does not allow.
   linux:
     name: Build & Test (Linux)
     runs-on: ubuntu-24.04
@@ -84,16 +84,30 @@ jobs:
       - name: No conditional compilation
         id: source
         run: |
-          if grep -rnE '^[[:space:]]*#(if|elseif)\b' Sources Tests Package.swift; then
+          if grep -rnE '^[[:space:]]*#(if|elseif)\b' {.,../Persistence}/{Sources,Tests,Package.swift}; then
             echo '::error title=configuration-error::Conditional compilation needs a job that compiles each branch.'; exit 1
           fi
-      - run: swift build --build-tests
+      - name: Build
         id: build
-      - run: swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/utc.log"
+        run: |
+          apt-get update -q && apt-get install -qy libsqlite3-dev
+          for package in Core Persistence; do swift build --build-tests --package-path ../$package; done
+          swift build --package-path ../Persistence/Checks
+      - name: Test
         id: utc
+        run: |
+          for package in Core Persistence; do
+            echo "PACKAGE $package"; swift test --skip-build --package-path ../$package
+          done 2>&1 | tee "$RUNNER_TEMP/utc.log"
       - name: Test on a machine in another time zone
         id: tokyo
-        run: TZ=Asia/Tokyo swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/tokyo.log"
+        run: |
+          for package in Core Persistence; do
+            echo "PACKAGE $package"; TZ=Asia/Tokyo swift test --skip-build --package-path ../$package
+          done 2>&1 | tee "$RUNNER_TEMP/tokyo.log"
+      - name: Kill the database while it writes
+        id: kills
+        run: swift run --skip-build --package-path ../Persistence/Checks kill-check
       - uses: actions/checkout@v5
         if: always()
         with:
@@ -103,7 +117,7 @@ jobs:
       - name: Evidence
         id: evidence
         if: always()
-        run: bash "$GITHUB_WORKSPACE/tools/.github/scripts/linux_evidence.sh" "$COMMIT" "${{ steps.source.outcome }}" "${{ steps.build.outcome }}" "${{ steps.utc.outcome }}" "${{ steps.tokyo.outcome }}"
+        run: bash "$GITHUB_WORKSPACE/tools/.github/scripts/linux_evidence.sh" "$COMMIT" "${{ steps.source.outcome }}" "${{ steps.build.outcome }}" "${{ steps.utc.outcome }}" "${{ steps.tokyo.outcome }}" "${{ steps.kills.outcome }}"
 
   ios18:
     name: Build & Test (iOS 18)

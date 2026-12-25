@@ -1,0 +1,113 @@
+import Foundation
+import Application
+import GRDB
+
+/// The tables, as numbered steps. A step that has shipped never changes; new ones are added at the end.
+///
+/// A record is one row: its content as JSON, and next to it the values that lists filter and sort by. New optional
+/// properties of a task or project therefore need no step at all.
+enum Schema {
+    static var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration("1") { db in
+            try db.execute(sql: """
+                CREATE TABLE record (
+                    kind TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    body TEXT NOT NULL,
+                    -- 0 current, 1 archive, 2 Trash
+                    place INTEGER NOT NULL CHECK (place IN (0, 1, 2)),
+                    -- The order within every list of its kind
+                    position REAL NOT NULL,
+                    status TEXT,
+                    categoryID TEXT,
+                    projectID TEXT,
+                    -- The parent of a task, the task of anything else, or what a reminder is about
+                    taskID TEXT,
+                    -- What a dependency waits for
+                    otherID TEXT,
+                    plannedDay TEXT,
+                    startsAt REAL,
+                    endsAt REAL,
+                    PRIMARY KEY (kind, id)
+                );
+                CREATE INDEX record_list ON record(kind, place, position, id);
+                CREATE INDEX record_category ON record(categoryID) WHERE categoryID IS NOT NULL;
+                CREATE INDEX record_project ON record(projectID) WHERE projectID IS NOT NULL;
+                CREATE INDEX record_task ON record(taskID) WHERE taskID IS NOT NULL;
+                CREATE INDEX record_other ON record(otherID) WHERE otherID IS NOT NULL;
+                CREATE INDEX record_time ON record(kind, startsAt) WHERE startsAt IS NOT NULL;
+
+                -- What a record refers to. Nothing can refer to something that does not exist.
+                CREATE TABLE reference (
+                    kind TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    toKind TEXT NOT NULL,
+                    toID TEXT NOT NULL,
+                    PRIMARY KEY (kind, id, toKind, toID),
+                    FOREIGN KEY (kind, id) REFERENCES record(kind, id) DEFERRABLE INITIALLY DEFERRED,
+                    FOREIGN KEY (toKind, toID) REFERENCES record(kind, id) DEFERRABLE INITIALLY DEFERRED
+                ) WITHOUT ROWID;
+                CREATE INDEX reference_to ON reference(toKind, toID);
+
+                -- Grows with every change and never goes back, so no version is used twice.
+                CREATE TABLE counter (onlyRow INTEGER PRIMARY KEY CHECK (onlyRow = 1), version INTEGER NOT NULL);
+                INSERT INTO counter VALUES (1, 0);
+
+                CREATE TABLE history (
+                    version INTEGER PRIMARY KEY NOT NULL,
+                    id TEXT NOT NULL UNIQUE,
+                    action TEXT NOT NULL,
+                    summary TEXT,
+                    actor TEXT NOT NULL,
+                    date REAL NOT NULL,
+                    undoes TEXT
+                );
+                CREATE INDEX history_date ON history(date);
+                CREATE TABLE change (
+                    version INTEGER NOT NULL REFERENCES history(version) ON DELETE CASCADE,
+                    number INTEGER NOT NULL,
+                    kind TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    bodyBefore TEXT,
+                    bodyAfter TEXT,
+                    stateBefore TEXT,
+                    stateAfter TEXT,
+                    isErased INTEGER NOT NULL,
+                    PRIMARY KEY (version, number)
+                ) WITHOUT ROWID;
+                CREATE INDEX change_record ON change(kind, id, version);
+
+                -- Both outlive the history, so that removing old entries brings neither an undo nor a double tap back.
+                CREATE TABLE state (
+                    kind TEXT NOT NULL, id TEXT NOT NULL, state TEXT, PRIMARY KEY (kind, id)
+                ) WITHOUT ROWID;
+                CREATE TABLE applied (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+
+                CREATE TABLE proposal (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    action TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    origin TEXT NOT NULL,
+                    createdAt REAL NOT NULL,
+                    expiresAt REAL,
+                    state TEXT NOT NULL CHECK (state IN ('waiting', 'approved', 'declined')),
+                    historyEntry TEXT CHECK ((state = 'approved') = (historyEntry IS NOT NULL))
+                );
+                CREATE INDEX proposal_waiting ON proposal(createdAt, id) WHERE state = 'waiting';
+                CREATE TABLE proposalEdit (
+                    proposal TEXT NOT NULL REFERENCES proposal(id) ON DELETE CASCADE,
+                    number INTEGER NOT NULL,
+                    kind TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    body TEXT,
+                    basedOn INTEGER,
+                    PRIMARY KEY (proposal, number)
+                ) WITHOUT ROWID;
+                CREATE INDEX proposalEdit_record ON proposalEdit(kind, id);
+                """)
+        }
+        return migrator
+    }
+}

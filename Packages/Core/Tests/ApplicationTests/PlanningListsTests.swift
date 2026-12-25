@@ -2,14 +2,13 @@ import XCTest
 import Domain
 import RecurrenceEngine
 import Application
-import InMemoryStore
 
 final class PlanningListsTests: XCTestCase {
     /// Thursday, 14 May 2026, 10:00 in New York.
     private static let zone = TimeZone(identifier: "America/New_York")!
     private static let today = try! LocalDay(year: 2026, month: 5, day: 14)
     private let now = at(0, 10)
-    private let store = InMemoryStore()
+    private lazy var store = makeTestStore()
     private var actions: PlanningActions { PlanningActions(store) }
     private var lists: PlanningLists { PlanningLists(store) }
 

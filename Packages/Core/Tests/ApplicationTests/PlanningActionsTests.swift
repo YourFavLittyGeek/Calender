@@ -2,11 +2,10 @@ import XCTest
 import Domain
 import RecurrenceEngine
 import Application
-import InMemoryStore
 
 final class PlanningActionsTests: XCTestCase {
     private let now = Moment(Date(timeIntervalSince1970: 1_800_000_000), in: .gmt)
-    private let store = InMemoryStore()
+    private lazy var store = makeTestStore()
     private var actions: PlanningActions { PlanningActions(store) }
 
     private func later(days: Double) -> Moment { Moment(now.date + days * 86_400, in: now.timeZone) }
@@ -56,7 +55,7 @@ final class PlanningActionsTests: XCTestCase {
     /// All records, to compare the state before an action with the state after undoing it.
     private func everything(_ ids: [RecordID]) async throws -> [Record?] {
         var records: [Record?] = []
-        for id in ids { records.append(await store.record(id)?.value) }
+        for id in ids { records.append(try await store.record(id)?.value) }
         return records
     }
 
@@ -360,11 +359,11 @@ final class PlanningActionsTests: XCTestCase {
         XCTAssertNil(gone)
         let links = try await store.page(TaskDependency.self, .dependencies(taskID: waiting.id))
         XCTAssertEqual(links.items, [])
-        let focus = await store.record(session.changes[0].id)
+        let focus = try await store.record(session.changes[0].id)
         XCTAssertEqual(focus?.value.references, [])
         let entries = try await trashEntries()
         XCTAssertEqual(entries.map(\.members), [[kept.recordID]])
-        let history = await store.history(of: nil, before: nil, limit: 200)
+        let history = try await store.history(of: nil, before: nil, limit: 200)
         XCTAssertFalse("\(history)".contains("Secret"))
 
         // The project goes for good before its task, which was to be kept forever.
@@ -382,11 +381,11 @@ final class PlanningActionsTests: XCTestCase {
         try await actions.trash([milestone.recordID], keepDays: nil, at: now)
         try await actions.trash([project.recordID], at: now)
         try await actions.removeExpiredTrash(at: later(days: 30))
-        let gone = await store.record(milestone.recordID)
+        let gone = try await store.record(milestone.recordID)
         XCTAssertNil(gone)
         let entries = try await trashEntries()
         XCTAssertEqual(entries, [])
-        let history = await store.history(of: nil, before: nil, limit: 200)
+        let history = try await store.history(of: nil, before: nil, limit: 200)
         XCTAssertFalse("\(history)".contains("Secret"))
     }
 
