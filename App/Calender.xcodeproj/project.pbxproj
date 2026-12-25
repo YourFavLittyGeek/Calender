@@ -19,12 +19,12 @@
 		77BC65AA8E41262509197A29 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CalenderUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9C59FB2C642A68CB177DE608 = {isa = PBXFileSystemSynchronizedRootGroup; path = Calender; sourceTree = "<group>"; };
 		74B276E1B9097A6E9D5A38CF = {isa = PBXFileSystemSynchronizedRootGroup; path = CalenderUITests; sourceTree = "<group>"; };
-		86024CAD1E83101D97359D73 = {isa = PBXGroup; children = (330F37D51696AE7F27B89714, 77BC65AA8E41262509197A29); name = Products; sourceTree = "<group>"; };
-		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (9C59FB2C642A68CB177DE608, 74B276E1B9097A6E9D5A38CF, 86024CAD1E83101D97359D73); sourceTree = "<group>"; };
+		86024CAD1E83101D97359D73 = {isa = PBXGroup; children = (330F37D51696AE7F27B89714, 77BC65AA8E41262509197A29, 18EB530B21E9605B1E655D6A, 0D384F0DF36A699C25B57E82); name = Products; sourceTree = "<group>"; };
+		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (9C59FB2C642A68CB177DE608, 82D5C3387CDCFACA1F38E34E, 425FD485D8EB4AE0BC692FED, 42DBCADE8DE260556A116F42, 71851B3C321CABCD42382546, 74B276E1B9097A6E9D5A38CF, 86024CAD1E83101D97359D73); sourceTree = "<group>"; };
 		566562E01DE4EFCB80438CE0 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (3AF2C815ECA61760D0A5EC39);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B3FAEE2BDB50EB68925373B8 = {
@@ -60,9 +60,9 @@
 		2B07C1D59A819ACAC0E2F7E7 /* Calender */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = DA8FF160C69204A00A1B42A1;
-			buildPhases = (566562E01DE4EFCB80438CE0, B3FAEE2BDB50EB68925373B8, CF4A6A70AEEDBC0B171A912A);
+			buildPhases = (566562E01DE4EFCB80438CE0, B3FAEE2BDB50EB68925373B8, CF4A6A70AEEDBC0B171A912A, 1D57794EE16C737D0446430A);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (51253495D27216AD7C6A3E14, 41DDE4248D7F9BE147BB5C31);
 			fileSystemSynchronizedGroups = (9C59FB2C642A68CB177DE608);
 			name = Calender;
 			packageProductDependencies = (142D47F03BD04D66009748C0, B4843D3CD207B0F1D268E178, 373986E05CC179D3C494C790);
@@ -106,7 +106,7 @@
 			productRefGroup = 86024CAD1E83101D97359D73;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (2B07C1D59A819ACAC0E2F7E7, ECA344E93FDFB543D7E89DED);
+			targets = (2B07C1D59A819ACAC0E2F7E7, FCC9ED599F198FFD69ACE9E5, 4F3D2AC46B9B0BBBB388D0EF, ECA344E93FDFB543D7E89DED);
 		};
 		4A2381B11E94060630713172 = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/Core; };
 		0F7AB000310D2BDDDF0B48F9 = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/Persistence; };
@@ -148,6 +148,7 @@
 		92B3D7F6EAEA3208FB5688D5 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Entitlements/Calender.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -158,6 +159,8 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				TARGETED_DEVICE_FAMILY = 1;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Calender shows events from the Apple Calendars you choose, read-only. It never creates, edits or deletes calendar events.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -169,6 +172,7 @@
 		27176A031EA7EF7B346DA309 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Entitlements/Calender.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -179,6 +183,8 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				TARGETED_DEVICE_FAMILY = 1;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Calender shows events from the Apple Calendars you choose, read-only. It never creates, edits or deletes calendar events.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -238,6 +244,219 @@
 		2EB102FEB5E944E486276E13 = {
 			isa = XCConfigurationList;
 			buildConfigurations = (0BA9781A3EDFC4109E1E72E5, A0C80D3F2F217E0AD3061E5E);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4B9ADF2390A10915CACA5E83 /* CalenderWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 18EB530B21E9605B1E655D6A; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		348B0D18CD4F32D8A63E6861 /* CalenderNotificationContent.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0D384F0DF36A699C25B57E82; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		3AF2C815ECA61760D0A5EC39 /* FocusActivityShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 569BC978187D47B619F00941; };
+		81006A282504C7FC09D7134D /* FocusActivityShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 569BC978187D47B619F00941; };
+		6D0781C2B9AF74A92C8AD6B4 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = FCC9ED599F198FFD69ACE9E5;
+			remoteInfo = CalenderWidgets;
+		};
+		C44621A51BBDBC47FA23BF3C = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = 4F3D2AC46B9B0BBBB388D0EF;
+			remoteInfo = CalenderNotificationContent;
+		};
+		18EB530B21E9605B1E655D6A /* CalenderWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CalenderWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		0D384F0DF36A699C25B57E82 /* CalenderNotificationContent.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CalenderNotificationContent.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		569BC978187D47B619F00941 /* FocusActivityShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusActivityShared.swift; sourceTree = "<group>"; };
+		36CF5C5534CE5D09EB75BA72 /* Calender.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Calender.entitlements; sourceTree = "<group>"; };
+		44F0496FF23CECE9AEF9DDD7 /* CalenderWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CalenderWidgets.entitlements; sourceTree = "<group>"; };
+		4D67BE6EE200B2D882769FE0 /* CalenderNotificationContent.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CalenderNotificationContent.entitlements; sourceTree = "<group>"; };
+		A066DF0947FAA7211F42CDC3 /* Exceptions for "CalenderWidgets" folder in "CalenderWidgets" target */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = FCC9ED599F198FFD69ACE9E5; };
+		3C32BF0E47ABEB831CA4C00E /* Exceptions for "CalenderNotificationContent" folder in "CalenderNotificationContent" target */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 4F3D2AC46B9B0BBBB388D0EF; };
+		82D5C3387CDCFACA1F38E34E /* CalenderWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A066DF0947FAA7211F42CDC3, ); path = CalenderWidgets; sourceTree = "<group>"; };
+		425FD485D8EB4AE0BC692FED /* CalenderNotificationContent */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (3C32BF0E47ABEB831CA4C00E, ); path = CalenderNotificationContent; sourceTree = "<group>"; };
+		42DBCADE8DE260556A116F42 /* Shared */ = {isa = PBXGroup; children = (569BC978187D47B619F00941, ); path = Shared; sourceTree = "<group>"; };
+		71851B3C321CABCD42382546 /* Entitlements */ = {isa = PBXGroup; children = (36CF5C5534CE5D09EB75BA72, 44F0496FF23CECE9AEF9DDD7, 4D67BE6EE200B2D882769FE0, ); path = Entitlements; sourceTree = "<group>"; };
+		1D57794EE16C737D0446430A /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (4B9ADF2390A10915CACA5E83, 348B0D18CD4F32D8A63E6861);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A12AABFC62ECE7F1C8DDF788 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (81006A282504C7FC09D7134D);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DC0F54607F7E406AEB58B692 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		578B130976D7FCF0728519CB = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		080E1430E066DF1131D3F8D3 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		398E8F488A78CFA7EDFAC48A = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EC8F13ACEC56F8791431DD52 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FCC9ED599F198FFD69ACE9E5 /* CalenderWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 87320482772B55997E570BA5;
+			buildPhases = (A12AABFC62ECE7F1C8DDF788, DC0F54607F7E406AEB58B692, 578B130976D7FCF0728519CB);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (82D5C3387CDCFACA1F38E34E);
+			name = CalenderWidgets;
+			packageProductDependencies = ();
+			productName = CalenderWidgets;
+			productReference = 18EB530B21E9605B1E655D6A;
+			productType = "com.apple.product-type.app-extension";
+		};
+		4F3D2AC46B9B0BBBB388D0EF /* CalenderNotificationContent */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A2D2387E93307C001DCD9CA2;
+			buildPhases = (080E1430E066DF1131D3F8D3, 398E8F488A78CFA7EDFAC48A, EC8F13ACEC56F8791431DD52);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (425FD485D8EB4AE0BC692FED);
+			name = CalenderNotificationContent;
+			packageProductDependencies = ();
+			productName = CalenderNotificationContent;
+			productReference = 0D384F0DF36A699C25B57E82;
+			productType = "com.apple.product-type.app-extension";
+		};
+		51253495D27216AD7C6A3E14 = {isa = PBXTargetDependency; target = FCC9ED599F198FFD69ACE9E5; targetProxy = 6D0781C2B9AF74A92C8AD6B4; };
+		41DDE4248D7F9BE147BB5C31 = {isa = PBXTargetDependency; target = 4F3D2AC46B9B0BBBB388D0EF; targetProxy = C44621A51BBDBC47FA23BF3C; };
+		55EB3886961BBFF7FD6B64F3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/CalenderWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CalenderWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = CalenderWidgets;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		3702284E2B3CB50899B37EFE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/CalenderWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CalenderWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = CalenderWidgets;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		E447C5D12BCE07D50ADD8783 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/CalenderNotificationContent.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CalenderNotificationContent/Info.plist;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender.notificationcontent;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		F6563B2FC039AF72CD2627D3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/CalenderNotificationContent.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CalenderNotificationContent/Info.plist;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender.notificationcontent;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		87320482772B55997E570BA5 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (55EB3886961BBFF7FD6B64F3, 3702284E2B3CB50899B37EFE);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A2D2387E93307C001DCD9CA2 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (E447C5D12BCE07D50ADD8783, F6563B2FC039AF72CD2627D3);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};

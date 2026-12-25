@@ -16,6 +16,8 @@ struct AreasRoom: View {
     @State private var showsNewProject = false
     @State private var showsNewArea = false
     @State private var showsManageAreas = false
+    @State private var showsNewRoutine = false
+    @State private var editingRoutine: Routine?
     /// Project groups the user folded in "All open tasks" (by group id);
     /// groups start expanded.
     @State private var collapsedGroups: Set<String> = []
@@ -65,6 +67,18 @@ struct AreasRoom: View {
         .sheet(isPresented: $showsNewArea) {
             NewAreaSheet()
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsNewRoutine) {
+            RepetitionEditorSheet(
+                target: .newRoutine(categoryID: selectedCategoryID)
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $editingRoutine) { routine in
+            RepetitionEditorSheet(target: .routine(routine))
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsManageAreas) {
@@ -316,16 +330,50 @@ struct AreasRoom: View {
 
     private var routinesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Routines", detail: "\(visibleRoutines.count)")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                SectionHeader(title: "Routines", detail: "\(visibleRoutines.count)")
+                Button {
+                    showsNewRoutine = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(TypeScale.caption.weight(.semibold))
+                        Text("New Routine")
+                            .font(TypeScale.caption.weight(.semibold))
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("new-routine")
+                .accessibilityLabel(
+                    selectedCategory.map { "New routine in \($0.name)" }
+                        ?? "New routine"
+                )
+            }
             if visibleRoutines.isEmpty {
                 Text("No routines\(selectedCategory.map { " in \($0.name)" } ?? "").")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
                     .padding(.vertical, 4)
+                Button("Create Routine") { showsNewRoutine = true }
+                    .buttonStyle(.borderedProminent)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("create-routine-empty")
             }
             ForEach(visibleRoutines) { routine in
-                RoutineCardView(routine: routine)
-                    .transition(.opacity)
+                RoutineCardView(routine: routine) {
+                    editingRoutine = routine
+                }
+                .contextMenu {
+                    Button("Edit Routine", systemImage: "repeat") {
+                        editingRoutine = routine
+                    }
+                    Button("New Routine", systemImage: "plus") {
+                        showsNewRoutine = true
+                    }
+                }
+                .transition(.opacity)
             }
         }
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: visibleRoutines.map(\.id))
@@ -677,6 +725,8 @@ struct ProjectCardView: View {
 struct RoutineCardView: View {
     @Environment(AppModel.self) private var model
     let routine: Routine
+    /// Opens the repetition editor for this routine.
+    var action: (() -> Void)? = nil
 
     private var streak: Int { model.routineStreaks[routine.id] ?? 0 }
     private var nextOccurrence: CalendarOccurrence? {
@@ -712,6 +762,20 @@ struct RoutineCardView: View {
     }
 
     var body: some View {
+        Button {
+            action?()
+        } label: {
+            card
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            "\(routine.title), \(detail), completed \(weekDots.filter { $0 }.count) of the last 7 days"
+                + (streak > 0 ? ", \(streak) day streak" : "")
+                + ". Tap to edit."
+        )
+    }
+
+    private var card: some View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
@@ -762,11 +826,7 @@ struct RoutineCardView: View {
                 .padding(.leading, 13)
                 .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(routine.title), \(detail), completed \(weekDots.filter { $0 }.count) of the last 7 days"
-                + (streak > 0 ? ", \(streak) day streak" : "")
-        )
+        .accessibilityHidden(true)
     }
 
     private var detail: String {
@@ -784,35 +844,15 @@ struct RoutineCardView: View {
     }
 
     private var scheduleText: String {
-        let rule = routine.recurrenceRule
-        let every = rule.interval > 1 ? "every \(rule.interval) " : ""
-        switch rule.frequency {
-        case .daily: return rule.interval > 1 ? "Every \(rule.interval) days" : "Daily"
-        case .weekly: return rule.interval > 1 ? "Every \(rule.interval) weeks" : "Weekly"
-        case .selectedWeekdays:
-            let names = (rule.weekdays ?? [])
-                .sorted { ($0.rawValue + 5) % 7 < ($1.rawValue + 5) % 7 }
-                .map { dayName($0) }
-            return names.isEmpty ? "Selected days" : names.joined(separator: " ")
-        case .monthly: return "\(every)Monthly".capitalized
-        case .quarterly: return "Quarterly"
-        case .yearly: return "Yearly"
-        case .everyXDays: return "Every \(rule.interval) days"
-        case .custom: return "Custom repetition"
-        }
+        // The editor's own summary, so the card and the editor can
+        // never describe the same rule differently. The current
+        // version's rule is the one in effect.
+        let plan = routine.schedule?.version(on: model.todayDay)?.plan
+            ?? routine.schedule?.versions.last?.plan
+        guard let plan else { return "Stopped" }
+        return RepetitionDraft.summary(of: plan.rule, start: plan.start)
     }
 
-    private func dayName(_ weekday: Weekday) -> String {
-        switch weekday {
-        case .monday: "Mon"
-        case .tuesday: "Tue"
-        case .wednesday: "Wed"
-        case .thursday: "Thu"
-        case .friday: "Fri"
-        case .saturday: "Sat"
-        case .sunday: "Sun"
-        }
-    }
 }
 
 /// A bookmark ribbon: a strip hanging from the card's top edge,

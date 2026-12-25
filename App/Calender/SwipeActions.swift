@@ -366,6 +366,15 @@ struct SwipePreferences: DynamicProperty {
 /// start is ignored for the rest of that drag so Today scrolls. A
 /// horizontal drag starting on a card acts on the card; room paging
 /// starts from the header, the gaps between cards, or the labelled bar.
+/// A long-press/VoiceOver menu extra on a swipe card. Top-level,
+/// not nested in the generic card, so callers can name it.
+struct SwipeExtraMenuItem: Identifiable {
+    let title: String
+    let symbol: String
+    let perform: () -> Void
+    var id: String { title }
+}
+
 struct TodaySwipeCard<Content: View>: View {
     let resolve: (SwipeActionKind) -> ResolvedSwipeAction?
     /// Catalog order for the long-press menu, before filtering.
@@ -373,7 +382,12 @@ struct TodaySwipeCard<Content: View>: View {
     /// True only for the first swipeable card while Today is the visible
     /// room and no sheet covers it: that card plays the one-time peek.
     var peekActive = false
+    /// Menu-only extras after the catalog actions (for example
+    /// Repetition…): in the long-press menu and VoiceOver actions,
+    /// never a swipe. The four swipe slots stay exactly four.
+    var extraMenuItems: [SwipeExtraMenuItem] = []
     @ViewBuilder let content: Content
+
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.seenSwipeHintKey) private var seenSwipeHint = false
@@ -422,10 +436,18 @@ struct TodaySwipeCard<Content: View>: View {
                     action.perform()
                 }
             }
+            ForEach(extraMenuItems) { item in
+                Button(item.title, systemImage: item.symbol) {
+                    item.perform()
+                }
+            }
         }
         .accessibilityActions {
             ForEach(menu) { action in
                 Button(action.accessibilityTitle) { action.perform() }
+            }
+            ForEach(extraMenuItems) { item in
+                Button(item.title) { item.perform() }
             }
         }
         .appSensoryFeedback(.selection, trigger: thresholdTick)

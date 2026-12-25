@@ -205,48 +205,14 @@ struct TodayRoom: View {
         .accessibilityHidden(true)
     }
 
-    /// Eight metallic rings with punch holes, same treatment as the pad.
+    /// Eight metallic clips with punch holes, same treatment as the
+    /// pad (shared `SpiralClips`; count and geometry unchanged).
     private var deskRings: some View {
-        ZStack(alignment: .top) {
-            HStack(spacing: 0) {
-                ForEach(0..<8, id: \.self) { _ in
-                    Circle()
-                        .fill(Color.punchHole)
-                        .frame(width: 5, height: 5)
-                        .overlay {
-                            Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
-                        }
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 14)
-            .offset(y: 7)
-            HStack(spacing: 0) {
-                ForEach(0..<8, id: \.self) { _ in
-                    Capsule()
-                        .fill(LinearGradient(
-                            colors: [
-                                Color(red: 0.32, green: 0.32, blue: 0.35),
-                                Color(red: 0.78, green: 0.78, blue: 0.82),
-                                Color.white,
-                                Color(red: 0.55, green: 0.55, blue: 0.59),
-                                Color(red: 0.28, green: 0.28, blue: 0.31),
-                            ],
-                            startPoint: .leading, endPoint: .trailing
-                        ))
-                        .overlay {
-                            Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
-                        }
-                        .frame(width: 6, height: 17)
-                        .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1.5)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 14)
-            .offset(y: -8)
-        }
+        SpiralClips(
+            count: 8, horizontalPadding: 14,
+            clipWidth: 6, clipHeight: 17, clipOffsetY: -8
+        )
         .frame(width: 232)
-        .accessibilityHidden(true)
     }
 
 

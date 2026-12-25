@@ -59,8 +59,11 @@ extension View {
 
 /// Settings: every component from docs/settings-design.md, in its order.
 /// Working components change real behavior immediately (or on next
-/// launch, where the footer says so). Components whose subsystem does
-/// not exist yet are presented with `NotBuiltRow` — visible, marked
+/// launch, where the footer says so). Notifications, the Focus Live
+/// Activity and end-of-focus sound, import, delete-all-data and
+/// read-only Apple Calendar access are built. The one component
+/// whose subsystem does not exist yet — writing back to Apple
+/// Calendar — is presented with `NotBuiltRow`: visible, marked
 /// "Not built yet", disabled, storing nothing.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
@@ -89,11 +92,33 @@ struct SettingsView: View {
     @AppStorage(AppSettings.suggestionsShownKey) private var suggestionsShown = 3
     @AppStorage(AppSettings.bufferMinutesKey) private var bufferMinutes = 0
     @AppStorage(AppSettings.conflictWarningsKey) private var conflictWarnings = true
+    // Notifications
+    @AppStorage(AppSettings.notificationsEnabledKey)
+    private var notificationsEnabled = false
+    @AppStorage(AppSettings.morningPlanningKey) private var morningPlanning = false
+    @AppStorage(AppSettings.morningPlanningMinutesKey)
+    private var morningMinutes = 8 * 60
+    @AppStorage(AppSettings.eveningReviewKey) private var eveningReview = false
+    @AppStorage(AppSettings.eveningReviewMinutesKey)
+    private var eveningMinutes = 20 * 60
+    @AppStorage(AppSettings.deadlineLeadMinutesKey) private var deadlineLead = 60
+    @AppStorage(AppSettings.routineRemindersKey) private var routineReminders = true
+    @AppStorage(AppSettings.badgeModeKey)
+    private var badgeMode = BadgeModeSetting.off.rawValue
+    @AppStorage(AppSettings.notificationSoundKey)
+    private var notificationSound = NotificationSoundSetting.default.rawValue
+    @AppStorage(AppSettings.quietHoursKey) private var quietHours = false
+    @AppStorage(AppSettings.hideNotificationTitlesKey)
+    private var hideNotificationTitles = false
     // Focus
     @AppStorage(AppSettings.focusDefaultMinutesKey) private var focusDefault = 0
     @AppStorage(AppSettings.focusExtendMinutesKey) private var focusExtend = 5
     @AppStorage(AppSettings.focusCompleteOnFinishKey)
     private var focusCompleteOnFinish = false
+    @AppStorage(AppSettings.focusLiveActivityKey)
+    private var focusLiveActivity = true
+    @AppStorage(AppSettings.focusEndSoundKey)
+    private var focusEndSound = FocusEndSoundSetting.none.rawValue
     // Areas & Projects
     @AppStorage(AppSettings.projectProgressMethodKey)
     private var projectProgress = ProjectProgressMethod.taskCount.rawValue
@@ -107,6 +132,7 @@ struct SettingsView: View {
     @State private var isExporting = false
     @State private var confirmsResetSettings = false
     @State private var confirmsResetHints = false
+    @State private var showsNotificationPriming = false
     @State private var hintResetDone = false
 
     var body: some View {
@@ -115,10 +141,11 @@ struct SettingsView: View {
                 general
                 todayAndCapture
                 calendarAndScheduling
+                notifications
                 focus
                 areasAndProjects
                 dataAndBackup
-                comingLater
+                appleCalendar
                 aboutAndAdvanced
             }
             .settingsPaperList()
@@ -138,6 +165,13 @@ struct SettingsView: View {
         // Problems and Undo from the manage and backup screens show here,
         // inside the sheet, not behind it.
         .feedbackHost()
+        .sheet(isPresented: $showsNotificationPriming) {
+            NotificationPrimingSheet {
+                notificationsEnabled = true
+                model.refreshNotifications()
+            }
+        }
+        .task { await NotificationManager.shared.refreshAuthorization() }
     }
 
     // MARK: 1 General
@@ -277,7 +311,154 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: 4 Focus
+    // MARK: 4 Notifications
+
+    /// Enabling goes through the priming slip, then the iOS prompt —
+    /// never straight to the system dialog, and never on launch. If
+    /// permission was already granted, the toggle just works; if it
+    /// was denied, the slip explains and links to iOS Settings.
+    private var notificationsEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { notificationsEnabled },
+            set: { on in
+                if on {
+                    if NotificationManager.shared.isAuthorized {
+                        notificationsEnabled = true
+                        model.refreshNotifications()
+                    } else {
+                        showsNotificationPriming = true
+                    }
+                } else {
+                    notificationsEnabled = false
+                    model.refreshNotifications()
+                }
+            }
+        )
+    }
+
+    /// Any preference change rebuilds the schedule at once.
+    private var notificationSignature: String {
+        [
+            "\(notificationsEnabled)", "\(morningPlanning)", "\(morningMinutes)",
+            "\(eveningReview)", "\(eveningMinutes)", "\(deadlineLead)",
+            "\(routineReminders)", badgeMode, notificationSound,
+            "\(quietHours)", "\(hideNotificationTitles)"
+        ].joined(separator: "|")
+    }
+
+    private func minutesBinding(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(
+                    bySettingHour: minutes.wrappedValue / 60,
+                    minute: minutes.wrappedValue % 60, second: 0, of: Date()
+                ) ?? Date()
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents(
+                    [.hour, .minute], from: date
+                )
+                minutes.wrappedValue = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            }
+        )
+    }
+
+    private var notifications: some View {
+        Section {
+            Toggle(isOn: notificationsEnabledBinding) {
+                SettingsRowLabel(title: "Notifications", systemImage: "bell", tint: .red)
+            }
+            .accessibilityIdentifier("settings-notifications-enable")
+            if NotificationManager.shared.authorizationStatus == .denied {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    SettingsRowLabel(
+                        title: "Turn on in iOS Settings",
+                        systemImage: "gear", tint: .orange
+                    )
+                }
+                .accessibilityIdentifier("settings-notifications-open-ios-settings")
+            }
+            Group {
+                Toggle(isOn: $morningPlanning) {
+                    SettingsRowLabel(title: "Morning planning", systemImage: "sunrise", tint: .orange)
+                }
+                if morningPlanning {
+                    LabeledContent {
+                        DatePicker(
+                            "Morning planning time",
+                            selection: minutesBinding($morningMinutes),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .labelsHidden()
+                    } label: {
+                        SettingsRowLabel(title: "Morning time", systemImage: "clock", tint: .orange)
+                    }
+                }
+                Toggle(isOn: $eveningReview) {
+                    SettingsRowLabel(title: "Evening review", systemImage: "sunset", tint: .indigo)
+                }
+                if eveningReview {
+                    LabeledContent {
+                        DatePicker(
+                            "Evening review time",
+                            selection: minutesBinding($eveningMinutes),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .labelsHidden()
+                    } label: {
+                        SettingsRowLabel(title: "Evening time", systemImage: "clock", tint: .indigo)
+                    }
+                }
+                Picker(selection: $deadlineLead) {
+                    Text("Off").tag(-1)
+                    Text("At deadline").tag(0)
+                    Text("15 min before").tag(15)
+                    Text("1 hour before").tag(60)
+                    Text("3 hours before").tag(180)
+                    Text("1 day before").tag(1440)
+                } label: {
+                    SettingsRowLabel(title: "Deadline reminder", systemImage: "bell.badge", tint: .red)
+                }
+                Toggle(isOn: $routineReminders) {
+                    SettingsRowLabel(title: "Routine reminders", systemImage: "repeat", tint: .green)
+                }
+                Picker(selection: $badgeMode) {
+                    ForEach(BadgeModeSetting.allCases) { mode in
+                        Text(mode.title).tag(mode.rawValue)
+                    }
+                } label: {
+                    SettingsRowLabel(title: "Badge", systemImage: "app.badge", tint: .blue)
+                }
+                Picker(selection: $notificationSound) {
+                    ForEach(NotificationSoundSetting.allCases) { sound in
+                        Text(sound.title).tag(sound.rawValue)
+                    }
+                } label: {
+                    SettingsRowLabel(title: "Sound", systemImage: "speaker.wave.2", tint: .purple)
+                }
+                Toggle(isOn: $quietHours) {
+                    SettingsRowLabel(title: "Quiet hours", systemImage: "moon.zzz", tint: .indigo)
+                }
+                Toggle(isOn: $hideNotificationTitles) {
+                    SettingsRowLabel(title: "Hide task titles", systemImage: "eye.slash", tint: Color.secondaryText)
+                }
+            }
+            .disabled(!notificationsEnabled)
+        } header: {
+            Text("Notifications").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+        } footer: {
+            Text("Sent by this iPhone only — no account, no server. Turning Notifications on first shows a preview slip, then iOS asks. Deadline and routine reminders carry Complete, Tomorrow, Focus, Snooze and Skip as iOS text buttons, running the same commands as swipe. All-day deadlines remind at the morning time. Routine reminders include repeating tasks. Quiet hours follow your Working Hours: a routine reminder before work waits until work starts, one after work (or on a non-working day) is dropped; morning, evening and deadline reminders keep their chosen times, and with no Working Hours set quiet hours do nothing. Hide task titles keeps titles out of the banner entirely. The badge also needs badges allowed in iOS Settings.")
+        }
+        .onChange(of: notificationSignature) { _, _ in
+            model.refreshNotifications()
+        }
+    }
+
+    // MARK: 5 Focus
 
     private var focus: some View {
         Section {
@@ -298,22 +479,30 @@ struct SettingsView: View {
                 SettingsRowLabel(title: "Extend step", systemImage: "plus.circle", tint: .green)
             }
             Toggle(isOn: $focusCompleteOnFinish) { SettingsRowLabel(title: "Complete task when focus finishes", systemImage: "checkmark.circle", tint: .teal) }
-            NotBuiltRow(
-                title: "Live Activity",
-                systemImage: "rectangle.on.rectangle", tint: .indigo,
-                detail: "Focus on the Lock Screen and Dynamic Island needs a widget extension, which is not built yet. Focus works in the app."
-            )
-            NotBuiltRow(
-                title: "End-of-focus sound",
-                systemImage: "speaker.wave.2", tint: .orange,
-                detail: "There is no sound yet; the timer ends silently."
-            )
+            Toggle(isOn: $focusLiveActivity) { SettingsRowLabel(title: "Live Activity", systemImage: "rectangle.on.rectangle", tint: .indigo) }
+            Picker(selection: $focusEndSound) {
+                ForEach(FocusEndSoundSetting.allCases) { sound in
+                    Text(sound.title).tag(sound.rawValue)
+                }
+            } label: {
+                SettingsRowLabel(title: "End-of-focus sound", systemImage: "speaker.wave.2", tint: .orange)
+            }
+            .accessibilityIdentifier("settings-focus-end-sound")
         } header: {
             Text("Focus").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+        } footer: {
+            Text("Live Activity puts the focus lamp on the Lock Screen, in the Dynamic Island and in StandBy, with icon-only pause/play, extend and finish buttons. iOS can also turn Live Activities off for Calender in its own Settings; then Focus simply stays in the app. A button tapped while Calender is closed takes effect on the Lock Screen at once and is recorded at the tap time when the app next opens. The end-of-focus sound is a quiet chime when the planned time is done, while the app is in front; it respects the silent switch, and finishing early does not play it.")
+        }
+        .onChange(of: focusLiveActivity) { _, _ in
+            model.refreshLiveActivity()
+        }
+        .onChange(of: focusExtend) { _, _ in
+            // The activity's extend button mirrors this step.
+            model.refreshLiveActivity()
         }
     }
 
-    // MARK: 5 Areas & Projects
+    // MARK: 6 Areas & Projects
 
     private var areasAndProjects: some View {
         Section {
@@ -340,7 +529,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: 6 Data & Backup
+    // MARK: 7 Data & Backup
 
     private var dataAndBackup: some View {
         Section {
@@ -367,11 +556,13 @@ struct SettingsView: View {
                 )
             }
             .disabled(isExporting)
-            NotBuiltRow(
-                title: "Import Data",
-                systemImage: "square.and.arrow.down", tint: Color.secondaryText,
-                detail: "Export works; importing an export back in is not built yet. Restoring a backup is the way back today."
-            )
+            NavigationLink { ImportDataScreen() } label: {
+                SettingsRowLabel(
+                    title: "Import Data",
+                    systemImage: "square.and.arrow.down", tint: .green
+                )
+            }
+            .accessibilityIdentifier("settings-import-data")
             Picker(selection: $trashKeepDays) {
                 Text("7 days").tag(7)
                 Text("30 days").tag(30)
@@ -388,65 +579,72 @@ struct SettingsView: View {
             } label: {
                 SettingsRowLabel(title: "Storage used", systemImage: "internaldrive", tint: .indigo)
             }
-            NotBuiltRow(
-                title: "Delete All Data",
-                systemImage: "trash.fill", tint: .red,
-                detail: "Not built yet, on purpose: deleting everything needs a careful, complete implementation. Deleting the app removes its data and backups from this iPhone."
-            )
+            NavigationLink { DeleteAllDataScreen() } label: {
+                SettingsRowLabel(
+                    title: "Delete All Data",
+                    systemImage: "trash.fill", tint: .red
+                )
+            }
+            .accessibilityIdentifier("settings-delete-all-data")
         } header: {
             Text("Data & Backup").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
-            Text("Backups are made once a day when you use the app and live on this iPhone only. Export contains every record, including archived and deleted ones, but not history. A shorter Trash time applies to new deletions; it never brings an existing removal forward.")
+            Text("Backups are made once a day when you use the app and live on this iPhone only. Export contains every record, including archived and deleted ones, but not history. Import merges an export back in — it never overwrites, and a conflicting record refuses the whole import. Delete All Data removes the database, history and every backup, after a typed confirmation. A shorter Trash time applies to new deletions; it never brings an existing removal forward.")
         }
     }
 
-    // MARK: 7 Coming Later (presented, not built)
+    // MARK: 8 Apple Calendar (read-only, built)
 
-    private var comingLater: some View {
+    private var appleCalendar: some View {
         Section {
-            HStack(spacing: 8) {
-                SettingsIconBadge(systemImage: "bell", tint: Color.secondaryText)
-                Text("Notifications")
-                    .font(TypeScale.micro)
-                    .tracking(0.8)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Color.secondaryText)
+            NavigationLink { AppleCalendarSettingsScreen() } label: {
+                SettingsRowLabel(
+                    title: "Apple Calendar",
+                    systemImage: "calendar", tint: .red
+                )
             }
-            NotBuiltRow(title: "Morning planning",
-                systemImage: "sunrise", tint: Color.secondaryText, value: "Off")
-            NotBuiltRow(title: "Evening review",
-                systemImage: "sunset", tint: Color.secondaryText, value: "Off")
-            NotBuiltRow(title: "Deadline reminder",
-                systemImage: "bell.badge", tint: Color.secondaryText, value: "1 hour before")
-            NotBuiltRow(title: "Routine reminders",
-                systemImage: "repeat", tint: Color.secondaryText, value: "On")
-            NotBuiltRow(title: "Badge",
-                systemImage: "app.badge", tint: Color.secondaryText, value: "Off")
-            HStack(spacing: 8) {
-                SettingsIconBadge(systemImage: "calendar", tint: Color.secondaryText)
-                Text("Apple Calendar")
-                    .font(TypeScale.micro)
-                    .tracking(0.8)
-                    .textCase(.uppercase)
+            .accessibilityIdentifier("settings-apple-calendar")
+            LabeledContent {
+                Text(appleCalendarsShownText)
+                    .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
+            } label: {
+                SettingsRowLabel(
+                    title: "Calendars shown",
+                    systemImage: "eye", tint: Color.secondaryText
+                )
+            }
+            LabeledContent {
+                Text("Read-only")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+            } label: {
+                SettingsRowLabel(
+                    title: "Sync direction",
+                    systemImage: "arrow.triangle.2.circlepath",
+                    tint: Color.secondaryText
+                )
             }
             NotBuiltRow(
-                title: "Apple Calendar",
-                systemImage: "calendar", tint: Color.secondaryText,
-                detail: "Showing your iPhone calendars here is not built yet. Events in the calendar today are the app's own records."
+                title: "Write back to Apple Calendar",
+                systemImage: "square.and.pencil", tint: Color.secondaryText,
+                detail: "Tasks and work blocks are not written to your calendars."
             )
-            NotBuiltRow(title: "Calendars shown",
-                systemImage: "eye", tint: Color.secondaryText, value: "None")
-            NotBuiltRow(title: "Sync direction",
-                systemImage: "arrow.triangle.2.circlepath", tint: Color.secondaryText, value: "Read-only")
         } header: {
-            Text("Coming Later").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            Text("Apple Calendar").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
-            Text("Reminders and Apple Calendar access are not built yet, so nothing here can be changed: the app sends no notifications, and the values shown are the planned defaults. Calender is local-first — no account, no sign-in, no cloud sync — and Apple Calendar access, when built, will start read-only. These move up when built.")
+            Text("Events from the iPhone calendars you choose appear in the Calendar room, read fresh each time and never edited or copied into Calender's data. Permission is asked only in Apple Calendar settings, never on launch, and no calendar is shown until you pick it. Calender is local-first — no account, no sign-in, no cloud sync.")
         }
     }
 
-    // MARK: 8 About & Advanced
+    private var appleCalendarsShownText: String {
+        let manager = AppleCalendarManager.shared
+        guard manager.isAuthorized else { return "None" }
+        let shown = manager.calendars.filter { manager.isShown($0.id) }
+        return shown.isEmpty ? "None" : "\(shown.count) shown"
+    }
+
+    // MARK: 9 About & Advanced
 
     private var aboutAndAdvanced: some View {
         Section {
@@ -494,6 +692,10 @@ struct SettingsView: View {
         ) {
             Button("Reset All Settings", role: .destructive) {
                 AppSettings.resetAll()
+                // Notification preferences reset too, so cancel the
+                // schedule and clear the badge to match. iOS permission
+                // itself is not revoked — only iOS Settings can do that.
+                model.refreshNotifications()
             }
             Button("Cancel", role: .cancel) {}
         } message: {

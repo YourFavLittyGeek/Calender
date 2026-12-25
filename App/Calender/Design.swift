@@ -495,3 +495,119 @@ struct TagPill: View {
         .background(Color.pill, in: Capsule())
     }
 }
+
+// MARK: - Spiral clips
+
+/// The metal spiral clips over a paper page's top edge, shared by the
+/// Today desk page and the Calendar pad so both catch the light the
+/// same way. Count and geometry are the caller's (desk page: 8 clips,
+/// 6×17, inset 14; calendar pad: 11 clips, 7×19, inset 20) — this
+/// view only changes how each clip is lit, never where it sits, so
+/// swapping it in moves nothing.
+///
+/// Each clip is a wire loop seen edge-on: a multi-stop metallic
+/// gradient (dark edge, bright spine highlight, mid gray, dark jaw),
+/// a narrow specular streak down the spine, a soft shadow where the
+/// wire meets the paper, and a punched hole with a lit rim under it.
+struct SpiralClips: View {
+    let count: Int
+    var horizontalPadding: CGFloat = 20
+    var clipWidth: CGFloat = 7
+    var clipHeight: CGFloat = 19
+    /// How far the clips rise above the page's top edge.
+    var clipOffsetY: CGFloat = -9
+    /// How far below the top edge the punched holes sit.
+    var holeOffsetY: CGFloat = 7
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            // Punched holes first, under the wire.
+            HStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { _ in
+                    punchHole
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, horizontalPadding)
+            .offset(y: holeOffsetY)
+            HStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { _ in
+                    clip
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, horizontalPadding)
+            .offset(y: clipOffsetY)
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    /// One hole: dark center, a hairline of light on the lower rim
+    /// where the paper's thickness catches it, a faint shadow above.
+    private var punchHole: some View {
+        Circle()
+            .fill(RadialGradient(
+                colors: [Color.black.opacity(0.85), Color.punchHole],
+                center: .center, startRadius: 0, endRadius: 2.5
+            ))
+            .frame(width: 5, height: 5)
+            .overlay {
+                Circle().strokeBorder(
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.25), Color.white.opacity(0.45)],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: 0.5
+                )
+            }
+            .shadow(color: .black.opacity(0.18), radius: 0.6, y: 0.6)
+    }
+
+    /// One wire clip: metallic gradient across its width, a specular
+    /// streak, a darker jaw at the bottom where it turns into the
+    /// hole, and the shadow it casts on the paper.
+    private var clip: some View {
+        Capsule()
+            .fill(LinearGradient(
+                stops: [
+                    .init(color: Color(red: 0.20, green: 0.20, blue: 0.23), location: 0),
+                    .init(color: Color(red: 0.52, green: 0.52, blue: 0.56), location: 0.22),
+                    .init(color: Color(red: 0.92, green: 0.93, blue: 0.96), location: 0.42),
+                    .init(color: Color.white, location: 0.50),
+                    .init(color: Color(red: 0.68, green: 0.68, blue: 0.72), location: 0.64),
+                    .init(color: Color(red: 0.38, green: 0.38, blue: 0.41), location: 0.84),
+                    .init(color: Color(red: 0.16, green: 0.16, blue: 0.18), location: 1),
+                ],
+                startPoint: .leading, endPoint: .trailing
+            ))
+            .overlay {
+                // Specular streak down the spine, fading at both ends.
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [
+                            Color.white.opacity(0),
+                            Color.white.opacity(0.85),
+                            Color.white.opacity(0.10),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                    .frame(width: max(1.2, clipWidth * 0.22))
+                    .offset(x: -clipWidth * 0.08)
+            }
+            .overlay {
+                // The jaw: the wire darkens as it turns into the hole.
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [Color.clear, Color.black.opacity(0.28)],
+                        startPoint: .center, endPoint: .bottom
+                    ))
+            }
+            .overlay {
+                Capsule().strokeBorder(Color.black.opacity(0.22), lineWidth: 0.5)
+            }
+            .frame(width: clipWidth, height: clipHeight)
+            .shadow(color: .black.opacity(0.30), radius: 1.5, y: 1.5)
+            .shadow(color: .black.opacity(0.12), radius: 3.5, y: 3)
+    }
+}

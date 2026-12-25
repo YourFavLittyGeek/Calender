@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- App entitlements. The App Group must also be enabled for this
+     App ID in the developer account (automatic signing registers it
+     when the team can); without provisioning, shared defaults fall
+     back gracefully — see FocusActivityShared.swift. Time-sensitive
+     lets deadline reminders break through Focus modes; without the
+     provisioned capability iOS delivers them as active instead. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.yourfavlittygeek.calender</string>
+	</array>
+	<key>com.apple.developer.usernotifications.time-sensitive</key>
+	<true/>
+</dict>
+</plist>

@@ -26,6 +26,14 @@ struct AddTaskSheet: View {
     @State private var text = ""
     @State private var ignored: [String] = []
     @State private var isSaving = false
+    /// Repetition chosen in capture, applied to the task once it
+    /// is saved. Nil does not repeat.
+    @State private var repetition: RepetitionDraft?
+    @State private var showsRepetition = false
+    /// Set once the task itself is saved, so a repetition failure
+    /// can be shown without Save creating a second task.
+    @State private var savedTaskID: UUID?
+    @State private var saveProblem: String?
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -41,6 +49,14 @@ struct AddTaskSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     slip(entry: entry, warnings: warnings)
+
+                    repetitionRow
+                    if let saveProblem {
+                        Label(saveProblem, systemImage: "exclamationmark.triangle.fill")
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(Color.overdue)
+                            .padding(.horizontal, 4)
+                    }
 
                     if !model.categories.isEmpty || !model.projects.isEmpty {
                         ScrollView(.horizontal) {
@@ -100,6 +116,58 @@ struct AddTaskSheet: View {
         }
         .onAppear { isFocused = true }
         .feedbackHost()
+        .sheet(isPresented: $showsRepetition) {
+            RepetitionEditorSheet(
+                target: .capture(initial: repetition) { repetition = $0 }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// Capture's way into the repetition editor: choose now, the
+    /// rule is applied to the task when it is saved.
+    private var repetitionRow: some View {
+        HStack(spacing: 8) {
+            Button {
+                showsRepetition = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "repeat")
+                        .font(TypeScale.icon(16))
+                    Text(repetition.map { "Repeats: \($0.summary)" }
+                         ?? "Repeat…")
+                        .font(TypeScale.subhead.weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color.pill, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("capture-repeat")
+            .accessibilityLabel(
+                repetition.map { "Repetition, \($0.summary). Tap to change." }
+                    ?? "Make this task repeat"
+            )
+            if repetition != nil {
+                Button {
+                    repetition = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(TypeScale.icon(18))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.secondaryText)
+                .accessibilityLabel("Do not repeat")
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     // MARK: The slip
@@ -237,6 +305,9 @@ struct AddTaskSheet: View {
             }
             if let minutes = defaultDurationMinutes(entry) {
                 receiptRow(label: "Duration", value: "\(minutes) min · default")
+            }
+            if let repetition {
+                receiptRow(label: "Repeats", value: repetition.summary)
             }
         }
     }
@@ -494,11 +565,33 @@ struct AddTaskSheet: View {
 
     private func save(_ entry: TypedEntry) {
         guard !displayTitle(entry).isEmpty, !isSaving else { return }
+        if savedTaskID != nil {
+            // The task is saved; only its repetition failed, and
+            // that is already shown. Saving again would duplicate it.
+            dismiss()
+            return
+        }
         isSaving = true
         Task {
             // If it fails, the sheet stays with its text, and says why.
-            if await model.add(entry) { dismiss() }
+            guard let created = await model.add(entry) else {
+                isSaving = false
+                return
+            }
+            savedTaskID = created
+            if let repetition {
+                if let problem = await model.setTaskRepetition(
+                    created, draft: repetition
+                ) {
+                    saveProblem = "The task was saved, but its repetition "
+                        + "could not be applied: \(problem) Long-press "
+                        + "the task and choose Make Repeating to try again."
+                    isSaving = false
+                    return
+                }
+            }
             isSaving = false
+            dismiss()
         }
     }
 }
@@ -506,7 +599,7 @@ struct AddTaskSheet: View {
 /// A horizontal dotted/dashed rule that stretches to fill its row: the
 /// perforation across the slip's top, the line under the typed entry,
 /// and the leaders joining receipt labels to their values.
-private struct DottedLeader: View {
+struct DottedLeader: View {
     var dash: [CGFloat] = [1.5, 3.5]
 
     var body: some View {

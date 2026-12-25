@@ -1,25 +1,37 @@
 import SwiftUI
+import AVFoundation
 import Domain
 import Application
 
 /// Focus, from the real session, under a desk lamp: a dark ambient room
 /// with a warm glow breathing slowly behind Didot timer numerals and a
-/// thin progress arc, pause/resume, +5 minutes and finish as glass
-/// pills, minimizable to a persistent pill. The timer is computed from
+/// thin progress arc, pause/resume, extend and finish as icon-only
+/// glass circles (the consistent trio, as on the Live Activity),
+/// minimizable to a persistent pill. The timer is computed from
 /// the session's own timestamps, so it stays right while the app is
 /// closed. The room is dark in both themes — that is the point of the
 /// lamp — so the overlay forces the dark color scheme for its materials
 /// and semantic colors. The glow holds still under Reduce Motion or the
 /// app's own Reduce Animation setting, and dims while paused.
 ///
-/// This is deliberately not a fake Dynamic Island. A Live Activity needs a
-/// widget extension target, which is remaining work (see docs/app.md).
+/// This is deliberately not a fake Dynamic Island. The real one is
+/// the Live Activity in the CalenderWidgets extension (same lamp,
+/// Didot timer, pause/extend/finish buttons), driven from the
+/// session by FocusLiveActivity.swift; this overlay is its in-app
+/// room. See docs/live-activity-design.md.
 struct FocusOverlay: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.reduceAnimationKey) private var reduceAnimation = false
     let session: FocusSession
     let minimize: () -> Void
+
+    /// Restarts the sound watch when the session's shape changes
+    /// (extend, pause, resume), not just its identity.
+    private var soundWatchID: String {
+        "\(session.id)-\(session.plannedDuration)-\(session.stretches.count)"
+            + "-\(session.runningSince?.timeIntervalSinceReferenceDate ?? 0)"
+    }
     @State private var breathing = false
 
     /// Either calm setting stills the lamp.
@@ -102,19 +114,19 @@ struct FocusOverlay: View {
 
                 Spacer(minLength: 0)
 
-                HStack(spacing: Spacing.m) {
+                HStack(spacing: Spacing.l) {
                     if session.isPaused {
-                        focusButton("Resume", symbol: "play.fill", prominent: true) {
+                        focusButton("Resume focus", symbol: "play", prominent: true) {
                             Task { await model.focus(.resume) }
                         }
                     } else {
-                        focusButton("Pause", symbol: "pause.fill", prominent: false) {
+                        focusButton("Pause focus", symbol: "pause", prominent: false) {
                             Task { await model.focus(.pause) }
                         }
                     }
                     focusButton(
-                        "+\(AppSettings.focusExtendMinutes) min",
-                        symbol: "plus", prominent: false
+                        "Extend \(AppSettings.focusExtendMinutes) minutes",
+                        symbol: "plus.circle", prominent: false
                     ) {
                         Task {
                             await model.focus(
@@ -122,7 +134,7 @@ struct FocusOverlay: View {
                             )
                         }
                     }
-                    focusButton("Finish", symbol: "checkmark", prominent: true) {
+                    focusButton("Finish focus", symbol: "checkmark", prominent: true) {
                         Task { await model.focus(.finish) }
                     }
                 }
@@ -134,6 +146,16 @@ struct FocusOverlay: View {
         }
         .environment(\.colorScheme, .dark)
         .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .task(id: soundWatchID) {
+            // End-of-focus sound: watch the planned end arrive.
+            // Only while the app is in front (overlay or pill);
+            // there is no background sound, and the Live Activity
+            // is what carries the end on the Lock Screen.
+            while !Task.isCancelled {
+                FocusEndSoundPlayer.shared.observe(session: session, at: Date())
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
         .onAppear { startBreathing() }
         .onChange(of: calm) { _, isCalm in
             if isCalm {
@@ -226,7 +248,7 @@ struct FocusOverlay: View {
                     color: session.isPaused ? Color.clear : Self.lamp.opacity(0.35),
                     radius: 5
                 )
-            Image(systemName: session.isPaused ? "pause.fill" : "timer")
+            Image(systemName: session.isPaused ? "pause" : "timer")
                 .font(TypeScale.micro)
             Text(session.isPaused ? "Paused" : "Focusing")
                 .font(TypeScale.caption)
@@ -248,41 +270,39 @@ struct FocusOverlay: View {
         return .gray
     }
 
-    /// A glass pill on the dark room. Prominent actions carry more of
-    /// the lamp's warmth in the glass; the rest stay clear.
+    /// An icon-only glass circle on the dark room — the consistent
+    /// trio (pause/play · extend · finish), same positions and
+    /// symbols as the Live Activity. No text; VoiceOver gets the
+    /// name from the accessibility label. Prominent actions carry
+    /// more of the lamp's warmth in the glass; the rest stay clear.
     private func focusButton(
-        _ title: String, symbol: String, prominent: Bool,
+        _ label: String, symbol: String, prominent: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(TypeScale.icon(16))
-                Text(title)
-                    .font(TypeScale.body.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .foregroundStyle(Self.warmWhite)
-            .padding(.horizontal, 18)
-            .frame(minHeight: 52)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(
-                    prominent ? Self.lamp.opacity(0.30) : Color.white.opacity(0.05)
+            Image(systemName: symbol)
+                .font(TypeScale.icon(22))
+                .foregroundStyle(Self.warmWhite)
+                .frame(width: 56, height: 56)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay {
+                    Circle().fill(
+                        prominent ? Self.lamp.opacity(0.30) : Color.white.opacity(0.05)
+                    )
+                }
+                .overlay {
+                    Circle().strokeBorder(
+                        Color.white.opacity(prominent ? 0.45 : 0.18), lineWidth: 1
+                    )
+                }
+                .shadow(
+                    color: prominent ? Self.lamp.opacity(0.35) : Color.black.opacity(0.30),
+                    radius: 12, x: 0, y: 4
                 )
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(
-                    Color.white.opacity(prominent ? 0.45 : 0.18), lineWidth: 1
-                )
-            }
-            .shadow(
-                color: prominent ? Self.lamp.opacity(0.35) : Color.black.opacity(0.30),
-                radius: 12, x: 0, y: 4
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private func timeText(_ seconds: TimeInterval) -> String {
@@ -300,6 +320,11 @@ struct FocusPill: View {
     @AppStorage(AppSettings.reduceAnimationKey) private var reduceAnimation = false
     let session: FocusSession
     let expand: () -> Void
+
+    private var soundWatchID: String {
+        "\(session.id)-\(session.plannedDuration)-\(session.stretches.count)"
+            + "-\(session.runningSince?.timeIntervalSinceReferenceDate ?? 0)"
+    }
     @State private var pulsing = false
 
     private static let lamp = Color(red: 1.0, green: 0.76, blue: 0.42)
@@ -330,7 +355,7 @@ struct FocusPill: View {
                         .foregroundStyle(Self.warmWhite)
                         .contentTransition(.numericText(value: session.remaining(at: context.date)))
                 }
-                Image(systemName: session.isPaused ? "pause.fill" : "timer")
+                Image(systemName: session.isPaused ? "pause" : "timer")
                     .font(TypeScale.caption.weight(.semibold))
                     .foregroundStyle(Color.white.opacity(0.65))
             }
@@ -348,6 +373,12 @@ struct FocusPill: View {
         .buttonStyle(.plain)
         .environment(\.colorScheme, .dark)
         .accessibilityLabel("Focus session running. Tap to open.")
+        .task(id: soundWatchID) {
+            while !Task.isCancelled {
+                FocusEndSoundPlayer.shared.observe(session: session, at: Date())
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
         .onAppear {
             guard !reduceMotion, !reduceAnimation else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
@@ -359,5 +390,102 @@ struct FocusPill: View {
     private func timeText(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+
+// MARK: - End-of-focus sound
+
+/// The sound when the planned focus time is done, if Settings →
+/// Focus → End-of-focus sound asks for it (default: none, silent,
+/// as before). A short two-tone chime, synthesized — no audio
+/// asset, and no system-sound ID to guess at.
+///
+/// It respects the silent switch: the audio session is `.ambient`,
+/// which iOS silences with the ring/silent switch and mixes with
+/// other audio instead of interrupting it. It plays only while
+/// the app is in front (the overlay or the minimized pill is
+/// watching); finishing early by tapping Finish does not play it,
+/// and neither does reopening the app after the end already
+/// passed — it sounds when the end arrives, once per planned
+/// length, so extending re-arms it.
+@MainActor
+final class FocusEndSoundPlayer {
+    static let shared = FocusEndSoundPlayer()
+
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private var isPrepared = false
+    /// Planned lengths seen still running; only those may sound.
+    private var armed: Set<String> = []
+    private var sounded: Set<String> = []
+
+    private init() {}
+
+    func observe(session: FocusSession, at date: Date) {
+        guard AppSettings.focusEndSound == .system else { return }
+        let key = "\(session.id)-\(session.plannedDuration)"
+        if session.remaining(at: date) > 0 {
+            if !session.isPaused { armed.insert(key) }
+            return
+        }
+        guard armed.contains(key), !sounded.contains(key) else { return }
+        sounded.insert(key)
+        armed.remove(key)
+        play()
+    }
+
+    private func play() {
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            // .ambient: obeys the silent switch, mixes with other
+            // audio, and does not claim the speaker.
+            try audioSession.setCategory(.ambient, mode: .default)
+            try audioSession.setActive(true)
+            if !isPrepared {
+                engine.attach(player)
+                let format = AVAudioFormat(
+                    standardFormatWithSampleRate: 44_100, channels: 1
+                )
+                engine.connect(player, to: engine.mainMixerNode, format: format)
+                isPrepared = true
+            }
+            guard let buffer = Self.chimeBuffer() else { return }
+            if !engine.isRunning { try engine.start() }
+            player.scheduleBuffer(buffer) { [weak self] in
+                Task { @MainActor in
+                    self?.engine.stop()
+                    try? AVAudioSession.sharedInstance()
+                        .setActive(false, options: .notifyOthersOnDeactivation)
+                }
+            }
+            player.play()
+        } catch {
+            // A sound that cannot play must never break Focus.
+        }
+    }
+
+    /// 880 Hz then 659 Hz, each decaying — a quiet desk-lamp chime,
+    /// not an alarm.
+    private static func chimeBuffer() -> AVAudioPCMBuffer? {
+        let sampleRate = 44_100.0
+        let duration = 0.95
+        let frames = AVAudioFrameCount(sampleRate * duration)
+        guard let format = AVAudioFormat(
+            standardFormatWithSampleRate: sampleRate, channels: 1
+        ), let buffer = AVAudioPCMBuffer(
+            pcmFormat: format, frameCapacity: frames
+        ), let channel = buffer.floatChannelData?[0] else { return nil }
+        buffer.frameLength = frames
+        for frame in 0..<Int(frames) {
+            let time = Double(frame) / sampleRate
+            let (frequency, localTime) = time < 0.35
+                ? (880.0, time) : (659.25, time - 0.35)
+            let decay = exp(-3.2 * localTime)
+            channel[frame] = Float(
+                0.22 * decay * sin(2 * Double.pi * frequency * time)
+            )
+        }
+        return buffer
     }
 }

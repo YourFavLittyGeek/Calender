@@ -3,6 +3,14 @@ import SwiftUI
 @main
 struct CalenderApp: App {
     @State private var model = AppModel()
+
+    init() {
+        // Delegate + categories before any scene exists, so a launch
+        // from a notification action is not lost. This never asks for
+        // permission; that only happens from Settings, after the
+        // priming sheet. See Notifications.swift.
+        NotificationManager.shared.install()
+    }
     @Environment(\.scenePhase) private var scenePhase
     /// Settings → General → Appearance. System follows iOS; the other
     /// two pin the mockup's AMOLED black or warm paper.
@@ -18,7 +26,10 @@ struct CalenderApp: App {
                 )
                 // Color only where it means something.
                 .tint(.primary)
-                .task { await model.open() }
+                .task {
+                    NotificationManager.shared.attach(model)
+                    await model.open()
+                }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     Task { await model.returned() }
                 }

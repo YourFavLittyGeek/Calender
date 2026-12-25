@@ -376,49 +376,10 @@ struct CalendarRoom: View {
         .modifier(PaperSurface())
     }
 
-    /// Metal spiral rings: horizontal gradient (dark edge, bright
-    /// highlight, mid gray) so each ring catches light like wire, with
-    /// a punched hole in the paper under it.
+    /// Metal spiral clips over punched holes (shared `SpiralClips`;
+    /// 11 clips, geometry unchanged from the pad's own rings).
     private var spiralRings: some View {
-        ZStack(alignment: .top) {
-            HStack(spacing: 0) {
-                ForEach(0..<11, id: \.self) { _ in
-                    Circle()
-                        .fill(Color.punchHole)
-                        .frame(width: 5, height: 5)
-                        .overlay {
-                            Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
-                        }
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 20)
-            .offset(y: 7)
-            HStack(spacing: 0) {
-                ForEach(0..<11, id: \.self) { _ in
-                    Capsule()
-                        .fill(LinearGradient(
-                            colors: [
-                                Color(red: 0.32, green: 0.32, blue: 0.35),
-                                Color(red: 0.78, green: 0.78, blue: 0.82),
-                                Color.white,
-                                Color(red: 0.55, green: 0.55, blue: 0.59),
-                                Color(red: 0.28, green: 0.28, blue: 0.31),
-                            ],
-                            startPoint: .leading, endPoint: .trailing
-                        ))
-                        .overlay {
-                            Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
-                        }
-                        .frame(width: 7, height: 19)
-                        .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1.5)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 20)
-            .offset(y: -9)
-        }
-        .accessibilityHidden(true)
+        SpiralClips(count: 11)
     }
 
     private func padHeader(month: LocalDay?, interactive: Bool = true) -> some View {
@@ -939,6 +900,11 @@ struct CalendarRoom: View {
                 if day >= first, day <= last { add(icon: "calendar", hex: nil) }
             }
         }
+        // Apple Calendar, read-only: shown calendars only, in their
+        // own colors. Never stored, never edited here.
+        for event in model.appleEvents where event.days().contains(day) {
+            add(icon: "calendar", hex: event.colorHex)
+        }
         guard let best = counts.values.max(by: { $0.count < $1.count }) else { return nil }
         return DayTile(iconName: best.icon, colorHex: best.hex,
                        count: itemCount(on: day), isMilestone: false)
@@ -1192,6 +1158,18 @@ struct CalendarRoom: View {
                 trailing: occurrence.effectiveDate.timeText
             ))
         }
+        for event in model.appleEvents {
+            let days = event.days().filter {
+                $0 >= upcomingAnchor && $0 <= range.end
+            }
+            guard let day = days.first else { continue }
+            items.append(UpcomingItem(
+                id: "apple-\(event.id)-\(day)", day: day, title: event.title,
+                iconName: "calendar", colorHex: event.colorHex,
+                areaName: event.calendarTitle,
+                trailing: event.isAllDay ? "All day" : event.start.timeText
+            ))
+        }
         switch upcomingSort {
         case .byDate:
             return items.sorted { ($0.day, $0.title) < ($1.day, $1.title) }
@@ -1330,6 +1308,16 @@ struct CalendarRoom: View {
                     start: start, end: end, colorHex: nil, isDone: false
                 ))
             }
+        }
+        for event in model.appleEvents
+        where !event.isAllDay && event.days().contains(selectedDay) {
+            let dayStart = selectedDay.start(in: .current)
+            items.append(TimelineItem(
+                id: "apple-\(event.id)", title: event.title,
+                start: max(event.start, dayStart),
+                end: max(event.end, max(event.start, dayStart)),
+                colorHex: event.colorHex, isDone: false
+            ))
         }
         for occurrence in model.occurrenceRows
         where LocalDay(containing: occurrence.effectiveDate, in: .current) == selectedDay {
@@ -1547,6 +1535,7 @@ struct CalendarRoom: View {
         case event(CalendarEventSnapshot)
         case occurrence(CalendarOccurrence)
         case milestone(Milestone, Project?)
+        case appleEvent(AppleCalendarEvent)
 
         var id: String {
             switch self {
@@ -1555,6 +1544,7 @@ struct CalendarRoom: View {
             case .event(let event): "event-\(event.id)"
             case .occurrence(let occurrence): "occurrence-\(occurrence.id)"
             case .milestone(let milestone, _): "milestone-\(milestone.id)"
+            case .appleEvent(let event): "apple-\(event.id)"
             }
         }
     }
@@ -1594,6 +1584,16 @@ struct CalendarRoom: View {
         }
         for milestone in model.milestones where milestone.targetDay == day {
             untimed.append(.milestone(milestone, model.project(milestone.projectID)))
+        }
+        for event in model.appleEvents where event.days().contains(day) {
+            if event.isAllDay {
+                untimed.append(.appleEvent(event))
+            } else {
+                timed.append((
+                    max(event.start, day.start(in: .current)),
+                    .appleEvent(event)
+                ))
+            }
         }
         return timed.sorted { $0.0 < $1.0 }.map(\.1) + untimed
     }
@@ -1648,6 +1648,15 @@ struct CalendarRoom: View {
                 colorHex: nil,
                 isMilestone: true,
                 isDone: milestone.isCompleted
+            )
+        case .appleEvent(let event):
+            plainDayCard(
+                title: event.title,
+                detail: "Apple Calendar · \(event.calendarTitle) · "
+                    + (event.isAllDay
+                        ? "All day" : event.start.rangeText(to: event.end)),
+                symbol: "calendar",
+                colorHex: event.colorHex
             )
         }
     }

@@ -201,7 +201,7 @@ final class CalenderUITests: XCTestCase {
     }
 
     /// Every section of the settings design is presented, in order,
-    /// including the not-built-yet ones.
+    /// including the one not-built-yet component (calendar write-back).
     func testSettingsPresentsEverySection() {
         openSettings()
         wait(app.navigationBars["Settings"])
@@ -212,19 +212,23 @@ final class CalenderUITests: XCTestCase {
         scrollTo(appearance)
         keepPicture("Settings top")
         // One working row per later section, in the approved order:
-        // General, Today & Capture, Calendar & Scheduling, Focus,
-        // Areas & Projects, Data & Backup, Coming Later,
-        // About & Advanced.
-        for name in [
-            "Swipe Actions", "Working Hours", "Manage Areas",
-            "Backups and Restore"
-        ] {
+        // General, Today & Capture, Calendar & Scheduling,
+        // Notifications, Focus, Areas & Projects, Data & Backup,
+        // Apple Calendar, About & Advanced.
+        for name in ["Swipe Actions", "Working Hours"] {
+            scrollTo(app.buttons[name].firstMatch)
+        }
+        // Notifications are built: a real toggle, off by default, and
+        // no permission prompt appears just from looking at Settings.
+        scrollTo(app.switches["settings-notifications-enable"].firstMatch)
+        for name in ["Manage Areas", "Backups and Restore"] {
             scrollTo(app.buttons[name].firstMatch)
         }
         // The list shows its headings in capitals, and reports them so.
-        scrollTo(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Coming Later'")).firstMatch)
+        scrollTo(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Apple Calendar'")).firstMatch)
         scrollTo(app.buttons["Speed Test"].firstMatch)
-        // Not-built-yet components are presented and say so.
+        // The one not-built-yet component (write back to Apple
+        // Calendar) is presented and says so.
         let notBuilt = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS 'Not built yet'")
         ).firstMatch

@@ -21,6 +21,7 @@ struct TaskCardView: View {
     /// one-time swipe peek.
     var peekActive = false
     @State private var showsReschedule = false
+    @State private var showsRepetition = false
     /// Chosen in the reschedule sheet, and used once it has closed, so
     /// that a question or a problem can appear.
     @State private var pickedDay: LocalDay?
@@ -33,11 +34,22 @@ struct TaskCardView: View {
     var body: some View {
         Group {
             if swipeEnabled {
-                TodaySwipeCard(resolve: resolveSwipeAction, menuKinds: Self.menuKinds, peekActive: peekActive) {
+                TodaySwipeCard(
+                    resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
+                    peekActive: peekActive,
+                    extraMenuItems: repetitionMenuItems
+                ) {
                     card
                 }
             } else {
                 card
+                    .contextMenu {
+                        ForEach(repetitionMenuItems) { item in
+                            Button(item.title, systemImage: item.symbol) {
+                                item.perform()
+                            }
+                        }
+                    }
             }
         }
         .sheet(isPresented: $showsReschedule, onDismiss: {
@@ -49,6 +61,24 @@ struct TaskCardView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showsRepetition) {
+            RepetitionEditorSheet(target: .task(task))
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// Long-press (and VoiceOver) entry to the repetition editor.
+    /// A completed task cannot start repeating — the core refuses —
+    /// so it is not offered there.
+    private var repetitionMenuItems: [SwipeExtraMenuItem] {
+        guard !task.isCompleted else { return [] }
+        return [SwipeExtraMenuItem(
+            title: task.schedule == nil ? "Make Repeating…" : "Repetition…",
+            symbol: "repeat"
+        ) {
+            showsRepetition = true
+        }]
     }
 
     private static let menuKinds: [SwipeActionKind] = [
@@ -319,7 +349,15 @@ struct OccurrenceCardView: View {
     var body: some View {
         Group {
             if swipeEnabled {
-                TodaySwipeCard(resolve: resolveSwipeAction, menuKinds: Self.menuKinds, peekActive: peekActive) {
+                TodaySwipeCard(
+                    resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
+                    peekActive: peekActive,
+                    extraMenuItems: [SwipeExtraMenuItem(
+                        title: "Repetition Options…", symbol: "repeat"
+                    ) {
+                        showsRecurrence = true
+                    }]
+                ) {
                     card
                 }
             } else {
@@ -586,6 +624,7 @@ struct RecurrenceSheet: View {
     @State private var message: String?
     @State private var isError = false
     @State private var isWorking = false
+    @State private var showsEditor = false
 
     var body: some View {
         NavigationStack {
@@ -653,6 +692,12 @@ struct RecurrenceSheet: View {
 
                     SectionHeader(title: "All future occurrences")
                     option(
+                        "Edit repetition…", symbol: "repeat",
+                        detail: "Change how often it repeats, which days, and when it ends. Earlier days keep the schedule they had."
+                    ) {
+                        showsEditor = true
+                    }
+                    option(
                         "Shift the series one day later", symbol: "calendar.badge.clock",
                         detail: occurrence.originalDay < model.todayDay
                             ? "The next occurrence and every later one move one day later. This one and the past stay as they are."
@@ -674,6 +719,26 @@ struct RecurrenceSheet: View {
             }
         }
         .feedbackHost()
+        .sheet(isPresented: $showsEditor) {
+            if let target = editorTarget {
+                RepetitionEditorSheet(target: target)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    /// The editor for this occurrence's routine or repeating task.
+    private var editorTarget: RepetitionEditorSheet.Target? {
+        switch occurrence.owner.kind {
+        case .routine:
+            return model.routines.first { $0.id == occurrence.owner.id }
+                .map { .routine($0) }
+        case .task:
+            return model.taskRow(occurrence.owner.id).map { .task($0.task) }
+        default:
+            return nil
+        }
     }
 
     private func option(
