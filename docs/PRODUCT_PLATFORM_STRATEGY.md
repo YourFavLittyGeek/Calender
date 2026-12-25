@@ -95,7 +95,7 @@ Recorded after your review of the first version of this document, which asked th
 | **P2** | May the assistant and automation come after the first release? | Yes | **Yes.** Advanced assistant and automation features are deferred. Places to add them later are kept, the features are not built |
 | **P3** | Support the inner display of iPhone Duo? | Yes, by resizing | **Adaptive layout where possible.** The app uses the space it has. No interface made for folding phones |
 | **P4** | Keep the iPhone app off Macs? | Yes, until tested | **iPhone only.** No Mac distribution, interface, installer or release workflow. Nothing should needlessly prevent it later |
-| **P5** | Xcode, iPhone, membership? | | **Open,** see [below](#still-open-your-equipment) |
+| **P5** | Xcode, iPhone, membership? | | Mac and iPhone: **yes.** Membership: **open,** see [below](#still-open-your-equipment) |
 
 ### Why the rule for C1.1 changed
 
@@ -117,15 +117,13 @@ Recorded after your review of the first version of this document, which asked th
 
 ## Still open: your equipment
 
-I do not know the answers and assume none.
+**Answered on 25 December 2026:** you have a Mac and an iPhone. Testing is on the iPhone first, and on the Mac when needed. The membership is still open.
 
 | Question | What depends on it |
 |---|---|
 | Do you have access to a Mac with Xcode? | Designing and judging the interface, and installing the app on an iPhone. Without one, GitHub's Macs can only build and run simulator tests |
 | Do you have an iPhone with iOS 18 or later? | Every test on a physical iPhone, and so the release |
 | Do you have an Apple Developer Program membership? | Distribution, see below |
-
-An earlier document mentions an "M3 Mac". That does not say whether Xcode is on it, or whether you can use it for this.
 
 **A paid membership is not needed to begin.**
 

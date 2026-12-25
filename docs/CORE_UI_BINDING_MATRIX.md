@@ -2,7 +2,22 @@
 
 Prompt 1 of the UI handover: what the interface can use from `Packages/Core`, and what is missing. Read-only: no Swift file was changed and no UI code written.
 
-**Read at `358f236`** (C1 with C1.1, [pull request 3](https://github.com/YourFavLittyGeek/Calender/pull/3), not merged). **`main` has less**, see [the difference](#what-main-does-not-have).
+**Written for `358f236`** (C1 with C1.1), now merged into `main`. [C2](c2-contracts.md) has since closed gaps 1 to 4 and added the planned day; those places are marked.
+
+## Decisions of 25 December 2026
+
+After trying your interactive mockup:
+
+| Question | Decision |
+|---|---|
+| Navigation | **Three rooms:** Areas, Today, Calendar. This replaces the five tabs (D11) |
+| Switching rooms | Swipe, and a small labelled bar instead of dots |
+| Routines, all tasks | In Areas |
+| Inbox, Search, Archive, Trash, Settings | In a top menu |
+| Focus with Live Activity | **In the first version.** Before, it was class 4 |
+| Devices | iPhone first. A Mac is available when needed |
+
+The [interface documents](https://github.com/YourFavLittyGeek/Calender/tree/phase-ui-0.1/decision-alignment/docs/ui-architecture) still describe five tabs. For navigation, this table counts.
 
 Everything is a `Sendable` value type and uses only Foundation. The app is outside the package, so properties marked *read only* change only through the named functions.
 
@@ -31,7 +46,7 @@ Everything is a `Sendable` value type and uses only Foundation. The app is outsi
 | Scheduled time block | `ScheduledWorkBlock` | Exists |
 | Due date | `TaskItem.deadline` | Exists |
 | Defer or start date | | **Missing** |
-| Planned day without a time (your decision D1) | | **Missing**, approved |
+| Planned day without a time (your decision D1) | `TaskItem.plannedDay` | Exists since C2 |
 
 ### Rules the interface must call
 
@@ -104,35 +119,26 @@ Three limits that matter on screen:
 
 1. **Outside working hours is not a conflict** to the engine. Compare with `workingWindows` for that warning.
 2. **Suggestions ignore the deadline, dependencies, priority and the present time.** The caller must begin the range now and end it at the deadline.
-3. When moving a block, **leave it out of `workBlocks`**, or it conflicts with itself.
+3. When moving a block, pass its ID as `moving`, or it conflicts with itself.
 
 ## 4. Application
 
-| Protocol | Methods |
-|---|---|
-| `TaskRepositoryProtocol` | `fetchTasks`, `saveTask` |
-| `ProjectRepositoryProtocol` | `fetchProjects`, `fetchMilestones(for:)`, `saveProject` |
-| `RoutineRepositoryProtocol` | `fetchRoutines`, `saveRoutine` |
-| `ActivityLogRepositoryProtocol` | `append`, `entries(for:)` |
-
-`PlanningCoordinator`: `suggestSchedule(for:within:workingHours:events:workBlocks:defaultDuration:)`, `evaluateConflicts(for:events:workBlocks:)`, `routineOccurrences(for:within:)`, `taskOccurrences(for:within:)`.
-
-**It cannot save anything.** Prompt 4 wants slots "committed through `PlanningCoordinator`"; there is no such function. No test covers this module.
+**Replaced by C2,** see [the contracts](c2-contracts.md). Reading and writing go through `PlanningRepository`. `PlanningCoordinator` suggests times, finds conflicts, and turns an accepted time into a change set with `accept`.
 
 ## 5. Gaps
 
 | # | Missing | Needed for | Where |
 |---|---|---|---|
-| 1 | Repositories for work blocks, dependencies, categories, working hours, reminders and events; saving milestones | Prompts 2 to 4 | Application (C2) |
-| 2 | Saving several things together, such as an item and its history entry | Corrections, undo | Application (C2) |
-| 3 | Committing an approved slot as a work block | Prompt 4 | Application (C2) |
-| 4 | An in-memory store, for previews and tests | Prompt 2 | Application (C2) |
+| 1 | **Closed in C2.** Repositories for work blocks, dependencies, categories, working hours, reminders and events; saving milestones | Prompts 2 to 4 | Application (C2) |
+| 2 | **Closed in C2.** Saving several things together, such as an item and its history entry | Corrections, undo | Application (C2) |
+| 3 | **Closed in C2.** Committing an approved slot as a work block | Prompt 4 | Application (C2) |
+| 4 | **Closed in C2.** An in-memory store, for previews and tests | Prompt 2 | Application (C2) |
 | 5 | A real store on the device | Any use of the app | Not decided (GRDB or SwiftData) |
-| 6 | Planned day, and defer date | Today, inspector | Domain |
+| 6 | Defer date. The planned day came with C2 | Inspector | Domain |
 | 7 | "Blocked" and "ready" as a query; `dependsOnTaskID` alone does not say it | Rooms 0 and 1 | Domain |
 | 8 | Lists for Today, Inbox and Overdue as tested functions, not in views | Prompt 3 | Application |
 | 9 | Parser for typed entries | Quick capture | Application |
-| 10 | Focus sessions | Prompts 3 and 5 | Not planned (class 4) |
+| 10 | Focus sessions | Prompts 3 and 5 | Domain and Application |
 | 11 | A light and a dark color for each stored color | Both themes | Design system |
 | 12 | App project, and a CI job that builds it | Prompt 2 | Repository |
 
@@ -142,11 +148,11 @@ Undo in the same session needs nothing new: these are values, so the store can k
 
 | Handover | Decided or found | Recommendation |
 |---|---|---|
-| Three swipe rooms, no tab bar | **D11, approved:** five tabs (Today, Tasks, Calendar, Projects, Routines) | **You decide.** See below |
+| Three swipe rooms, no tab bar | D11: five tabs (Today, Tasks, Calendar, Projects, Routines) | **Decided:** three rooms |
 | Areas: Work, Personal, Studio | Nine categories, and more can be added | Show categories, call them "Areas" if you like. No second concept |
 | Routines only as streaks in Today | A section of their own | Needs a place to create, pause and review them |
 | No place for Archive, Trash, all tasks | Trash for 30 days (D4), Archive | Reachable from the top menu |
-| Focus, Live Activity | Class 4: not justified yet | Leave out |
+| Focus, Live Activity | Class 4 before | **Decided:** in the first version |
 | Seeded data | No mock data in production | Previews and tests only |
 | Swipes everywhere | Every action also has a visible way | Buttons or menus next to each swipe |
 | Six-point dots | 44 points to tap | Small dots, large invisible target |
@@ -166,26 +172,10 @@ Undo in the same session needs nothing new: these are values, so the store can k
 
 The light theme needs darker partners for text and icons (gap 11).
 
-## What `main` does not have
-
-| | `main` | With pull request 3 |
-|---|---|---|
-| Complete, skip or move an occurrence | `recordCompletion`, `recordSkip`, `recordReschedule` on the list of records. They do not check whether the day has an occurrence, is past or is already completed | The checked functions above |
-| Undo an occurrence | Missing | `undoOccurrence` |
-| Change a rule | Setting `recurrenceRule`, which also changes the past | `changeSchedule` keeps the past |
-| Pause | `isActive`, on or off, without dates | Pauses with days |
-| Past corrections, comparison, series counts | Missing | `proposeCorrection`, `preview`, `seriesProgress` |
-| Archive | Tasks | Tasks and projects |
-| Milestones | `targetDate`; no completion time | `targetDay`, `complete`, `reopen` |
-| Last weekday or last day of a month, `validateForSaving` | Missing | Exists |
-
-The exception sheet in Prompt 3 depends on this. Building it on `main` would mean writing it twice.
-
 ## Order
 
-1. Decide on navigation, and on pull request 3.
-2. **C2:** gaps 1 to 4, in the core, tested on Linux and in CI.
-3. App project with a CI build (gap 12), then Prompt 2.
-4. Prompts 3 and 4. Prompt 5 without Focus.
+1. Merge C2, after your approval.
+2. C3 (completing, Archive, Trash, blocked tasks, focus sessions) and C4 (Today, Inbox, search, entry rules).
+3. App project with a CI build (gap 12), then the prompts.
 
 A build in CI can show that the interface compiles. How swipes, movement and haptics feel needs a Mac or an iPhone.
