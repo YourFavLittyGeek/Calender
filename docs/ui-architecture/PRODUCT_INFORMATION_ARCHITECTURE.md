@@ -2,7 +2,9 @@
 
 Phase UI-0, for review. **This is a specification. No interface exists yet.**
 
-It is based on `main` at `2bed3ae`. Where it relies on Phase C1, it uses `phase-c1/data-shapes` at `e1393cc`, which is **provisional until you approve it**.
+It is based on `main` at `2bed3ae`. Where it relies on Phase C1, it uses `phase-c1/data-shapes` at `e1393cc` with the corrections in `phase-c1.1/policy-corrections`. Both are **provisional until you approve them**.
+
+**Updated in Phase UI-0.1** for your decisions D1, D4, D5, D9 and D11. What was asked, proposed and decided is in the [decision register](OPEN_DECISIONS_AND_RISKS.md#decided).
 
 | Document | Answers |
 |---|---|
@@ -38,7 +40,7 @@ It is based on `main` at `2bed3ae`. Where it relies on Phase C1, it uses `phase-
 | Routines | Recurrence, skipped and moved days, streaks | Schedule history, pauses, undo, monthly positions, limits per series, previews | Completion rate, best streak, templates |
 | Calendar | Working hours, free slots, conflicts | All-day events by day | Reading real calendars, calendar list, linking, sync |
 | Reminders | Data type only | | Delivery, planning, a screen |
-| History | Entry type only | Entries for past pauses | Everything else |
+| History | Entry type only | Entries for past pauses, and with C1.1 for every past correction | Everything else |
 | Search, views, dashboard | | | All of it |
 | Assistant, automation | | | All of it |
 
@@ -48,8 +50,8 @@ Ordered by how much they block. Numbers starting with D refer to [open decisions
 
 | # | Missing | Why the interface needs it |
 |---|---|---|
-| G1 | **A planned day without a time** | "I'll do this on Thursday" can today only be a deadline, which is untrue, or a timed work block, which is too precise. Morning planning depends on this (D1) |
-| G2 | **Before and after values in the history** | `ActivityLogEntry` holds one line of text. The interface cannot show exactly what changed, or offer undo later |
+| G1 | **A planned day without a time** | "I'll do this on Thursday" can today only be a deadline, which is untrue, or a timed work block, which is too precise. Morning planning depends on this. **Approved (D1), not in the data yet** |
+| G2 | **Before and after values in the history** | `ActivityLogEntry` holds one line of text. The interface cannot show exactly what changed, or offer undo later. What an entry should hold is decided (D9), not in the data yet |
 | G3 | **A proposal type** | Approval screens need the change, its reason, origin, expiry and state |
 | G4 | **Linking an event to a task** | Only a work block can point at an event. A task cannot |
 | G5 | **Calendars themselves** | An event has a `calendarSourceID`, but nothing holds that calendar's name, color, account or visibility |
@@ -84,7 +86,7 @@ Ordered by how much they block. Numbers starting with D refer to [open decisions
 
 ### States with no planned interface before this document
 
-Blocked and ready tasks, a hard deadline, a sensitive task, a paused day that was completed anyway, a schedule that changes tomorrow, a series that used up its limit, an event that failed to sync, a refused permission, and a record from a newer version of the app. Each now has a place in [Screens](SCREEN_SPECIFICATIONS.md) or [States](ACCESSIBILITY_AND_ERROR_STATES.md).
+Blocked and ready tasks, a hard deadline, a sensitive task, a paused day that was completed anyway (it counts, D5), a schedule that changes tomorrow, a series that used up its limit, an event that failed to sync, a refused permission, and a record from a newer version of the app. Each now has a place in [Screens](SCREEN_SPECIFICATIONS.md) or [States](ACCESSIBILITY_AND_ERROR_STATES.md).
 
 ## 3. Words
 
@@ -96,13 +98,29 @@ The interface uses exactly these words.
 |---|---|---|
 | **Task** | Something to do | An event |
 | **Subtask** | A task inside another one | A checklist line without its own details |
-| **Deadline** | When a task is due | Time reserved for it |
-| **Work block** | Time you reserved to work | A deadline, or an event someone else sees |
+| **Planned day** | The day you intend to work on a task | A deadline, or reserved time |
+| **Deadline** | By when a task must be done | Time reserved for it |
+| **Work block** | Time you reserved to work: the task's **scheduled time** | A deadline, or an event someone else sees |
 | **Event** | An entry in an Apple or Google calendar | A task |
 | **Reminder** | An alert about one of the above | A thing with its own checkbox |
 | **Routine** | A habit you keep, with a streak | A repeating task |
 | **Repeating task** | A chore that comes back, such as rent. No streak is shown | A routine |
 | **Suggestion** | A change that waits for your approval | Your data |
+
+### Planned day, scheduled time and deadline
+
+Three independent facts about a task (D1). It can have any combination of them, and **changing one never changes another**.
+
+| | Planned day | Scheduled time | Deadline |
+|---|---|---|---|
+| Question | On which day do I want to do it? | When exactly will I work on it? | By when must it be done? |
+| Holds | A day, never a time | A start and an end, as a work block. A task can have several. An estimate suggests the length | A day, with or without a time. Hard or soft |
+| In the calendar | **Takes no time.** Listed beside the day as "Planned, no time" | A block in the hours | A flag, without height |
+| Makes times busy | No | Yes | No |
+| When it has passed | Nothing is wrong. The row says "Planned Tue" in neutral text, and the evening review asks about it | The block stays where it was. The task is still open | **Overdue.** The only one that can be |
+| In Today | To do | Schedule | Overdue, To do or Coming up |
+
+Example: a report is due on Friday, planned for Wednesday, and has a work block on Wednesday from 10:00 to 11:30. Moving the block to Thursday changes neither the planned day nor the deadline. The app points out that the block is no longer on the planned day.
 
 ### Actions
 
@@ -111,17 +129,19 @@ These are never mixed, in words, icons or colors.
 | Action | Applies to | Effect | Where it goes | Way back |
 |---|---|---|---|---|
 | **Complete** | Task, occurrence, milestone, project | It is done | Stays, struck through | Reopen or Undo |
-| **Skip** | One occurrence | Not this time. Keeps the streak | Stays in the history | Undo |
-| **Pause** | Routine, repeating task | No occurrences for a while. Neutral for streaks | Stays, marked Paused | Resume |
+| **Skip** | One occurrence | Not this time. Keeps the streak, uses one of a limit | Stays in the history | Undo |
+| **Pause** | Routine, repeating task | No occurrences for a while. Neutral for streaks and limits. What is completed anyway counts for both | Stays, marked Paused | Resume |
 | **Put on hold** | Project | Not working on it now. Tasks remain | "On hold" group | Make active |
 | **Stop repeating** | Routine, repeating task | No more occurrences. History stays | Routine: "Stopped" group. Task: an ordinary open task | Choose a new schedule |
 | **Archive** | Finished task, any project | Out of the way, whether or not it was completed | Archive | Unarchive |
-| **Move to Trash** | Anything you made | Deleted, for now | Trash | Restore |
-| **Delete permanently** | Only inside Trash | Gone | Nowhere | **None** |
+| **Move to Trash** | Anything you made | Deleted, for now | Trash, for 30 days by default | Restore |
+| **Permanent deletion** | What has been in Trash for that long | Gone. Done by the app, never by a button (D4) | Nowhere | **None**, except from a [backup](SCREEN_SPECIFICATIONS.md#trash-and-backups) |
 
 ## 4. Where everything lives
 
 ### Primary and secondary
+
+The five primary sections are decided (D11).
 
 | Section | Level | Reason |
 |---|---|---|
@@ -130,7 +150,7 @@ These are never mixed, in words, icons or colors.
 | **Calendar** | Primary | Planning time |
 | **Projects** | Primary | A main part of the product |
 | **Routines** | Primary | You asked for a dedicated section |
-| **Inbox** | First row in Tasks. A sidebar row of its own on iPad and Mac | Used in short bursts. The capture button is always there without opening it |
+| **Inbox** | Part of Tasks, with [quick access](#reaching-the-inbox) from elsewhere | Used in short bursts. The capture button is always there without opening it |
 | **Search** | Button on every main screen, and a shortcut | Needed everywhere, so not a place of its own |
 | **Suggestions** | Card on Today. Sidebar row on iPad and Mac, with a count | Empty most of the time |
 | **Assistant** | Button beside Search, opens a panel | Works on what you are looking at |
@@ -138,6 +158,21 @@ These are never mixed, in words, icons or colors.
 | **Settings** | Button on Today. The standard Settings window on Mac | Rarely used |
 
 Apple advises [five or fewer default tabs](https://developer.apple.com/design/human-interface-guidelines/tab-bars) and no "More" tab. Five are used, which leaves no room for growth. New sections must go inside an existing one.
+
+### Reaching the Inbox
+
+The Inbox is not a primary section, so it must be reachable without looking for it.
+
+| Where | Access |
+|---|---|
+| **Tasks, compact width** | First and largest row, above all lists, with the number of items. Always there, also when empty |
+| **Today** | "Inbox · 3" below the header, only when something is in it. One tap opens it |
+| **After capturing** | "Added to Inbox · Show" |
+| **iPad and Mac** | A sidebar row of its own, directly below Today, with the number. It stays there when Tasks is collapsed |
+| **Keyboard** | ⌘6 from anywhere |
+| **Planning and weekly review** | A step of its own |
+
+From any main screen it is at most two taps away.
 
 ### Site map
 
@@ -150,6 +185,7 @@ flowchart TD
     App --> Projects
     App --> Routines
     Today --> Plan[Planning and review]
+    Today -.->|when not empty| Inbox
     Today --> Sugg[Suggestions]
     Today --> Settings
     Tasks --> Inbox
@@ -230,7 +266,7 @@ flowchart LR
     Review -->|you decide| Planned
 ```
 
-"Planned" depends on D1. Without it, a task goes straight from organized to a work block.
+"Planned" means that the task has a planned day (D1). It reserves no time. A task can also go straight from organized to a work block. The deadline is separate from all of this.
 
 ## 6. Requirements and where they are met
 

@@ -95,6 +95,8 @@ CONFLICTS
 - The button carries the number of changes. It is never the default for Return, and is enabled only after the list has loaded completely. With more than one screen of changes, the summary at the top stays visible.
 - **Anything beyond the app** has its own line and its own consent: "Creates 2 events in [calendar]".
 - **Trash** is allowed in a suggestion but never preselected. **Permanent deletion can never be suggested.**
+- **Planned day, scheduled time and deadline are separate lines.** A suggestion to plan a task never changes its deadline by the way.
+- **A past occurrence or pause** in a suggestion shows the effect on the streak and the limit, and is never preselected.
 - The reason is short and states facts: "Due in 2 days, 3 h left to do". No invented certainty, no percentages.
 
 ```mermaid
@@ -201,11 +203,24 @@ MONDAY
 08:00  Calendar Event moved: [event]     14:00 → 15:00
 ```
 
-- **Each row** names when, who, what, old and new value. "Who" is You, Rule, Assistant with your approval, or Calendar.
+- **Each entry** holds (D9):
+
+  | Field | Example |
+  |---|---|
+  | Entity | Task "[title]", and its ID |
+  | Action | Priority changed |
+  | Previous value | Medium |
+  | New value | High |
+  | Timestamp | When it was changed. For a past correction, also the day it concerns |
+  | Actor | You, Assistant (with your approval) or Rule. Changes from a connected calendar are named "Calendar" |
+  | Undo | Available, or why not: "Changed again since", "No longer in Trash", "Sent outside the app" |
+
+- **A past correction** also shows the streak and what is left of the limit, before and after.
+- **Kept for one year by default** (D9), adjustable in Settings. Older entries are removed; this never removes completed, skipped or missed days, which belong to the routine or task itself. The setting is independent of Trash.
 - **An approved suggestion is one row** that opens to its changes: what was applied, left out and edited, with the reason given at the time.
 - **Filter** by who, kind, project and period. Searchable.
 - **Undo** is offered only when it is still possible. Undoing adds a row. It never removes one.
 - **Sensitive items** show their title only while they exist.
-- After permanent deletion, the row stays as "1 task deleted permanently", without the title.
+- After its time in Trash, the row stays as "1 task removed from Trash", without the title and without values.
 
-**Needs:** C2 for before and after values (G2) and undo, C9 and C10 for the rest. C1 already returns an entry for past pauses, with dates in its text. The streak change shown above would have to be added. How long to keep the history is D9.
+**Needs:** C2 for before and after values (G2) and undo, C9 and C10 for the rest. **None of this screen exists.** C1.1 returns an entry for each correction of the past, with the state before and after, the streak and the limit as one line of text. Separate fields, undo from an entry, other actions and storage are still missing.

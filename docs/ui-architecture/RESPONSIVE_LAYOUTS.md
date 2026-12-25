@@ -32,7 +32,9 @@ flowchart LR
 
 | Element | Compact | Medium | Wide |
 |---|---|---|---|
-| Sections | Tab bar | Sidebar that slides in, or a tab bar on top | Permanent sidebar |
+| Sections: Today, Tasks, Calendar, Projects, Routines (D11) | Tab bar | Sidebar that slides in, or a tab bar on top | Permanent sidebar |
+| Inbox | First row in Tasks, and a row in Today when not empty | Sidebar row below Today. With a tab bar on top, as in compact | Sidebar row below Today |
+| Correcting a past day | Sheet, half then full height | Popover | Popover |
 | Task detail | Pushed, full screen | Second column | Inspector on the right, or its own window on Mac |
 | Capture | Sheet above the keyboard | Centered sheet | Small floating window on Mac, centered sheet on iPad |
 | Schedule a task | Sheet, half then full height | Popover | Popover |

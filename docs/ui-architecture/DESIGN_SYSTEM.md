@@ -124,15 +124,16 @@ Personal and Financial are also two similar greens. The proposal is a palette of
 
 Two current icons clash with the interface: `magnifyingglass` (Research) means search, and `folder` (Administrative) means project. Candidates are `text.book.closed` and `tray.full`. Final icons are chosen in Apple's SF Symbols app, which needs a Mac.
 
-## Five things that must never look alike
+## Six things that must never look alike
 
 Each differs in **shape and icon**, so that color is never the only sign.
 
 | Thing | In a list | In a calendar | Icon |
 |---|---|---|---|
 | **Task** | Round checkbox and a title | Not shown by itself | `circle` |
+| **Planned day** | Sun and day in the second line, "☼ Thu", in neutral text. Never red | **Not in the hours.** A count in the strip, and the tray | `sun.max` |
 | **Deadline** | Flag and day at the end of the row | A flag in the all-day strip, or a thin line at its time. **Has no height,** because it takes no time | `flag` |
-| **Work block** | Filled square and time in the second line | **Filled** block in the project color, with the task's checkbox | `square.fill` |
+| **Work block** (scheduled time) | Filled square and time in the second line | **Filled** block in the project color, with the task's checkbox | `square.fill` |
 | **Event** | Colored bar at the start, no checkbox | **Outlined** block, light fill, a bar in its calendar's color, no checkbox | `calendar` |
 | **Reminder** | Bell and time in the details | A small bell beside the hours | `bell` |
 
@@ -163,9 +164,13 @@ If every row has a mark, none stands out. Medium is the default and needs none. 
 | To do | Empty circle | |
 | In progress | Half-filled circle | In progress |
 | Completed | Filled circle with a check, struck through, dimmed | Completed 3 May |
-| Overdue | `overdue` text and the day | Due yesterday |
+| Overdue | `overdue` text and the day. Only for a passed deadline | Due yesterday |
+| Planned day passed | The sun, in neutral text | Planned Tuesday |
 | Blocked | Chain icon | Waiting for [task] |
 | Paused | Two bars | Paused until 20 May |
+| Completed during a pause | Filled circle with a ring | Completed, during a pause |
+| Missed | Cross | Missed |
+| Skipped | Short line | Skipped |
 | On hold | Two bars in a circle, projects only | On hold |
 | Archived | Box | Archived |
 | In Trash | Trash can | 12 days left |

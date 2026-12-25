@@ -28,9 +28,11 @@ Phase UI-0, for review. Nothing here is implemented. Accessibility can only be v
 | Blocked task | "…, waiting for [task]" |
 | Work block | "Work block, [task], Thursday, 10:30 to 12:00" |
 | Event | "Event, [title], 9 to 10, calendar Work, read only" |
+| Planned day | "[task], planned for Thursday, no time" |
 | Deadline in the calendar | "Deadline, [task], Friday" |
 | Suggested block | "**Suggested, not saved.** [task], Thursday, 14:00 to 15:00" |
-| Routine day | "Tuesday 12 May, completed" |
+| Routine day | "Tuesday 12 May, completed", "completed during a pause", "missed", "skipped", "paused" or "not scheduled" |
+| Comparison | "Streak, from 2 to 9. Left of the limit, 20, unchanged" |
 | Change in the approval | "Change, [task], priority, from medium to high. Included" |
 
 A row is one element. Its actions (complete, schedule, move, Trash) are offered as VoiceOver actions, so swiping and dragging are never required.
@@ -44,7 +46,7 @@ A row is one element. Its actions (complete, schedule, move, Trash) are offered 
 | Timeline | A list with start, end and what each task waits for |
 | Progress and statistics | The number and a sentence. Charts can be explored by VoiceOver |
 | Routine marks | Different shapes, spoken words, and a legend |
-| Capture chips | "Understood: due 15 May, 15:00. Remove" |
+| Capture chips | "Understood: scheduled for 15 May, 15:00. Remove. Change to planned day or deadline" |
 
 ## States of a screen
 
@@ -73,7 +75,7 @@ Every screen has these states. A screen without all of them is not finished.
 | Routines | Routines are habits you keep, with a streak. | New routine |
 | Search | No results for "[text]". | Search Archive · Create task |
 | Archive | Completed tasks move here after 7 days. | |
-| Trash | Trash is empty. | |
+| Trash | Trash is empty. Deleted things stay here for 30 days. | |
 | Suggestions | Nothing is waiting for you. | |
 | Activity | Changes will be listed here. | |
 

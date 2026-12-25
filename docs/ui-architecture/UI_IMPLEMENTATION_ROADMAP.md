@@ -27,7 +27,7 @@ flowchart LR
 | Needed first | Screens that wait for it |
 |---|---|
 | **C2** contracts, undo, history with old and new values | All |
-| **C3** Trash, archive, bulk, templates | S3, S5, S6, S14, S15 |
+| **C3** Trash with its 30 days, archive, bulk, templates | S3, S5, S6, S14, S15 |
 | **C4** queries, filters, search, entry rules | S1, S3, S4, S5, S13 |
 | **C5** project dates, expenses, timeline | S7, S8 |
 | **C6** statistics, reminder planning | S11, S12 |
@@ -44,7 +44,7 @@ Size is small, medium or large, and is not a time estimate.
 
 ### C11, second part: clickable sketches (cloud)
 
-- **Contains:** HTML sketches of Today, Capture, Inbox, task detail, schedule change, past pause and approval, for iPhone and Mac widths. Invented data, labeled as such. Not part of the product.
+- **Contains:** HTML sketches of Today, Capture, Inbox, task detail, schedule change, past pause, correcting a past day and approval, for iPhone and Mac widths. Invented data, labeled as such. Not part of the product.
 - **Done when:** you have tried the seven flows and corrected what is wrong.
 - **Limit:** they test structure and wording, not the native feel. **Size:** small.
 
@@ -86,7 +86,7 @@ Not specified here. It adds sync states and conflicts between devices.
 | Capture by typing, Inbox, lists, task detail with subtasks and deadlines | Board, timeline, dashboard sizes |
 | Projects with milestones and progress | Budget, expenses, templates |
 | Routines with streaks, pauses and schedule changes | Statistics, routine templates |
-| Today, work blocks | External calendars |
+| Today, planned days, work blocks | External calendars |
 | Search, Archive, Trash, undo, export | Saved filters beyond simple ones, import merging |
 | Light, dark, Dynamic Type, VoiceOver, keyboard | Widgets, Siri, voice |
 
@@ -111,10 +111,10 @@ GitHub's Macs can compile and run simulator tests. They cannot judge how it feel
 
 ## Recommended next phase
 
-**C2, contracts and in-memory store,** once C1 is approved and D1 is decided. Every screen here needs it, and it can be finished in the cloud. Three findings of this phase should go into its scope:
+**C2, contracts and in-memory store,** once C1 with C1.1 is approved. D1 is decided. Every screen here needs it, and it can be finished in the cloud. Three findings of this phase should go into its scope:
 
-1. History entries with old and new values (G2).
+1. History entries with the fields of [S19](AI_INTERFACE_AND_APPROVAL_FLOWS.md#s19-activity) (G2, D9).
 2. The shape of a proposal, so that approval, undo and history share one form (G3).
-3. The planned day, if you approve it (D1).
+3. The planned day (G1), approved with D1.
 
 The clickable sketches can run beside it, since they do not touch the code.

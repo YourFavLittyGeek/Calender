@@ -19,10 +19,10 @@ Phase UI-0, for review. Nothing here is implemented. Words are defined in the [i
 
 | On | Swipe right | Swipe left |
 |---|---|---|
-| Task | **Complete** (full swipe) | Schedule · More · Trash |
+| Task | **Complete** (full swipe). For a past occurrence it opens the [comparison](SCREEN_SPECIFICATIONS.md#correcting-a-past-day) | Schedule · More · Trash |
 | Completed task | **Reopen** (full swipe) | Archive · Trash |
 | Routine occurrence | **Complete** (full swipe) | Skip · Move |
-| Task in Inbox | **Complete** (full swipe) | Date · Project · Trash |
+| Task in Inbox | **Complete** (full swipe) | Day · Project · Trash |
 | Item in Archive | Unarchive | Trash |
 | Item in Trash | Restore | None |
 | Suggestion | None | None |
@@ -33,7 +33,7 @@ Phase UI-0, for review. Nothing here is implemented. Words are defined in the [i
 
 ## Menus
 
-Long press or right click. The order is always: open and schedule, organize, repeat, copy and duplicate, then a separator and Archive or Trash. A menu never contains permanent deletion, except in Trash.
+Long press or right click. The order is always: open and schedule, organize, repeat, copy and duplicate, then a separator and Archive or Trash. No menu contains permanent deletion (D4).
 
 ## Dragging
 
@@ -43,10 +43,10 @@ Long press or right click. The order is always: open and schedule, organize, rep
 | Task | Another task, held for a moment | Becomes its subtask |
 | Task | Project or category | Moves there, with its subtasks |
 | Task | Board column | Changes that one value |
-| Task | A time in the calendar | **Creates a work block.** The deadline is unchanged |
-| Task | A day in the calendar's strip | Plans it for that day (D1). It does **not** set a deadline |
-| Deadline flag | Another day | Changes the deadline |
-| Work block | Another time | Moves the block. Snaps to 15 minutes, or 5 with ⌥ |
+| Task | A time in the calendar | **Creates a work block.** Planned day and deadline are unchanged |
+| Task | A day in the calendar, instead of a time | Sets the **planned day**. It reserves no time and does **not** set a deadline |
+| Deadline flag | Another day | Changes the deadline and nothing else |
+| Work block | Another time | Moves the block and nothing else. Snaps to 15 minutes, or 5 with ⌥ |
 | Work block's end | Later or earlier | Changes the length. The estimate is unchanged |
 | Event | Anywhere | Refused, "Read only", unless two-way sync applies |
 | File or link | Task or project | Attaches it |
@@ -59,7 +59,7 @@ Long press or right click. The order is always: open and schedule, organize, rep
 ## Selecting several
 
 - **iPhone:** Select in the menu, or drag down with two fingers. **iPad and Mac:** also ⌘ click, ⇧ click and ⌘A.
-- A bar shows the number and the actions: Complete · Schedule · Move · Priority · Category · Trash.
+- A bar shows the number and the actions: Complete · Plan for a day · Schedule · Move · Priority · Category · Trash.
 - Values that differ show "Mixed" and change only if you set them.
 - **⌘A selects what the list shows,** not hidden, filtered or completed items. The number makes that clear.
 - **All or nothing.** If one of the changes is not possible, none is made, and the reasons are listed: "2 of 12 cannot be moved." You can leave those out and continue.
@@ -70,20 +70,20 @@ Long press or right click. The order is always: open and schedule, organize, rep
 - A message appears after each change that removes something from view: "Moved to Trash · Undo". It stays for 8 seconds, longer with VoiceOver, and does not disappear while it has focus.
 - **⌘Z and ⇧⌘Z,** or a three-finger swipe, undo and redo step by step in the current session.
 - **Later,** Activity offers Undo for a single change, if nothing has changed the same item since. Otherwise it shows both versions.
-- **What cannot be undone:** permanent deletion, and what left the app, such as a sent export. The app offers no way to change that, and says so beforehand.
+- **What cannot be undone:** what was removed from Trash after its time, and what left the app, such as a sent export. The app offers no way to change that, and says so beforehand.
 - A change to an external calendar is undone by another change to that calendar, and only if the event is still as we left it.
-- Undoing a completion brings back what the schedule has for that day.
+- Undoing a completion brings back what the schedule has for that day. If that day is over, it is a correction of the past and shows the comparison first. The history keeps the completion time that was removed.
 
 ## When to ask first
 
 | Action | Behavior |
 |---|---|
-| Complete, skip, archive, move to Trash (1 to 10 items) | At once, with undo |
+| Complete, skip, archive, move to Trash (1 to 10 items) | At once, with undo. Not for past occurrences, see below |
 | Move more than 10 items, or a project with its tasks, to Trash | Asks, with the numbers |
 | Complete a task with open subtasks | Asks which |
 | Complete a blocked task | At once, with the note "Was waiting for [task]" and undo |
-| Skip or undo a past day in a way that changes a streak | Shows the streak before and after (D5) |
-| Record a pause for past days | [Comparison](SCREEN_SPECIFICATIONS.md#pause), then confirm |
+| **Complete, skip, move or undo an occurrence of a past day** | Always the [comparison](SCREEN_SPECIFICATIONS.md#correcting-a-past-day) of streak and remaining limit, then confirm (D5) |
+| Record, change or remove a pause on past days | [Comparison](SCREEN_SPECIFICATIONS.md#pause), then confirm |
 | Change a schedule | [Preview](SCREEN_SPECIFICATIONS.md#change-the-schedule), then confirm |
 | Start counting a series again | Explains what is given up, then confirm |
 | Stop repeating | Asks, and says that the history stays |
@@ -91,11 +91,12 @@ Long press or right click. The order is always: open and schedule, organize, rep
 | Write to an external calendar for the first time | Asks once for each calendar |
 | Import | Summary, then confirm |
 | Approve a suggestion | [Approval sheet](AI_INTERFACE_AND_APPROVAL_FLOWS.md#approving) |
-| **Delete permanently, empty Trash** | Always asks. Names the number, says "cannot be undone". Cancel is the default |
+| Restore a backup | Shows what will change, makes a backup first, then confirm |
+| Delete permanently | Not offered. Trash removes things after their time (D4) |
 
 ### How dialogs are written
 
-- **Title:** the question with its object, "Delete 4 items permanently?"
+- **Title:** the question with its object, "Move 12 items to Trash?"
 - **Text:** the consequence, in one sentence.
 - **Buttons:** the action as a verb. The destructive one is red and never the default. Return does not trigger it.
 - There is no "Don't ask again" for destructive actions.
@@ -113,6 +114,7 @@ Long press or right click. The order is always: open and schedule, organize, rep
 | ⌘6 | Inbox |
 | Return | Open or edit the selected item |
 | ⌘Return | Complete or reopen |
+| ⇧⌘P | Plan for a day |
 | ⇧⌘D | Set the deadline |
 | ⇧⌘S | Schedule |
 | ⇧⌘M | Move to a project |
