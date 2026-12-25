@@ -280,6 +280,24 @@ public struct RecurrenceSchedule: Equatable, Sendable {
         return pause
     }
 
+    /// Returns the pause as it was. Refused if no day before today would change.
+    mutating func changePause(
+        _ id: UUID, from firstDay: LocalDay, through lastDay: LocalDay?, today: LocalDay
+    ) throws -> PausePeriod {
+        guard let index = pauses.firstIndex(where: { $0.id == id }) else { throw DomainError.unknownPause(id: id) }
+        let old = pauses[index]
+        let new = PausePeriod(id: id, firstDay: firstDay, lastDay: lastDay)
+        guard new != old else { throw DomainError.pauseUnchanged(id: id) }
+        // The first day that becomes paused or active.
+        let changed = firstDay != old.firstDay
+            ? min(firstDay, old.firstDay) : [lastDay, old.lastDay].compactMap { $0 }.min()!.adding(days: 1)
+        guard changed < today else { throw DomainError.notInPast(day: changed, today: today) }
+        pauses[index] = new
+        pauses.sort { $0.firstDay < $1.firstDay }
+        try validate()
+        return old
+    }
+
     /// See `Routine.convertLegacyRecurrenceEnd(writtenIn:)`.
     mutating func convertLegacyEnds(writtenIn timeZone: TimeZone) {
         versions = versions.map { version in

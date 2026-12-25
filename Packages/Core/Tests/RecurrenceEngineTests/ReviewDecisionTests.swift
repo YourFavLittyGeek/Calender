@@ -2,7 +2,7 @@ import XCTest
 @testable import Domain
 @testable import RecurrenceEngine
 
-/// The three policy decisions from the C1 review. All dates are in January and February 2026; 5 January is a Monday.
+/// The three policy decisions from the C1 review, as amended by the final policy (see `PolicyCorrectionTests`). All dates are in January and February 2026; 5 January is a Monday.
 final class ReviewDecisionTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_767_600_000)
     private let daily = RecurrenceRule(frequency: .daily)
@@ -18,7 +18,7 @@ final class ReviewDecisionTests: XCTestCase {
     private func noon(_ number: Int) throws -> Date { try at(number, 12).date(in: .gmt) }
     private func routine(_ rule: RecurrenceRule? = nil, from first: Int = 1, done: [Int] = []) throws -> Routine {
         var routine = try Routine(title: "R", recurrenceRule: rule ?? daily, start: at(first))
-        for number in done { try routine.completeOccurrence(on: day(number), at: now) }
+        for number in done { try routine.completeOccurrence(on: day(number), today: day(number), at: now) }
         return routine
     }
     private func occurrences(_ routine: Routine, _ first: Int, _ last: Int) throws -> [RecurrenceOccurrence] {
@@ -71,8 +71,8 @@ final class ReviewDecisionTests: XCTestCase {
             (1, 2, 1, "before: the 9th is still missed"),
             (4, 5, 1, "during: the 9th is still missed"),
             (9, 9, 7, "after: joins both parts"),
-            (8, 9, 6, "during and after: what was done on the 8th no longer counts, as on any paused day"),
-            (1, 10, 0, "everything")
+            (8, 9, 7, "during and after: what was done on the 8th still counts"),
+            (1, 10, 7, "everything: all that was completed counts")
         ] {
             var paused = item
             _ = try paused.confirmPastPause(from: day(first), through: day(last), today: day(10), at: now)
@@ -89,7 +89,7 @@ final class ReviewDecisionTests: XCTestCase {
     func testPastPauseAcrossAScheduleChangeKeepsVersions() throws {
         var item = try routine(done: [1, 2, 3])
         try item.changeSchedule(to: daily, start: at(6, 18), today: day(6), at: now)
-        try item.completeOccurrence(on: day(8), at: now)
+        try item.completeOccurrence(on: day(8), today: day(8), at: now)
         let schedule = try XCTUnwrap(item.schedule)
         _ = try item.confirmPastPause(from: day(4), through: day(7), today: day(8), at: now)
         XCTAssertEqual(item.schedule?.versions, schedule.versions)
@@ -162,7 +162,7 @@ final class ReviewDecisionTests: XCTestCase {
         XCTAssertEqual(preview.before, preview.after, "today and the streak stay as they are")
 
         // Undoing today brings back the old schedule's occurrence, not a new one.
-        try proposed.undoOccurrence(on: day(10), at: now)
+        try proposed.undoOccurrence(on: day(10), today: day(10), at: now)
         XCTAssertEqual(try occurrences(proposed, 10, 10).map(\.effectiveDate), [try at(10).date(in: .gmt)])
     }
 
@@ -180,8 +180,8 @@ final class ReviewDecisionTests: XCTestCase {
 
     func testAnOccurrenceMovedToTodayAndCompletedCountsAsToday() throws {
         var item = try routine(.init(frequency: .weekly), from: 5)
-        try item.moveOccurrence(on: day(5), to: at(6), at: now)
-        try item.completeOccurrence(on: day(5), at: now)
+        try item.moveOccurrence(on: day(5), to: at(6), today: day(5), at: now)
+        try item.completeOccurrence(on: day(5), today: day(5), at: now)
         XCTAssertEqual(item.scheduleChangeStart(today: try day(6))?.reason, .todayAlreadyCompleted)
         try item.changeSchedule(to: daily, start: at(6), today: day(6), at: now)
         XCTAssertEqual(try numbers(occurrences(item, 5, 8)), [5, 7, 8], "nothing is added to the 6th")
@@ -233,7 +233,7 @@ final class ReviewDecisionTests: XCTestCase {
         let preview = try engine.preview(from: original, to: item, asOf: noon(41))
         XCTAssertEqual(preview.before.series, preview.after.series)
 
-        for number in [43, 50, 57, 64] { try item.completeOccurrence(on: day(number), at: now) }
+        for number in [43, 50, 57, 64] { try item.completeOccurrence(on: day(number), today: day(number), at: now) }
         expected = SeriesProgress(seriesID: item.id, occurrenceLimit: 10, completed: 10, skipped: 0, missed: 0, paused: 0)
         XCTAssertEqual(try progress(item, on: 70), [expected])
         XCTAssertEqual(expected.remaining, 0)
@@ -241,20 +241,20 @@ final class ReviewDecisionTests: XCTestCase {
 
     func testLimitAcrossSeveralChangesAStopAndEachKindOfOccurrence() throws {
         var item = try routine(.init(frequency: .daily, occurrenceLimit: 12), done: [1, 2])
-        try item.skipOccurrence(on: day(3), at: now)                                               // 4 is missed
+        try item.skipOccurrence(on: day(3), today: day(3), at: now)                                               // 4 is missed
         try item.changeSchedule(to: daily, start: at(5, 10), today: day(5), at: now)
-        try item.completeOccurrence(on: day(5), at: now)
+        try item.completeOccurrence(on: day(5), today: day(5), at: now)
         try item.pause(from: day(6), through: day(7), today: day(6), at: now)
         try item.changeSchedule(to: .init(frequency: .everyXDays, interval: 2), start: at(8), today: day(8), at: now)
-        try item.completeOccurrence(on: day(8), at: now)
+        try item.completeOccurrence(on: day(8), today: day(8), at: now)
         try item.stopRepeating(from: day(9), today: day(8), at: now)
-        XCTAssertEqual(try progress(item, on: 20).map(\.remaining), [4], "a stop uses nothing up")
+        XCTAssertEqual(try progress(item, on: 20).map(\.remaining), [6], "a stop and a pause use nothing up")
         try item.changeSchedule(to: daily, start: at(20), today: day(20), at: now)
         XCTAssertEqual(
             try progress(item, on: 20),
             [.init(seriesID: item.id, occurrenceLimit: 12, completed: 4, skipped: 1, missed: 1, paused: 2)]
         )
-        XCTAssertEqual(try numbers(occurrences(item, 9, 60)), [20, 21, 22, 23])
+        XCTAssertEqual(try numbers(occurrences(item, 9, 60)), [20, 21, 22, 23, 24, 25])
         XCTAssertEqual(item.schedule?.series.count, 1)
         XCTAssertEqual(item.schedule?.series[0].versionIDs.count, 5)
     }
@@ -267,7 +267,7 @@ final class ReviewDecisionTests: XCTestCase {
         XCTAssertEqual(try numbers(occurrences(item, 1, 60)), [1, 2, 3, 4, 5, 7, 9, 11, 13, 15])
         XCTAssertEqual(try progress(item, on: 5).map(\.remaining), [4])
         // Undoing one that was done ahead gives the day back to the new schedule. The total stays 10.
-        try item.undoOccurrence(on: day(9), at: now)
+        try item.undoOccurrence(on: day(9), today: day(9), at: now)
         XCTAssertEqual(try numbers(occurrences(item, 1, 60)), [1, 2, 3, 4, 5, 7, 9, 11, 13, 15])
         XCTAssertEqual(try progress(item, on: 5).map(\.remaining), [5])
     }
@@ -319,7 +319,7 @@ final class ReviewDecisionTests: XCTestCase {
         XCTAssertEqual(try progress(item, on: 10), [.init(seriesID: item.id, occurrenceLimit: 5, completed: 1, skipped: 0, missed: 2, paused: 0)])
 
         var task = try TaskItem(title: "T", recurrenceRule: .init(frequency: .daily, occurrenceLimit: 3), recurrenceStart: at(1))
-        try task.completeOccurrence(on: day(1), at: now)
+        try task.completeOccurrence(on: day(1), today: day(1), at: now)
         try task.changeSchedule(to: daily, start: at(2, 18), today: day(2), at: now)
         XCTAssertEqual(try engine.seriesProgress(for: task, asOf: noon(2)).map(\.remaining), [2])
     }

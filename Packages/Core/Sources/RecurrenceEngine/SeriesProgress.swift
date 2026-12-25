@@ -11,14 +11,15 @@ public struct SeriesProgress: Equatable, Sendable {
     public let skipped: Int
     /// Before today, and neither completed nor skipped.
     public let missed: Int
-    /// Before today, and left out because of a pause.
+    /// Before today, and left out because of a pause. Not completed ones only, and they do not use up the limit.
     public let paused: Int
 
-    /// What is left of the limit: everything except the four above. Nil means unlimited. An end date, a stop or a pause
-    /// can prevent some of these from ever taking place.
-    public var remaining: Int? {
-        occurrenceLimit.map { max(0, $0 - completed - skipped - missed - paused) }
-    }
+    /// What counts toward the limit. It can exceed the limit if a pause was removed after later days had been completed.
+    public var used: Int { completed + skipped + missed }
+
+    /// What is left of the limit. Nil means unlimited. An end date, a stop or an open pause can prevent some of these from
+    /// ever taking place.
+    public var remaining: Int? { occurrenceLimit.map { max(0, $0 - used) } }
 }
 
 /// What a change would do, to show before the user confirms it. Nothing is changed by looking at it.
@@ -101,7 +102,7 @@ private extension RecurrenceEngine {
             var counts = (completed: 0, skipped: 0, missed: 0, paused: 0)
             for segment in timeline.segments where series.versionIDs.contains(where: { $0 == segment.versionID }) {
                 for day in try timeline.days(of: segment, before: today, records: records) {
-                    let effectiveDay = records[day]?.overrideStart?.day ?? day
+                    let effectiveDay = records[day]?.effectiveDay ?? day
                     if completed.contains(day) {
                         counts.completed += 1
                     } else if records[day]?.kind == .skipped {
@@ -129,11 +130,8 @@ private extension Timeline {
         var days = Set(try records.values.filter {
             try producer(of: $0)?.versionID == segment.versionID && produces($0.originalDay, segment)
         }.map(\.originalDay))
-        let sequence = try sequence(for: segment, plan)
-        guard var index = sequence.firstIndex(onOrAfter: segment.effectiveFrom) else { return days }
-        while let day = sequence.day(at: index), day < today, day <= segment.lastDay, isBeforeEnd(day, of: plan) {
+        try forEachDay(of: segment, from: segment.effectiveFrom, through: today.adding(days: -1)) { day in
             if records[day] == nil { days.insert(day) }
-            index += 1
         }
         return days
     }

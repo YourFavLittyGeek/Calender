@@ -435,6 +435,9 @@ public struct RecurrenceException: Identifiable, Equatable, Hashable, Sendable {
 
     public var isCompleted: Bool { kind == .completed || completedAt != nil }
 
+    /// The day it takes place on, or did before it was skipped.
+    package var effectiveDay: LocalDay { overrideStart?.day ?? originalDay }
+
     public func validate() throws {
         if kind == .rescheduled, overrideStart == nil {
             throw DomainError.missingOverrideDate(originalDay: originalDay)

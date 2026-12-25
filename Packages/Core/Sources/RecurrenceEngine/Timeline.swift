@@ -12,6 +12,8 @@ struct Timeline {
         let plan: RecurrencePlan?
         /// How many of its rule's days, counted from the start, can be occurrences.
         var limit: Int?
+        /// Completed days after that end.
+        var keptDays: Set<LocalDay> = []
     }
 
     private(set) var segments: [Segment]
@@ -20,7 +22,8 @@ struct Timeline {
     private let timeZone: TimeZone
 
     init(
-        _ schedule: RecurrenceSchedule, records: [RecurrenceException], firstWeekday: Weekday, timeZone: TimeZone
+        _ schedule: RecurrenceSchedule, records: [RecurrenceException], undatedCompletions: [LocalDay],
+        firstWeekday: Weekday, timeZone: TimeZone
     ) throws {
         let versions = schedule.versions
         let series = schedule.series.flatMap { series in series.versionIDs.map { _ in series } }
@@ -39,7 +42,7 @@ struct Timeline {
         self.firstWeekday = firstWeekday
         self.timeZone = timeZone
         if series.contains(where: { $0.occurrenceLimit != nil }) {
-            try applyLimits(series.map(\.occurrenceLimit), records: records)
+            try applyLimits(series.map(\.occurrenceLimit), records: records, undatedCompletions: undatedCompletions)
         }
     }
 
@@ -56,13 +59,22 @@ struct Timeline {
 
     /// Gives each version what the earlier ones of its series left of the limit.
     ///
+    /// Completed, skipped and missed occurrences use one each, wherever they were moved to. An open one on a paused day
+    /// uses none, so a series lasts longer by what was paused. What was completed is always kept: if a pause is removed
+    /// later, the series can end before a day that was completed in the meantime.
+    ///
     /// An occurrence that stays with an earlier version, although a later one now applies to its day, counts there. The
-    /// later version has none on that day, so its rule must not count that day either.
-    private mutating func applyLimits(_ limits: [Int?], records: [RecurrenceException]) throws {
+    /// later version has none on that day.
+    private mutating func applyLimits(
+        _ limits: [Int?], records: [RecurrenceException], undatedCompletions: [LocalDay]
+    ) throws {
         var lastRecords: [LocalDay: RecurrenceException] = [:]
         for record in records { lastRecords[record.originalDay] = record }
+        var completed = try days(completedBy: undatedCompletions, records: lastRecords)
+        completed.formUnion(lastRecords.values.filter(\.isCompleted).map(\.originalDay))
         var used: [UUID: Int] = [:]
-        var takenDays: [LocalDay] = []
+        var takenDays: Set<LocalDay> = []
+
         for position in segments.indices {
             let segment = segments[position]
             guard let plan = segment.plan, let versionID = segment.versionID, let seriesID = segment.seriesID else { continue }
@@ -73,27 +85,64 @@ struct Timeline {
                 continue
             }
             let days = try OccurrenceSequence(rule: plan.rule, start: plan.start.day, firstWeekday: firstWeekday, limit: nil)
+            func index(after day: LocalDay) -> Int { days.firstIndex(onOrAfter: day.adding(days: 1)) ?? .max }
+            func isInEffect(_ day: LocalDay) -> Bool { day >= segment.effectiveFrom && day <= segment.lastDay }
+
+            var count = LimitCount()
+            for pause in schedule?.pauses ?? [] {
+                guard let first = days.firstIndex(onOrAfter: pause.firstDay) else { continue }
+                let end = pause.lastDay.map(index(after:)) ?? .max
+                if first < end { count.pauses.append(first..<end) }
+            }
+            func usesOne(_ day: LocalDay) -> Bool {
+                let record = lastRecords[day]
+                return completed.contains(day) || record?.kind == .skipped || !isPaused(record?.effectiveDay ?? day)
+            }
+            var completedHere: [(index: Int, day: LocalDay)] = []
+            for day in completed.union(lastRecords.keys) where day >= segment.effectiveFrom {
+                guard isInEffect(day) ? !takenDays.contains(day) : lastRecords[day]?.scheduleVersionID == versionID,
+                      let index = days.index(of: day) else { continue }
+                count.exceptions[index] = usesOne(day)
+                if completed.contains(day), isBeforeEnd(day, of: plan) { completedHere.append((index, day)) }
+            }
+            for day in takenDays where isInEffect(day) {
+                if let index = days.index(of: day) { count.exceptions[index] = false }
+            }
+
             let first = days.firstIndex(onOrAfter: segment.effectiveFrom) ?? 0
-            let taken = takenDays.filter { $0 >= segment.effectiveFrom && $0 <= segment.lastDay }.compactMap(days.index(of:))
+            var end = Int.max
             if let total = limits[position] {
-                let remaining = max(0, total - used[seriesID, default: 0])
-                var end = first + remaining
-                // Each day taken before the end makes room for one more after it.
-                while case let next = first + remaining + taken.filter({ $0 < end }).count, next != end { end = next }
+                end = count.end(from: first, count: total - used[seriesID, default: 0])
                 segments[position].limit = end
+                segments[position].keptDays = Set(completedHere.filter { $0.index >= end }.map(\.day))
             }
             guard position + 1 < segments.count else { break }
 
-            let lastDay = min(segment.lastDay, lastAllowedDay(of: plan))
-            let following = days.firstIndex(onOrAfter: lastDay.adding(days: 1)) ?? .max
-            let end = max(first, min(following, segments[position].limit ?? .max))
-            used[seriesID, default: 0] += end - first - taken.filter { $0 < end }.count
+            end = max(first, min(end, index(after: min(segment.lastDay, lastAllowedDay(of: plan)))))
+            used[seriesID, default: 0] += count.count(first..<end) + segments[position].keptDays.filter(isInEffect).count
             for record in own where self.segment(on: record.originalDay)?.versionID != versionID {
                 guard try producer(of: record)?.versionID == versionID else { continue }
-                used[seriesID, default: 0] += 1
-                takenDays.append(record.originalDay)
+                if usesOne(record.originalDay) { used[seriesID, default: 0] += 1 }
+                takenDays.insert(record.originalDay)
             }
         }
+    }
+
+    /// The original days of what these completions stand for. They name only a day, so they complete one occurrence each
+    /// on it, unmoved ones first, as in `RecurrenceEngine`.
+    private func days(completedBy completions: [LocalDay], records: [LocalDay: RecurrenceException]) throws -> Set<LocalDay> {
+        var result: Set<LocalDay> = []
+        for (day, completions) in Dictionary(grouping: completions, by: { $0 }) {
+            var left = completions.count
+            let isMovedOrSkipped = records[day].map { $0.kind == .skipped || $0.effectiveDay != day } ?? false
+            if !isMovedOrSkipped, let segment = segment(on: day), try produces(day, segment) {
+                result.insert(day)
+                left -= 1
+            }
+            let movedHere = records.values.filter { $0.kind == .rescheduled && $0.originalDay != day && $0.effectiveDay == day }
+            result.formUnion(movedHere.map(\.originalDay).sorted().prefix(left))
+        }
+        return result
     }
 
     private func lastAllowedDay(of plan: RecurrencePlan) -> LocalDay {
@@ -129,10 +178,25 @@ struct Timeline {
         }
     }
 
+    /// Every day from `first` through `last` on which this version applies and has an occurrence, without regard to records.
+    func forEachDay(of segment: Segment, from first: LocalDay, through last: LocalDay, _ body: (LocalDay) throws -> Void) throws {
+        guard let plan = segment.plan else { return }
+        let first = max(first, segment.effectiveFrom), last = min(last, segment.lastDay)
+        guard first <= last else { return }
+        let sequence = try sequence(for: segment, plan)
+        if var index = sequence.firstIndex(onOrAfter: first) {
+            while let day = sequence.day(at: index), day <= last, isBeforeEnd(day, of: plan) {
+                try body(day)
+                index += 1
+            }
+        }
+        for day in segment.keptDays where day >= first && day <= last { try body(day) }
+    }
+
     /// Whether this version's rule has an occurrence on `day`, even if another version now applies to it.
     func produces(_ day: LocalDay, _ segment: Segment) throws -> Bool {
         guard let plan = segment.plan, day >= segment.effectiveFrom, plan.rule.frequency != .custom else { return false }
-        return try sequence(for: segment, plan).contains(day) && isBeforeEnd(day, of: plan)
+        return try (segment.keptDays.contains(day) || sequence(for: segment, plan).contains(day)) && isBeforeEnd(day, of: plan)
     }
 
     /// The version whose occurrence this record describes: normally the one in effect on its day.

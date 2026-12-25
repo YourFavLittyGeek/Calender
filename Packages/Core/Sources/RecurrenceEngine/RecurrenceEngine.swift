@@ -21,7 +21,7 @@ public struct RecurrenceOccurrence: Identifiable, Equatable, Hashable, Sendable 
     public let effectiveDate: Date
     public let isRescheduled: Bool
     public let isCompleted: Bool
-    /// It was completed on a paused day, so it does not count toward a streak. Open ones are left out on such days.
+    /// It was completed on a paused day. It counts like any other completion; open ones are left out on such days.
     public let isPaused: Bool
     /// The schedule version that produced it. Nil when expanding a bare rule.
     public let scheduleVersionID: UUID?
@@ -123,8 +123,8 @@ public struct RecurrenceEngine: Sendable {
     // MARK: - Streaks
 
     /// Counts consecutive completed occurrences, ending today, across schedule changes.
-    /// A missed day ends the streak. Skipped occurrences and paused days are ignored, even if something was completed on
-    /// a paused day, and today's occurrences stay pending until the day ends. Stopping keeps the streak reached.
+    /// A missed day ends the streak. Whatever was completed counts, also on a paused day. Skipped occurrences and open
+    /// ones on paused days are ignored, and today's stay pending until the day ends. Stopping keeps the streak reached.
     public func currentStreak(for routine: Routine, asOf referenceDate: Date) throws -> Int {
         guard let subject = Subject(routine) else { return 0 }
         let today = localDay(referenceDate)
@@ -135,7 +135,7 @@ public struct RecurrenceEngine: Sendable {
         // Walk back a year at a time so that old routines cost no more than their streak.
         while lastDay >= earliest {
             let firstDay = max(earliest, lastDay.adding(days: -365))
-            for occurrence in try resolve(subject, timeline, days: firstDay...lastDay).reversed() where !occurrence.isPaused {
+            for occurrence in try resolve(subject, timeline, days: firstDay...lastDay).reversed() {
                 if occurrence.isCompleted {
                     streak += 1
                 } else if localDay(occurrence.effectiveDate) < today {
@@ -177,7 +177,8 @@ public struct RecurrenceEngine: Sendable {
 
     func timeline(for subject: Subject) throws -> Timeline {
         try Timeline(
-            subject.schedule, records: subject.records, firstWeekday: firstWeekday, timeZone: calendar.timeZone
+            subject.schedule, records: subject.records, undatedCompletions: subject.completionHistory.map(localDay),
+            firstWeekday: firstWeekday, timeZone: calendar.timeZone
         )
     }
 
@@ -265,19 +266,14 @@ public struct RecurrenceEngine: Sendable {
 
         // Occurrences that stay where the rule in effect puts them.
         for segment in timeline.segments {
-            let first = max(days.lowerBound, segment.effectiveFrom)
-            guard let plan = segment.plan, first <= days.upperBound, first <= segment.lastDay else { continue }
-            let sequence = try timeline.sequence(for: segment, plan)
-            guard var index = sequence.firstIndex(onOrAfter: first) else { continue }
-            while let day = sequence.day(at: index), day <= days.upperBound, day <= segment.lastDay,
-                  timeline.isBeforeEnd(day, of: plan) {
-                index += 1
+            guard let plan = segment.plan else { continue }
+            try timeline.forEachDay(of: segment, from: days.lowerBound, through: days.upperBound) { day in
                 let record = recordByDay[day]
                 if let record {
-                    if record.kind == .skipped { continue }
-                    if record.kind == .rescheduled, record.overrideStart != nil { continue }
+                    if record.kind == .skipped { return }
+                    if record.kind == .rescheduled, record.overrideStart != nil { return }
                     // Completed under an earlier version; added below.
-                    if try timeline.producer(of: record)?.versionID != segment.versionID { continue }
+                    if try timeline.producer(of: record)?.versionID != segment.versionID { return }
                 }
                 let time = plan.start.on(day)
                 try append(Candidate(

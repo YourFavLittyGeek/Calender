@@ -44,8 +44,11 @@ public enum DomainError: Error, Equatable, Sendable {
     case alreadyStopped
     case invalidDayRange(first: LocalDay, last: LocalDay)
     case overlappingPause(firstDay: LocalDay)
-    /// It would change past days, and so perhaps a streak. Ask first, then use `confirmPastPause` or `confirmPastResume`.
+    /// It would change past days, and so perhaps a streak. Ask first, then use `confirmPastPause`, `confirmPastResume` or
+    /// `confirmPastPauseChange`.
     case pauseInPast(day: LocalDay, today: LocalDay)
+    case unknownPause(id: UUID)
+    case pauseUnchanged(id: UUID)
     /// Only a past day needs confirmation.
     case notInPast(day: LocalDay, today: LocalDay)
     /// The limit counts for the whole series and cannot change with the schedule. See `startNewSeries`.
@@ -58,6 +61,13 @@ public enum DomainError: Error, Equatable, Sendable {
     case noOccurrenceRecord(originalDay: LocalDay)
     case occurrenceAlreadyCompleted(originalDay: LocalDay)
     case occurrenceSkipped(originalDay: LocalDay)
+    /// The occurrence took place before today, or would. Ask first, then use one of the `confirmPast…` operations.
+    case occurrenceInPast(day: LocalDay, today: LocalDay)
+    /// Nothing is expected on a paused day, so there is nothing to skip.
+    case occurrencePaused(originalDay: LocalDay)
+    case completionInFuture(Date)
+    /// Every occurrence of the series has been used.
+    case occurrenceLimitReached(limit: Int)
     /// Complete one occurrence, or stop the series first.
     case cannotCompleteRepeatingTask(taskID: UUID)
 

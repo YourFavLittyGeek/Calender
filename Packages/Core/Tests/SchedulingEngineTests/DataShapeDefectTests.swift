@@ -17,7 +17,7 @@ final class DataShapeDefectTests: XCTestCase {
 
     func testE1ChangingAScheduleKeepsHistory() throws {
         var routine = try Routine(title: "R", recurrenceRule: .init(frequency: .weekly), start: LocalDateTime(day: day(1, 5), hour: 9))
-        for week in 0..<10 { try routine.completeOccurrence(on: day(1, 5).adding(days: 7 * week), at: Date()) }
+        for week in 0..<10 { try routine.completeOccurrence(on: day(1, 5).adding(days: 7 * week), today: day(1, 5).adding(days: 7 * week), at: Date()) }
         let tuesdays = RecurrenceRule(frequency: .selectedWeekdays, weekdays: [.tuesday])
         try routine.changeSchedule(to: tuesdays, start: LocalDateTime(day: day(3, 10), hour: 9), today: day(3, 10), at: Date())
         let engine = RecurrenceEngine(calendar: calendar("UTC"))
@@ -28,12 +28,12 @@ final class DataShapeDefectTests: XCTestCase {
 
     func testE2PausedDaysAreNeutral() throws {
         var routine = try Routine(title: "R", recurrenceRule: .init(frequency: .daily), start: LocalDateTime(day: day(1, 1), hour: 9))
-        for number in 1...10 { try routine.completeOccurrence(on: day(1, number), at: Date()) }
+        for number in 1...10 { try routine.completeOccurrence(on: day(1, number), today: day(1, number), at: Date()) }
         try routine.pause(from: day(1, 11), today: day(1, 11), at: Date())
         let engine = RecurrenceEngine(calendar: calendar("UTC"))
         XCTAssertEqual(try engine.currentStreak(for: routine, asOf: instant(day(1, 14), 12)), 10)
         try routine.resume(on: day(1, 18), today: day(1, 18), at: Date())
-        for number in 18...20 { try routine.completeOccurrence(on: day(1, number), at: Date()) }
+        for number in 18...20 { try routine.completeOccurrence(on: day(1, number), today: day(1, number), at: Date()) }
         XCTAssertEqual(try engine.currentStreak(for: routine, asOf: instant(day(1, 20), 12)), 13)
     }
 
@@ -42,7 +42,7 @@ final class DataShapeDefectTests: XCTestCase {
         XCTAssertThrowsError(try task.complete(at: instant(day(1, 5), 10), today: day(1, 5))) {
             XCTAssertEqual($0 as? DomainError, .cannotCompleteRepeatingTask(taskID: task.id))
         }
-        try task.completeOccurrence(on: day(1, 5), at: instant(day(1, 5), 10))
+        try task.completeOccurrence(on: day(1, 5), today: day(1, 5), at: instant(day(1, 5), 10))
         let open = try RecurrenceEngine(calendar: calendar("UTC"))
             .occurrences(for: task, within: DateInterval(start: instant(day(1, 6), 0), duration: 7 * 86_400)).filter { !$0.isCompleted }
         XCTAssertFalse(task.isCompleted)

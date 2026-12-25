@@ -18,7 +18,7 @@ final class ScheduleHistoryTests: XCTestCase {
     }
     private func routine(from first: Int = 1, done: ClosedRange<Int>? = nil) throws -> Routine {
         var routine = try Routine(title: "R", recurrenceRule: daily, start: at(first))
-        for number in done.map(Array.init) ?? [] { try routine.completeOccurrence(on: day(number), at: now) }
+        for number in done.map(Array.init) ?? [] { try routine.completeOccurrence(on: day(number), today: day(number), at: now) }
         return routine
     }
     private func occurrences(_ routine: Routine, _ first: Int, _ last: Int) throws -> [RecurrenceOccurrence] {
@@ -83,7 +83,7 @@ final class ScheduleHistoryTests: XCTestCase {
     func testSecondChangeOnTheSameDayKeepsWhatWasDoneUnderTheFirst() throws {
         var item = try routine(done: 1...9)
         try item.changeSchedule(to: daily, start: at(10, 12), today: day(10), at: now)
-        try item.completeOccurrence(on: day(10), at: now)
+        try item.completeOccurrence(on: day(10), today: day(10), at: now)
         try item.changeSchedule(to: daily, start: at(10, 20), today: day(10), at: now)
         XCTAssertEqual(item.scheduleChanges.count, 2)
         let found = try occurrences(item, 10, 11)
@@ -109,7 +109,7 @@ final class ScheduleHistoryTests: XCTestCase {
         XCTAssertEqual(replaced.scheduleChanges.map(\.effectiveFrom), [try day(15)])
 
         // Something done ahead of time belongs to the planned version, which must then stay.
-        try item.completeOccurrence(on: day(21), at: now)
+        try item.completeOccurrence(on: day(21), today: day(21), at: now)
         assertRefused(item, .scheduleChangeWouldHideCompletion) {
             try $0.changeSchedule(
                 to: self.daily, start: self.at(15), effectiveFrom: self.day(15), today: self.day(10),
@@ -156,16 +156,16 @@ final class ScheduleHistoryTests: XCTestCase {
 
     func testCompletingAMovedOccurrenceRecordsTheVersionThatNowProducesIt() throws {
         var item = try routine()
-        try item.moveOccurrence(on: day(12), to: at(13, 15), at: now) // will belong to the new schedule
-        try item.moveOccurrence(on: day(11), to: at(8, 15), at: now)  // stays with the old one
+        try item.moveOccurrence(on: day(12), to: at(13, 15), today: day(12), at: now) // will belong to the new schedule
+        try item.moveOccurrence(on: day(11), to: at(8, 15), today: day(8), at: now)  // stays with the old one
         try item.changeSchedule(to: daily, start: at(10, 18), today: day(10), at: now)
         func versions() throws -> [LocalDay: UUID?] {
             Dictionary(uniqueKeysWithValues: try occurrences(item, 1, 20).filter(\.isRescheduled).map { ($0.id.originalDay, $0.scheduleVersionID) })
         }
         let new = item.scheduleChanges[0].id
         XCTAssertEqual(try versions(), [try day(11): item.id, try day(12): new])
-        try item.completeOccurrence(on: day(11), at: now)
-        try item.completeOccurrence(on: day(12), at: now)
+        try item.completeOccurrence(on: day(11), today: day(8), at: now)
+        try item.completeOccurrence(on: day(12), today: day(12), at: now)
         XCTAssertEqual(try versions(), [try day(11): item.id, try day(12): new])
     }
 
@@ -189,15 +189,15 @@ final class ScheduleHistoryTests: XCTestCase {
             .init(ownerID: item.id, originalDay: try day(5), kind: .skipped),
             .init(ownerID: item.id, originalDay: try day(5), kind: .completed, completedAt: now)
         ]
-        try item.undoOccurrence(on: day(5), at: now)
+        try item.undoOccurrence(on: day(5), today: day(5), at: now)
         XCTAssertEqual(item.exceptions, [], "the older skip must not come back")
     }
 
     func testMovedOccurrenceAcrossAChange() throws {
         var item = try routine()
-        try item.moveOccurrence(on: day(8), to: at(12, 15), at: now)  // from before the change to after it
-        try item.moveOccurrence(on: day(11), to: at(7, 15), at: now)  // from after it to before it
-        try item.moveOccurrence(on: day(13), to: at(14, 15), at: now) // both after; the new rule has no 13th
+        try item.moveOccurrence(on: day(8), to: at(12, 15), today: day(8), at: now)  // from before the change to after it
+        try item.moveOccurrence(on: day(11), to: at(7, 15), today: day(7), at: now)  // from after it to before it
+        try item.moveOccurrence(on: day(13), to: at(14, 15), today: day(13), at: now) // both after; the new rule has no 13th
         try item.changeSchedule(to: .init(frequency: .everyXDays, interval: 2), start: at(10), today: day(10), at: now)
         let moved = try occurrences(item, 1, 20).filter(\.isRescheduled)
         XCTAssertEqual(moved.map(\.id.originalDay), [try day(11), try day(8)])
@@ -214,7 +214,7 @@ final class ScheduleHistoryTests: XCTestCase {
         var item = try Routine(title: "R", recurrenceRule: .init(frequency: .custom, customRuleKey: "x"), start: at(1))
         XCTAssertThrowsError(try occurrences(item, 1, 5))
         try item.changeSchedule(to: daily, start: at(10), today: day(10), at: now)
-        for number in 10...12 { try item.completeOccurrence(on: day(number), at: now) }
+        for number in 10...12 { try item.completeOccurrence(on: day(number), today: day(number), at: now) }
         XCTAssertEqual(try occurrences(item, 12, 14).count, 3)
         XCTAssertEqual(try streak(item, on: 12), 3)
         XCTAssertThrowsError(try occurrences(item, 1, 5))
@@ -228,7 +228,7 @@ final class ScheduleHistoryTests: XCTestCase {
         XCTAssertEqual(try occurrences(item, 1, 31).count, 10, "the one completed today stays")
         XCTAssertEqual(try streak(item, on: 25), 10)
         assertRefused(item, .alreadyStopped) { try $0.stopRepeating(today: self.day(11), at: self.now) }
-        assertRefused(item, .noOccurrence(originalDay: try day(12))) { try $0.completeOccurrence(on: self.day(12), at: self.now) }
+        assertRefused(item, .noOccurrence(originalDay: try day(12))) { try $0.completeOccurrence(on: self.day(12), today: self.day(12), at: self.now) }
 
         try item.changeSchedule(to: daily, start: at(20), today: day(20), at: now)
         XCTAssertEqual(try occurrences(item, 11, 21).map(\.id.originalDay), [try day(20), try day(21)])
@@ -242,7 +242,7 @@ final class ScheduleHistoryTests: XCTestCase {
         }
         try task.startRepeating(daily, start: at(1), at: now)
         XCTAssertThrowsError(try task.startRepeating(daily, start: at(1), at: now))
-        try task.completeOccurrence(on: day(1), at: now)
+        try task.completeOccurrence(on: day(1), today: day(1), at: now)
         XCTAssertFalse(task.isCompleted)
         try task.stopRepeating(from: day(5), today: day(2), at: now)
         // Still repeats until the 4th.
@@ -261,7 +261,7 @@ final class ScheduleHistoryTests: XCTestCase {
         try item.pause(from: day(6), through: day(8), today: day(6), at: now)
         XCTAssertEqual(try occurrences(item, 5, 9).map(\.id.originalDay), [try day(5), try day(9)])
         XCTAssertEqual(try streak(item, on: 8), 5)
-        try item.completeOccurrence(on: day(9), at: now)
+        try item.completeOccurrence(on: day(9), today: day(9), at: now)
         XCTAssertEqual(try streak(item, on: 9), 6)
         XCTAssertEqual(try streak(item, on: 11), 0, "the 10th was missed after the pause")
         XCTAssertEqual(item.pauses.count, 1, "the pause remains on record")
@@ -286,7 +286,7 @@ final class ScheduleHistoryTests: XCTestCase {
     func testMissedDayBeforeAPauseStillEndsTheStreak() throws {
         var item = try routine(done: 1...4)
         try item.pause(from: day(6), through: day(8), today: day(6), at: now)
-        try item.completeOccurrence(on: day(9), at: now)
+        try item.completeOccurrence(on: day(9), today: day(9), at: now)
         XCTAssertEqual(try streak(item, on: 9), 1)
     }
 
@@ -320,13 +320,13 @@ final class ScheduleHistoryTests: XCTestCase {
         let found = try occurrences(item, 5, 7)
         XCTAssertEqual(found.map(\.isPaused), [false, true])
         XCTAssertEqual(found.map(\.isCompleted), [true, true])
-        XCTAssertEqual(try streak(item, on: 6), 5)
+        XCTAssertEqual(try streak(item, on: 6), 6, "a completion counts, paused or not")
     }
 
     func testTheDayAnOccurrenceWasMovedToDecidesWhetherItIsPaused() throws {
         var item = try routine()
-        try item.moveOccurrence(on: day(6), to: at(12), at: now)
-        try item.moveOccurrence(on: day(13), to: at(7), at: now)
+        try item.moveOccurrence(on: day(6), to: at(12), today: day(6), at: now)
+        try item.moveOccurrence(on: day(13), to: at(7), today: day(7), at: now)
         try item.pause(from: day(5), through: day(10), today: day(5), at: now)
         XCTAssertEqual(try occurrences(item, 5, 13).map(\.id.originalDay), [try day(11), try day(6), try day(12)])
     }
@@ -350,10 +350,10 @@ final class ScheduleHistoryTests: XCTestCase {
     func testOlderCompletionOnAPausedDayCompletesOnlyOne() throws {
         var item = try routine()
         item.completionHistory = [try at(5).date(in: .gmt)]
-        try item.moveOccurrence(on: day(4), to: at(5, 15), at: now)
+        try item.moveOccurrence(on: day(4), to: at(5, 15), today: day(4), at: now)
         try item.pause(from: day(5), today: day(5), at: now)
         XCTAssertEqual(try occurrences(item, 5, 9).map(\.id.originalDay), [try day(5)], "the other one is not missed, but paused")
-        XCTAssertEqual(try streak(item, on: 9), 0)
+        XCTAssertEqual(try streak(item, on: 9), 1)
     }
 
     // MARK: Single occurrences
@@ -364,33 +364,33 @@ final class ScheduleHistoryTests: XCTestCase {
         var item = original
         func record() throws -> RecurrenceException? { item.exceptions.last }
 
-        try item.completeOccurrence(on: day(5), at: now)
-        try item.undoOccurrence(on: day(5), at: now)
+        try item.completeOccurrence(on: day(5), today: day(5), at: now)
+        try item.undoOccurrence(on: day(5), today: day(5), at: now)
         XCTAssertEqual(item.exceptions, [])
-        try item.skipOccurrence(on: day(5), at: now)
+        try item.skipOccurrence(on: day(5), today: day(5), at: now)
         XCTAssertEqual(try occurrences(item, 5, 5), [])
-        try item.undoOccurrence(on: day(5), at: now)
+        try item.undoOccurrence(on: day(5), today: day(5), at: now)
         XCTAssertEqual(try occurrences(item, 5, 5).count, 1)
 
-        try item.moveOccurrence(on: day(5), to: target, at: now)
+        try item.moveOccurrence(on: day(5), to: target, today: day(5), at: now)
         let moved = try record()
         for action in [Routine.completeCopy, Routine.skipCopy] {
             item = try action(item)(try day(5), now)
             XCTAssertNotEqual(try record(), moved)
-            try item.undoOccurrence(on: day(5), at: now)
+            try item.undoOccurrence(on: day(5), today: day(5), at: now)
             XCTAssertEqual(try record(), moved, "undo returns to the moved state")
         }
-        try item.undoOccurrence(on: day(5), at: now)
+        try item.undoOccurrence(on: day(5), today: day(5), at: now)
         XCTAssertEqual(try occurrences(item, 5, 5), try occurrences(original, 5, 5))
-        assertRefused(item, .noOccurrenceRecord(originalDay: try day(5))) { try $0.undoOccurrence(on: self.day(5), at: self.now) }
+        assertRefused(item, .noOccurrenceRecord(originalDay: try day(5))) { try $0.undoOccurrence(on: self.day(5), today: self.day(5), at: self.now) }
     }
 
     func testUndoAfterAScheduleChangeFollowsTheNewSchedule() throws {
         var item = try routine(done: 9...11)
         try item.changeSchedule(to: .init(frequency: .everyXDays, interval: 2), start: at(10, 18), today: day(10), at: now)
-        try item.undoOccurrence(on: day(9), at: now)
-        try item.undoOccurrence(on: day(10), at: now)
-        try item.undoOccurrence(on: day(11), at: now)
+        try item.undoOccurrence(on: day(9), today: day(9), at: now)
+        try item.undoOccurrence(on: day(10), today: day(10), at: now)
+        try item.undoOccurrence(on: day(11), today: day(11), at: now)
         // The 10th was completed before the change, so it keeps the old schedule even now. The 11th has the new one.
         let found = try occurrences(item, 9, 12)
         XCTAssertEqual(found.map(\.effectiveDate), [try at(9), try at(10), try at(12, 18)].map { $0.date(in: .gmt) })
@@ -399,18 +399,18 @@ final class ScheduleHistoryTests: XCTestCase {
 
     func testActionsDoNotSilentlyReplaceEachOther() throws {
         var item = try routine()
-        try item.completeOccurrence(on: day(5), at: now)
+        try item.completeOccurrence(on: day(5), today: day(5), at: now)
         let completed = item
-        try item.completeOccurrence(on: day(5), at: now + 60)
+        try item.completeOccurrence(on: day(5), today: day(5), at: now + 60)
         XCTAssertEqual(item, completed, "keeps the first completion time")
-        assertRefused(item, .occurrenceAlreadyCompleted(originalDay: try day(5))) { try $0.skipOccurrence(on: self.day(5), at: self.now) }
+        assertRefused(item, .occurrenceAlreadyCompleted(originalDay: try day(5))) { try $0.skipOccurrence(on: self.day(5), today: self.day(5), at: self.now) }
         assertRefused(item, .occurrenceAlreadyCompleted(originalDay: try day(5))) {
-            try $0.moveOccurrence(on: self.day(5), to: self.at(6), at: self.now)
+            try $0.moveOccurrence(on: self.day(5), to: self.at(6), today: self.day(5), at: self.now)
         }
-        try item.skipOccurrence(on: day(6), at: now)
-        assertRefused(item, .occurrenceSkipped(originalDay: try day(6))) { try $0.completeOccurrence(on: self.day(6), at: self.now) }
+        try item.skipOccurrence(on: day(6), today: day(6), at: now)
+        assertRefused(item, .occurrenceSkipped(originalDay: try day(6))) { try $0.completeOccurrence(on: self.day(6), today: self.day(6), at: self.now) }
         assertRefused(try routine(from: 5), .noOccurrence(originalDay: try day(4))) {
-            try $0.completeOccurrence(on: self.day(4), at: self.now)
+            try $0.completeOccurrence(on: self.day(4), today: self.day(4), at: self.now)
         }
     }
 
@@ -451,12 +451,12 @@ final class ScheduleHistoryTests: XCTestCase {
 private extension Routine {
     func completeCopy(_ day: LocalDay, _ date: Date) throws -> Routine {
         var copy = self
-        try copy.completeOccurrence(on: day, at: date)
+        try copy.completeOccurrence(on: day, today: day, at: date)
         return copy
     }
     func skipCopy(_ day: LocalDay, _ date: Date) throws -> Routine {
         var copy = self
-        try copy.skipOccurrence(on: day, at: date)
+        try copy.skipOccurrence(on: day, today: day, at: date)
         return copy
     }
 }
