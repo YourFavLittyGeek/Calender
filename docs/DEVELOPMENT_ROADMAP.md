@@ -9,23 +9,23 @@
 | Work | State |
 |---|---|
 | Phase 0, 1, 1.2 | Merged |
-| C1, C1.1 data shapes and rules | Awaiting your approval. Logic passed on Linux, iOS not run |
+| C1, C1.1 data shapes and rules | Logic passed on Linux. **Merging waits for I1:** iOS build and simulator tests ([status](IOS_TESTING_AND_CI_POLICY.md#c11-status)) |
 | UI-0, UI-0.1 interface specification | Awaiting your approval |
 | Phase 2 storage evaluation | Final report on hold. **No database is chosen** |
-| This document | Awaiting your approval |
+| iPhone first | Decided, with the [five decisions](PRODUCT_PLATFORM_STRATEGY.md#decisions-of-25-december-2026) of 25 December 2026 |
+| I1 iOS job | [Proposed](I1_IOS_CI_PROPOSAL.md), awaiting your approval |
 
 ## The order
 
 ```mermaid
 flowchart LR
-    C1[C1.1 approval] --> I1[I1 iOS job in CI]
+    I1[I1 iOS job in CI] --> C1[C1.1 verified and merged]
     C1 --> C2[C2 contracts]
     C2 --> C3[C3 task lifecycle] --> C4[C4 lists, search]
     C2 --> S1[S1 storage, your decision]
     C2 --> C8[C8 export, backup]
     C4 --> SK[C11 iPhone sketches]
-    I1 --> N3a[N3a app frame and tasks]
-    C4 --> N3a
+    C4 --> N3a[N3a app frame and tasks]
     S1 --> N3a
     C8 --> N3a
     SK --> N3a
@@ -45,7 +45,7 @@ C5, C6 and C7 supply the logic for N3b and N4 and can be done in the cloud while
 
 | Phase | Delivers, for iPhone | Changed by this decision | Verified by |
 |---|---|---|---|
-| **I1** iOS job | The core builds and passes in an iPhone simulator, in CI | **New.** Small | B |
+| **I1** iOS job | The core builds and passes in an iPhone simulator, in CI | **New,** and first, because C1.1 needs it. Small | B |
 | **C2** Contracts | Queries, all-or-nothing changes, undo, history entries, proposals, planned day | Nothing | A, B |
 | **C3** Task lifecycle | Complete, archive, Trash with 30 days, bulk changes, dependencies | Nothing | A, B |
 | **C4** Lists and search | Inbox, Today, filters, entry rules | Nothing | A, B |
@@ -60,7 +60,7 @@ C5, C6 and C7 supply the logic for N3b and N4 and can be done in the cloud while
 | **N4** Reminders | Notifications | Part of the first release | B, C |
 | **N5** Apple Calendar | Reading calendars, then own work blocks | Part of the first release | B, C |
 | **N6** Breadth | Widgets, Siri, board, timeline, budget | No menu bar | B, C |
-| **N7** Automation, assistant | C9 and C10, then the screens | After the first release (P2) | A, B, C |
+| **N7** Automation, assistant | C9 and C10, then the screens | After the first release, as decided (P2) | A, B, C |
 | **X** iPad and Mac | Their interfaces, sync | **Deferred,** no date | Its own policy |
 
 ## Every objective, classified
@@ -146,8 +146,8 @@ Source: the [feature matrix](https://github.com/YourFavLittyGeek/Calender/blob/a
 |---|---|---|
 | Approval first: suggestions with reason, preview and undo | **1** | Used by suggested times |
 | Sensitive tasks, hidden titles in notifications | **1** | |
-| Automation rules that ask first | **2** | P2 |
-| Assistant on the iPhone, with the privacy filter | **2** | P2. Apple's model needs iOS 26 or later and supported iPhones, so it can only be an extra |
+| Automation rules that ask first | **2** | Decided, P2 |
+| Assistant on the iPhone, with the privacy filter | **2** | Decided, P2. Apple's model needs iOS 26 or later and supported iPhones, so it can only be an extra |
 | Breaking a goal into a project, advice on priorities, summaries, search in your own words | **2** | Parts of the assistant |
 | Cloud model with your own key | **2** | Off by default |
 | Model on your Mac | **2** | Needs a Mac at home, not a Mac app |
@@ -164,7 +164,8 @@ Source: the [feature matrix](https://github.com/YourFavLittyGeek/Calender/blob/a
 | Light, dark, large text, VoiceOver | **1** | |
 | Density | **2** | |
 | Texts prepared for translation | **1** | More languages: **2** |
-| Resizing on every iPhone, iPhone Duo included | **1** | P3 |
+| Adaptive layout that uses the space of every iPhone | **1** | P3 |
+| An interface made for folding phones | **4** | P3 |
 | iPhone widgets, Siri and shortcuts | **2** | |
 | First run, privacy statement, permission texts | **1** | |
 | Error reports without tracking | **1** | You send them yourself |
@@ -179,7 +180,7 @@ Source: the [feature matrix](https://github.com/YourFavLittyGeek/Calender/blob/a
 | Shared interface layer for several platforms | **4** | |
 | Free color picker, scores, focus sessions, resource planning | **4** | |
 
-Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked for is lost there. **Automation and the assistant in class 2 are my proposal.** If you want them in the first release, they move to class 1 and N7 comes before it.
+Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked for is lost there. **Automation and the assistant in class 2 are your decision** (P2). They remain requirements of the product. Until then only what they will connect to is kept: suggestions as data, approval, history and the sensitivity of tasks. None of their features is built.
 
 ## Risks
 
@@ -194,6 +195,8 @@ Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked
 
 ## Next steps
 
-1. Your answers to [P1 to P5](PRODUCT_PLATFORM_STRATEGY.md#decisions-i-need), and approval of C1.1, UI-0.1 and this strategy.
-2. **I1** and **C2.** They do not depend on each other.
-3. The storage decision, before S1.
+1. Your approval of the [I1 proposal](I1_IOS_CI_PROPOSAL.md). It comes first, because C1.1 cannot be merged without it.
+2. I1, then its run for C1.1 at `358f236`, then your decision about merging.
+3. C2, on top of the merged C1.1.
+4. The storage decision, before S1.
+5. Your answers about [Mac, iPhone and membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.

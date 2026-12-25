@@ -26,7 +26,7 @@ Categories A, B and C are explained in the [testing policy](IOS_TESTING_AND_CI_P
 
 ## On a physical iPhone
 
-At least one iPhone. Better two: the smallest supported size and a current one, with iOS 18 on one of them.
+At least one iPhone with iOS 18 or later. Whether you have one is [open](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment). Better two: the smallest supported size and a current one, with iOS 18 on one of them.
 
 | # | Area | Passed when |
 |---|---|---|
@@ -58,15 +58,18 @@ At least one iPhone. Better two: the smallest supported size and a current one, 
 | # | Passed when |
 |---|---|
 | R1 | Built with the SDK that Apple requires at that time, minimum iOS 18 |
-| R2 | Device family is iPhone only, and it resizes correctly on every current iPhone, iPhone Duo included (P3) |
+| R2 | Device family is iPhone only. It uses the available space on every current iPhone, with standard adaptive layout. Nothing made only for folding phones is expected (P3) |
 | R3 | Name, icon, bundle ID, privacy answers and permission texts are final |
-| R4 | Availability on Mac follows your decision (P4) |
+| R4 | Not offered for Mac (P4) |
+| R5 | A paid Apple Developer Program membership exists. TestFlight and the App Store both need it, installing on your own iPhone does not |
 
 Whether you publish in the App Store or only use TestFlight is open. The other rows apply either way.
 
 ## Not part of this acceptance
 
-iPad layouts, a Mac app, sync between devices, a cloud account, and tests on iPad or Mac. The assistant, automation and widgets are not required either, unless you decide otherwise in [P2](PRODUCT_PLATFORM_STRATEGY.md#decisions-i-need).
+iPad layouts, a Mac app, sync between devices, a cloud account, and tests on iPad or Mac. The assistant and automation come after the first release ([P2](PRODUCT_PLATFORM_STRATEGY.md#decisions-of-25-december-2026)), and so do widgets.
+
+**Approving a correction of the logic,** such as C1.1, needs no physical iPhone. This whole document applies to the first release.
 
 ## Record of the release
 

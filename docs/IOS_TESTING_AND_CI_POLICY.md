@@ -1,6 +1,8 @@
 # iOS testing and CI policy
 
-This policy says which test proves what. **The CI workflow has not been changed yet.** That is step I1 of the [roadmap](DEVELOPMENT_ROADMAP.md) and needs your approval.
+This policy says which test proves what. It applies **from 25 December 2026**, because the first release is for iPhone only. Before that, macOS and Linux tests were the rule. Older results stay as they were reported.
+
+**The CI workflow has not been changed yet.** That is step I1, described in its [proposal](I1_IOS_CI_PROPOSAL.md), and needs your approval.
 
 ## Three categories
 
@@ -45,7 +47,7 @@ GitHub shows a missing Mac as "cancelled", and the whole run then as "failure". 
 | Change | A: Linux | B: iOS build | B: simulator tests | C: iPhone |
 |---|---|---|---|---|
 | Documents only | | | | |
-| Core logic | **Required** | Required before merging, once I1 exists | Same | |
+| Core logic | **Required** | **Required** before merging, iOS 18 SDK | **Required** before merging | Not needed for approval. Before the first release |
 | Storage | **Required** where it runs there | **Required** | **Required** | Before release |
 | Interface | If logic changes | **Required** | **Required** | At the end of each N phase |
 | Calendar, notifications, background | For their logic | **Required** | **Required** | **Required** |
@@ -59,10 +61,12 @@ GitHub shows a missing Mac as "cancelled", and the whole run then as "failure". 
 
 ## Proposed CI jobs (I1)
 
+An overview. The [proposal](I1_IOS_CI_PROPOSAL.md) has the details, and applies where the two differ.
+
 | Job | Machine | Does | Blocks |
 |---|---|---|---|
 | **Core, Linux** (exists) | `ubuntu`, Swift 6.2 | Builds, tests in UTC and Tokyo, proves that the core imports only Foundation | Yes |
-| **Core, iOS** (new) | GitHub Mac | Builds for iOS, runs the same tests in an iPhone simulator, on the oldest available iOS 18 and on a current iOS | Yes, unless infrastructure is unavailable. Then merging waits |
+| **Core, iOS** (new) | GitHub Mac | Builds for iOS, runs the same tests in an iPhone simulator, on the oldest available iOS 18 and on a current iOS | Yes. If no Mac is available, merging waits |
 | **Core, macOS** (exists) | GitHub Mac | As today | No |
 | **App, iOS** (with N3a) | GitHub Mac | Builds the app, view-model and interface tests, accessibility checks | Yes |
 | **Release** (before release) | GitHub Mac or yours | Archive with the required SDK, all simulator tests | Yes |
@@ -84,10 +88,34 @@ What I found on 25 December 2026 for setting this up:
 5. For C: iPhone model, iOS version, date, and who did it.
 6. What was not tested.
 
+## C1.1 status
+
+Checked on 25 December 2026, for the final commit `358f23643949b181107fce70215472a858eaa9f4`.
+
+| Question | Answer |
+|---|---|
+| Do the 171 tests pass on Linux, on exactly this commit? | **Yes,** 171 of 171 in UTC and in Tokyo ([run](https://github.com/YourFavLittyGeek/Calender/actions/runs/51707485414)) |
+| Was anything ever built with an iOS SDK? | **No.** No workflow on any branch contains such a build. All of them use `swift build`, which builds for the machine it runs on |
+| Did a test ever run in an iPhone simulator? | **No** |
+| Did the macOS job run? | **No.** On the first attempt GitHub found no Mac within 15 minutes, and no step ran: infrastructure unavailable. A second attempt was waiting when this was written |
+| Do older macOS runs help? | **A little.** C1 at `4a08aea` passed all 138 of its tests on macOS with Swift 6.1.2. That shows that the code C1.1 is built on works with Apple's Foundation and the older compiler. It does not cover the C1.1 changes, and is not an iOS result |
+
+**What is missing before C1.1 can merge:**
+
+| # | Requirement | State |
+|---|---|---|
+| 1 | 171 Linux tests on the final commit | **Passed** |
+| 2 | Build against the iOS 18 SDK on an Apple machine | **Not run.** Needs [I1](I1_IOS_CI_PROPOSAL.md) |
+| 3 | iPhone simulator tests | **Not run.** Needs I1 |
+| 4 | Results that name the exact commit | Linux yes, iOS not yet |
+| 5 | Your approval to merge | Open |
+
+If any commit is added to C1.1, rows 1 to 4 start again. A macOS pass would be welcome extra evidence, but fulfills none of these rows.
+
 ## Results so far
 
 | Commit | A: Linux | macOS, core | B: iOS | C: iPhone |
 |---|---|---|---|---|
 | `main`, tested at `ec7adff` | Passed | Passed | **Not run** | Not run |
 | C1 `4a08aea` | Passed, 138 tests | Passed, 138 tests | **Not run** | Not run |
-| C1.1 `358f236` | Passed, 171 tests | Infrastructure unavailable on the first attempt, later attempts open | **Not run** | Not run |
+| C1.1 `358f236` | Passed, 171 tests | Infrastructure unavailable on the first attempt, second one open | **Not run** | Not run |
