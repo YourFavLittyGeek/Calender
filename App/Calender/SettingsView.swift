@@ -449,10 +449,15 @@ struct SettingsView: View {
         } header: {
             Text("Notifications").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
-            Text("Sent by this iPhone only — no account, no server. Turning Notifications on first shows a preview slip, then iOS asks. Deadline and routine reminders carry Complete, Tomorrow, Focus, Snooze and Skip as iOS text buttons, running the same commands as swipe. All-day deadlines remind at the morning time. Routine reminders include repeating tasks. Quiet hours follow your Working Hours: a routine reminder before work waits until work starts, one after work (or on a non-working day) is dropped; morning, evening and deadline reminders keep their chosen times, and with no Working Hours set quiet hours do nothing. Hide task titles keeps titles out of the banner entirely. The badge also needs badges allowed in iOS Settings.")
+            Text("Sent by this iPhone only — no account, no server. Turning Notifications on first shows a preview slip, then iOS asks. Deadline and routine reminders carry Complete, Tomorrow, Focus, Snooze and Skip as iOS text buttons, running the same commands as swipe. All-day deadlines remind at the morning time. Routine reminders include repeating tasks. Quiet hours follow your Working Hours: a routine reminder before work waits until work starts, one after work (or on a non-working day) is dropped; morning, evening and deadline reminders keep their chosen times, and with no Working Hours set quiet hours do nothing. Hide task titles keeps titles out of banners, widgets and the Live Activity. The badge also needs badges allowed in iOS Settings.")
         }
         .onChange(of: notificationSignature) { _, _ in
             model.refreshNotifications()
+        }
+        .onChange(of: hideNotificationTitles) { _, _ in
+            // Also what already shows a title outside the app.
+            model.refreshLiveActivity()
+            WidgetSnapshotWriter.shared.write(from: model)
         }
     }
 

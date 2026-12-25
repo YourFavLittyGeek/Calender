@@ -1233,9 +1233,9 @@ final class AppModel {
     /// Moves only this occurrence to the day after today, whatever day it
     /// was on, keeping its time of day.
     func moveOccurrenceToTomorrow(
-        _ row: CalendarOccurrence, undoMessage: String? = nil
+        _ row: CalendarOccurrence, day: LocalDay? = nil, undoMessage: String? = nil
     ) async -> OccurrenceOutcome {
-        await move(row, to: todayDay.adding(days: 1), undoMessage: undoMessage)
+        await move(row, to: day ?? todayDay.adding(days: 1), undoMessage: undoMessage)
     }
 
     /// Moves only this occurrence to `day`, keeping its time of day. The
@@ -2208,24 +2208,21 @@ final class AppModel {
         // pool is left writing to a deleted database.
         store = nil
         backups = nil
-        do {
-            for directory in [dataDirectory, backupDirectory] {
-                let files = try FileManager.default.contentsOfDirectory(
-                    at: directory, includingPropertiesForKeys: nil
-                )
-                for file in files {
-                    try FileManager.default.removeItem(at: file)
-                }
-            }
-            removeExportFile()
-        } catch {
-            // Whatever was removed stays removed; reopen below
-            // shows the true state instead of guessing.
+        let isDataGone = FolderContents.remove(in: dataDirectory)
+        let areBackupsGone = FolderContents.remove(in: backupDirectory)
+        removeExportFile()
+        let isExportGone = !FileManager.default.fileExists(atPath: Self.exportURL.path)
+        // Tasks and taps that still wait to be applied are data too:
+        // opening would add them to the empty database.
+        PendingCapture.saveQueue([])
+        PendingNotificationAction.saveQueue([])
+        FocusSharedStore.saveCommands([])
+        if isDataGone {
+            UserDefaults.standard.removeObject(forKey: "seededBuiltInAreas")
+            UserDefaults.standard.removeObject(
+                forKey: AppSettings.defaultAreaIDKey
+            )
         }
-        UserDefaults.standard.removeObject(forKey: "seededBuiltInAreas")
-        UserDefaults.standard.removeObject(
-            forKey: AppSettings.defaultAreaIDKey
-        )
         backupList = []
         newestBackup = nil
         backupStatus = nil
@@ -2235,6 +2232,18 @@ final class AppModel {
         syncWriteBack(force: true)
         refreshNotifications()
         refreshLiveActivity()
+        guard isDataGone, areBackupsGone, isExportGone else {
+            let left = [
+                isDataGone ? nil : "your data",
+                areBackupsGone ? nil : "your backups",
+                isExportGone ? nil : "the export file"
+            ].compactMap { $0 }.formatted(.list(type: .and))
+            let text = "Not everything was deleted. Some of \(left) is still on this iPhone. Try Delete All Data again."
+            // Opening again closed the Settings sheet, so the rooms
+            // have to say it.
+            problem = text
+            return text
+        }
         if case .failed(let message) = state {
             return "Your data was deleted, but the fresh database "
                 + "could not be opened: \(message)"

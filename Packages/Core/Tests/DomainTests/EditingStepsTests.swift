@@ -41,3 +41,22 @@ final class EditingStepsTests: XCTestCase {
         }
     }
 }
+
+final class TomorrowTapTests: XCTestCase {
+    private let zone = TimeZone(identifier: "America/New_York")!
+    private func day(_ day: Int) throws -> LocalDay { try LocalDay(year: 2026, month: 12, day: day) }
+    /// Late in the evening, when the day is already another one in UTC.
+    private func tap(on day: LocalDay) -> Date { day.start(in: zone).addingTimeInterval(23 * 3600) }
+
+    func testCarriedOutAtOnceItIsTheNextDay() throws {
+        XCTAssertEqual(LocalDay.tomorrow(tappedAt: tap(on: try day(7)), carriedOutOn: try day(7), in: zone), try day(8))
+    }
+
+    func testCarriedOutTheNextDayItIsStillTheDayThatWasMeant() throws {
+        XCTAssertEqual(LocalDay.tomorrow(tappedAt: tap(on: try day(7)), carriedOutOn: try day(8), in: zone), try day(8))
+    }
+
+    func testCarriedOutLaterItIsTodayAndNotADayThatIsOver() throws {
+        XCTAssertEqual(LocalDay.tomorrow(tappedAt: tap(on: try day(7)), carriedOutOn: try day(10), in: zone), try day(10))
+    }
+}
