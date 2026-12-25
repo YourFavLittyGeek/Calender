@@ -13,6 +13,10 @@
 
 All four modules import only Foundation. CI builds and tests them on Linux as well as macOS, which enforces this.
 
+## Platforms
+
+**The first release is for iPhone only**, see the [platform strategy](PRODUCT_PLATFORM_STRATEGY.md). This replaces the three platforms named in the overview. The package still lists macOS 15 so that the core's tests can run on a Mac.
+
 ## Calendar Architecture Distinction
 
 The architecture strictly separates four concepts:
