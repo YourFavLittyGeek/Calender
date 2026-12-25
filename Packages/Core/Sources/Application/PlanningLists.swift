@@ -252,7 +252,7 @@ public struct PlanningLists: Sendable {
         var places: [UUID: Int] = [:]
         switch options.grouping {
         case .project: for (index, item) in try await store.all(Project.self, .projects(.current)).enumerated() { places[item.value.id] = index }
-        case .category: for (index, item) in try await store.all(Category.self, .categories(.current)).enumerated() { places[item.value.id] = index }
+        case .category: for (index, item) in try await store.all(Domain.Category.self, .categories(.current)).enumerated() { places[item.value.id] = index }
         default: break
         }
         let ordered = groups.sorted { $0.key.place(places) < $1.key.place(places) }

@@ -145,7 +145,7 @@ public struct EntryParser: Sendable {
 
     /// - Parameter dayComesFirst: Whether 3/4 means 3 April. Follows the region of the device.
     public init(
-        projects: [Project] = [], categories: [Category] = [], dayComesFirst: Bool = true, firstWeekday: Weekday = .monday
+        projects: [Project] = [], categories: [Domain.Category] = [], dayComesFirst: Bool = true, firstWeekday: Weekday = .monday
     ) {
         self.projects = projects.map { ($0.title, $0.id) }
         self.categories = categories.map { ($0.name, $0.id) }
