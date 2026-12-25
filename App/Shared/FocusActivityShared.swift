@@ -61,7 +61,7 @@ enum FocusActivityGroup {
 /// What never changes during one activity: the task and its area.
 /// Changing any of these (renaming the task mid-focus) ends the
 /// activity and starts a fresh one; the app reconciles that.
-struct FocusActivityAttributes: ActivityAttributes {
+struct FocusActivityAttributes: ActivityAttributes, Equatable {
     struct ContentState: Codable, Hashable {
         /// When the planned time runs out. Nil while paused.
         var endDate: Date?

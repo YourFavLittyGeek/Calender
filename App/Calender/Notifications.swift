@@ -387,9 +387,8 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         var info: [String: Any] = response.userInfo
         info[NotificationID.snoozeCountKey] = NSNumber(value: response.snoozeCount + 1)
         content.userInfo = info
-        let interval = fixedInterval ?? [15 * 60.0, 3600, 24 * 3600][
-            response.snoozeCount % 3
-        ]
+        let steps: [TimeInterval] = [15 * 60, 3600, 24 * 3600]
+        let interval = fixedInterval ?? steps[response.snoozeCount % 3]
         let request = UNNotificationRequest(
             identifier: NotificationID.snoozePrefix + UUID().uuidString,
             content: content,
