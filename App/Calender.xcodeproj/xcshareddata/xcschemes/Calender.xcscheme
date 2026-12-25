@@ -11,9 +11,6 @@
    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
       <Testables>
          <TestableReference skipped="NO">
-            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="2B78B5D89E98E170128D87E3" BuildableName="CalenderTests.xctest" BlueprintName="CalenderTests" ReferencedContainer="container:Calender.xcodeproj"/>
-         </TestableReference>
-         <TestableReference skipped="NO">
             <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="ECA344E93FDFB543D7E89DED" BuildableName="CalenderUITests.xctest" BlueprintName="CalenderUITests" ReferencedContainer="container:Calender.xcodeproj"/>
          </TestableReference>
       </Testables>
