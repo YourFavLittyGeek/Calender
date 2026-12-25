@@ -37,6 +37,10 @@ public struct SuggestedSlot: Equatable, Sendable {
 }
 
 /// Pure, testable scheduling engine respecting weekday working hours, time zones, and DST transitions.
+/// All-day events take up their own local days in `calendar.timeZone`.
+///
+/// Events and work blocks can be edited into an invalid state. Anything that reads them throws for such a value, so that
+/// it is neither ignored nor able to stop the app.
 public struct SchedulingEngine: Sendable {
     public let calendar: Calendar
 
@@ -84,18 +88,18 @@ public struct SchedulingEngine: Sendable {
         within range: DateInterval,
         events: [CalendarEventSnapshot],
         workBlocks: [ScheduledWorkBlock]
-    ) -> [DateInterval] {
+    ) throws -> [DateInterval] {
         var raw: [DateInterval] = []
 
         for event in events where event.isBusy && event.syncState != .deletedRemotely {
-            let interval = DateInterval(start: event.startDate, end: event.endDate)
+            let interval = try event.interval(in: calendar.timeZone)
             if let clipped = interval.intersection(with: range), clipped.duration > 0 {
                 raw.append(clipped)
             }
         }
 
         for block in workBlocks where block.deletedAt == nil {
-            let interval = DateInterval(start: block.startDate, end: block.endDate)
+            let interval = try block.interval()
             if let clipped = interval.intersection(with: range), clipped.duration > 0 {
                 raw.append(clipped)
             }
@@ -111,9 +115,9 @@ public struct SchedulingEngine: Sendable {
         events: [CalendarEventSnapshot],
         workBlocks: [ScheduledWorkBlock],
         minimumDuration: TimeInterval = 0
-    ) -> [DateInterval] {
+    ) throws -> [DateInterval] {
         let windows = workingWindows(within: range, rules: workingHours)
-        let busy = busyIntervals(within: range, events: events, workBlocks: workBlocks)
+        let busy = try busyIntervals(within: range, events: events, workBlocks: workBlocks)
 
         var free: [DateInterval] = []
         for window in windows {
@@ -155,7 +159,7 @@ public struct SchedulingEngine: Sendable {
         }
         guard maxSuggestions > 0 else { return [] }
 
-        let free = availableSlots(
+        let free = try availableSlots(
             within: range,
             workingHours: workingHours,
             events: events,
@@ -168,8 +172,10 @@ public struct SchedulingEngine: Sendable {
             var cursor = slot.start
             while cursor.addingTimeInterval(duration) <= slot.end && suggestions.count < maxSuggestions {
                 let candidate = DateInterval(start: cursor, duration: duration)
+                // Too short to represent at this date, so the loop would never move on.
+                guard candidate.end > cursor else { throw DomainError.invalidDuration(duration) }
                 suggestions.append(SuggestedSlot(interval: candidate, taskID: taskID, conflicts: []))
-                cursor = cursor.addingTimeInterval(duration)
+                cursor = candidate.end
             }
             if suggestions.count >= maxSuggestions { break }
         }
@@ -181,11 +187,11 @@ public struct SchedulingEngine: Sendable {
         for proposed: DateInterval,
         events: [CalendarEventSnapshot],
         workBlocks: [ScheduledWorkBlock]
-    ) -> [ScheduleConflict] {
+    ) throws -> [ScheduleConflict] {
         var found: [ScheduleConflict] = []
 
         for event in events where event.isBusy && event.syncState != .deletedRemotely {
-            let interval = DateInterval(start: event.startDate, end: event.endDate)
+            let interval = try event.interval(in: calendar.timeZone)
             if let overlap = proposed.intersection(with: interval), overlap.duration > 0 {
                 found.append(ScheduleConflict(
                     kind: .calendarEvent,
@@ -197,7 +203,7 @@ public struct SchedulingEngine: Sendable {
         }
 
         for block in workBlocks where block.deletedAt == nil {
-            let interval = DateInterval(start: block.startDate, end: block.endDate)
+            let interval = try block.interval()
             if let overlap = proposed.intersection(with: interval), overlap.duration > 0 {
                 found.append(ScheduleConflict(
                     kind: .workBlock,

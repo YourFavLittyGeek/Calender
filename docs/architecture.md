@@ -2,12 +2,12 @@
 
 ## Overview
 
-`Calender` (temporary name) is a local-first, single-user productivity application targeting **iOS 18 / iPadOS 18 / macOS 15** using **Swift 6.0**, **SwiftUI**, and a local database behind repository protocols. SwiftData is the candidate; Phase 2 starts by evaluating it against GRDB.
+`Calender` (temporary name) is a local-first, single-user productivity application targeting **iOS 18 / iPadOS 18 / macOS 15** using **Swift 6.0**, **SwiftUI**, and a local database behind repository protocols. SwiftData and GRDB are being evaluated on a separate branch; nothing is decided.
 
 ## Module Boundaries
 
-- **Domain:** Value types, local-time types, validation, `DependencyValidator`, `TaskHierarchyValidator`, and `ProjectProgressCalculator`. Imports only Foundation, with no UI, persistence, or network dependencies.
-- **RecurrenceEngine:** `OccurrenceSequence` computes the days a rule produces directly by index. `RecurrenceEngine` applies end dates, moves, skips and completions, converts local times to instants, and calculates streaks.
+- **Domain:** Value types, local-time types, schedule history (`RepeatingItem`, `RecurrenceSchedule`), validation, `DependencyValidator`, `TaskHierarchyValidator`, and `ProjectProgressCalculator`. Imports only Foundation, with no UI, persistence, or network dependencies.
+- **RecurrenceEngine:** `OccurrenceSequence` computes the days a rule produces directly by index. `Timeline` decides which schedule version applies to a day or a record, and how much of its series' limit each version has left, using `LimitCount`. `RecurrenceEngine` applies end dates, pauses, moves, skips and completions, converts local times to instants, and calculates streaks. It also reports series progress, previews a change, and prepares corrections of the past (`proposeCorrection`) for confirmation.
 - **SchedulingEngine:** Computes weekday working-hour windows, merges busy intervals, suggests available slots without mutating state, and detects overlaps.
 - **Application:** Defines repository protocols (`TaskRepositoryProtocol`, `ProjectRepositoryProtocol`, `RoutineRepositoryProtocol`, `ActivityLogRepositoryProtocol`) and `PlanningCoordinator`.
 
@@ -24,7 +24,7 @@ The architecture strictly separates four concepts:
 1. **Apple EventKit access** (`CalendarProviderKind.appleEventKit`): Reads/writes calendars configured on the Apple device, including Google calendars already synced via system Settings where permissions allow.
 2. **Independent Google OAuth access** (`CalendarProviderKind.googleOAuth`): Optional direct Google Calendar API integration planned after EventKit. Capabilities (ETags, webhooks/push, rate limits) differ from EventKit and will use a dedicated adapter.
 3. **Local scheduled work blocks** (`ScheduledWorkBlock`): Planned execution time for tasks/projects stored locally.
-4. **External calendar events** (`CalendarEventSnapshot` / future `CalendarEvent`): Events owned by an external calendar provider, tracked with explicit sync state and conflict markers.
+4. **External calendar events** (`CalendarEventSnapshot` / future `CalendarEvent`): Events owned by an external calendar provider, tracked with explicit sync state and conflict markers. All-day events are local days, not instants.
 
 ## Optional CloudKit Synchronization
 

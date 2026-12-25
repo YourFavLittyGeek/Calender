@@ -40,7 +40,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SchedulingEngineTests",
-            dependencies: ["Domain", "SchedulingEngine"]
+            dependencies: ["Domain", "RecurrenceEngine", "SchedulingEngine"]
         )
     ]
 )

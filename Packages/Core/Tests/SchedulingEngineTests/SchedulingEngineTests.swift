@@ -33,7 +33,7 @@ final class SchedulingEngineTests: XCTestCase {
             endDate: date(2026, 1, 5, 15, 30, calendar: cal)
         )
 
-        let slots = engine.availableSlots(
+        let slots = try engine.availableSlots(
             within: range,
             workingHours: WorkingHoursRule.defaultMondayToFriday,
             events: [event],
@@ -70,7 +70,7 @@ final class SchedulingEngineTests: XCTestCase {
             start: date(2026, 1, 5, 11, 15, calendar: cal),
             end: date(2026, 1, 5, 11, 45, calendar: cal)
         )
-        let conflicts = engine.conflicts(for: proposed, events: [event], workBlocks: [block])
+        let conflicts = try engine.conflicts(for: proposed, events: [event], workBlocks: [block])
         XCTAssertEqual(conflicts.count, 2)
     }
 
@@ -142,7 +142,7 @@ final class SchedulingEngineTests: XCTestCase {
             start: date(2026, 1, 5, 22, 0, calendar: cal),
             end: date(2026, 1, 6, 3, 0, calendar: cal)
         )
-        let merged = engine.busyIntervals(within: range, events: [event], workBlocks: [block1, block2])
+        let merged = try engine.busyIntervals(within: range, events: [event], workBlocks: [block1, block2])
         XCTAssertEqual(merged.count, 1)
         XCTAssertEqual(merged[0].start, date(2026, 1, 5, 22, 30, calendar: cal))
         XCTAssertEqual(merged[0].end, date(2026, 1, 6, 2, 0, calendar: cal))

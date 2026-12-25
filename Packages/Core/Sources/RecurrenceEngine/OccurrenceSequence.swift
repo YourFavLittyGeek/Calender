@@ -6,6 +6,7 @@ struct OccurrenceSequence {
     private enum Pattern {
         case days(step: Int)
         case months(step: Int, anchorDay: Int, firstStep: Int)
+        case monthlyPosition(MonthlyPosition, step: Int, firstStep: Int)
         /// `offsets` are the chosen weekdays, counted in days from `firstWeekStart`.
         case weekdays(offsets: [Int], weekInterval: Int, firstWeekStart: Int, skippedInFirstWeek: Int)
     }
@@ -14,12 +15,19 @@ struct OccurrenceSequence {
     private let limit: Int?
     private let pattern: Pattern
 
-    init(rule: RecurrenceRule, start: LocalDay, firstWeekday: Weekday) throws {
+    /// `limit` is passed separately from the rule, because it belongs to the whole series. See `Timeline`.
+    init(rule: RecurrenceRule, start: LocalDay, firstWeekday: Weekday, limit: Int?) throws {
         try rule.validate()
         self.start = start
-        limit = rule.occurrenceLimit
+        self.limit = limit
 
-        func months(_ multiplier: Int) -> Pattern {
+        func months(_ multiplier: Int) throws -> Pattern {
+            if let position = rule.monthlyPosition {
+                let inStartMonth = try position.day(inMonth: start.month, year: start.year)
+                return .monthlyPosition(
+                    position, step: Self.multiply(rule.interval, multiplier), firstStep: inStartMonth < start ? 1 : 0
+                )
+            }
             let anchorDay = rule.anchorDayOfMonth ?? start.day
             let anchorInStartMonth = min(anchorDay, LocalDay.daysInMonth(start.month, year: start.year))
             return .months(
@@ -36,11 +44,11 @@ struct OccurrenceSequence {
         case .weekly:
             pattern = .days(step: Self.multiply(rule.interval, 7))
         case .monthly:
-            pattern = months(1)
+            pattern = try months(1)
         case .quarterly:
-            pattern = months(3)
+            pattern = try months(3)
         case .yearly:
-            pattern = months(12)
+            pattern = try months(12)
         case .selectedWeekdays:
             func offset(_ weekday: Weekday) -> Int { (weekday.rawValue - firstWeekday.rawValue + 7) % 7 }
             let startOffset = offset(start.weekday)
@@ -64,13 +72,11 @@ struct OccurrenceSequence {
             return LocalDay(daysSinceEpoch: Self.add(start.daysSinceEpoch, Self.multiply(index, step)))
 
         case .months(let step, let anchorDay, let firstStep):
-            let startMonth = start.year * 12 + start.month - 1
-            let month = Self.add(startMonth, Self.multiply(index + firstStep, step))
-            let year = month / 12
-            guard year <= 9999 else { return nil }
-            let monthOfYear = month % 12 + 1
-            let day = min(anchorDay, LocalDay.daysInMonth(monthOfYear, year: year))
-            return try? LocalDay(year: year, month: monthOfYear, day: day)
+            guard let (month, year) = month(afterSteps: index + firstStep, of: step) else { return nil }
+            return try? LocalDay(year: year, month: month, day: min(anchorDay, LocalDay.daysInMonth(month, year: year)))
+        case .monthlyPosition(let position, let step, let firstStep):
+            guard let (month, year) = month(afterSteps: index + firstStep, of: step) else { return nil }
+            return try? position.day(inMonth: month, year: year)
 
         case .weekdays(let offsets, let weekInterval, let firstWeekStart, let skipped):
             let position = index + skipped
@@ -78,6 +84,12 @@ struct OccurrenceSequence {
             let weekStart = Self.add(firstWeekStart, Self.multiply(weeks, 7))
             return LocalDay(daysSinceEpoch: Self.add(weekStart, offsets[position % offsets.count]))
         }
+    }
+
+    private func month(afterSteps steps: Int, of step: Int) -> (month: Int, year: Int)? {
+        let month = Self.add(start.year * 12 + start.month - 1, Self.multiply(steps, step))
+        let year = month / 12
+        return year <= 9999 ? (month % 12 + 1, year) : nil
     }
 
     /// Index of the first occurrence on or after `target`, or nil if there is none.
@@ -90,8 +102,13 @@ struct OccurrenceSequence {
         return nil
     }
 
+    /// The index of `target`, or nil if it is not one of the days.
+    func index(of target: LocalDay) -> Int? {
+        firstIndex(onOrAfter: target).flatMap { day(at: $0) == target ? $0 : nil }
+    }
+
     func contains(_ target: LocalDay) -> Bool {
-        firstIndex(onOrAfter: target).flatMap(day(at:)) == target
+        index(of: target) != nil
     }
 
     /// An index at or slightly before the answer, never after it.
@@ -100,7 +117,7 @@ struct OccurrenceSequence {
         switch pattern {
         case .days(let step):
             return (target.daysSinceEpoch - start.daysSinceEpoch) / step
-        case .months(let step, _, let firstStep):
+        case .months(let step, _, let firstStep), .monthlyPosition(_, let step, let firstStep):
             let elapsed = (target.year - start.year) * 12 + target.month - start.month
             return elapsed / step - firstStep
         case .weekdays(let offsets, let weekInterval, let firstWeekStart, let skipped):

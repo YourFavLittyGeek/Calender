@@ -170,8 +170,9 @@ final class DomainIntegrityTests: XCTestCase {
         let first = Date(timeIntervalSince1970: 1), second = Date(timeIntervalSince1970: 2)
         var done = try TaskItem(title: "A", projectID: project.id)
         var open = try TaskItem(title: "B", projectID: project.id, deadline: Deadline(dueDate: first))
-        done.complete(at: first)
-        done.complete(at: second)
+        let today = LocalDay(containing: first, in: .gmt)
+        try done.complete(at: first, today: today)
+        try done.complete(at: second, today: today)
         XCTAssertEqual(done.completedAt, first)
         func progress() -> Double {
             ProjectProgressCalculator.progress(for: project, tasks: [done, open], milestones: [])
