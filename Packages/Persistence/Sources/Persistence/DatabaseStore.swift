@@ -69,10 +69,6 @@ public actor DatabaseStore: PlanningRepository {
         }
     }
 
-    public nonisolated func unorganizedTaskCount() async throws -> Int {
-        try await pool.read { try Int.fetchOne($0, sql: Schema.unorganizedTaskCount)! }
-    }
-
     // MARK: Writing
 
     @discardableResult

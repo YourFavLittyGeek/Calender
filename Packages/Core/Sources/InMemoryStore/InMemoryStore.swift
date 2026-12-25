@@ -26,14 +26,6 @@ public actor InMemoryStore: PlanningRepository {
         return Page(items: page.map(\.item), next: page.count < found.count ? page.last?.place : nil)
     }
 
-    public func unorganizedTaskCount() -> Int {
-        let taskIDsWithBlock = Set(state.records.values.compactMap { item in
-            ScheduledWorkBlock(item.value).flatMap { $0.deletedAt == nil ? $0.taskID : nil }
-        })
-        return state.records.values.lazy.compactMap { TaskItem($0.value) }
-            .filter { $0.isUnorganized && !taskIDsWithBlock.contains($0.id) }.count
-    }
-
     // MARK: Writing
 
     @discardableResult

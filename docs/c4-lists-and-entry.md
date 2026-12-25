@@ -55,7 +55,7 @@ Fixed rules on the device, no AI, **English only** (D12 is open).
 
 24 tests are new, 242 in all. 26 rules were broken on purpose, and a test noticed each. Two thousand random word mixtures show that no typed word is ever lost.
 
-**Speed** is now measured with the real database, in [S1](s1-storage.md#speed-with-10000-open-tasks). When this phase was built it was not proven: with 10,000 tasks a list takes about seven seconds here. Nearly all of it is the store for tests, which sorts everything again for each page. 
+**Speed is not proven yet.** With 10,000 tasks a list takes about seven seconds here. Nearly all of it is the store for tests, which sorts everything again for each page. The phase 0 limit of 100 ms has to be checked with the real database.
 
 ## Not included
 
