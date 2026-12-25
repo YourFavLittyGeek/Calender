@@ -73,6 +73,7 @@ enum Surface: String, CaseIterable, Identifiable {
 /// core list itself. One approximation: work blocks are only loaded
 /// for about a year either side of today, so a block outside that
 /// window would not keep its task out of the Inbox here.
+@MainActor
 func inboxRows(_ model: AppModel) -> [TaskRow] {
     let blocked = Set(model.workBlocks.compactMap(\.taskID))
     return model.openTasks.filter { row in
