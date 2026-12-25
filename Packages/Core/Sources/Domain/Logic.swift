@@ -77,12 +77,36 @@ public enum TaskHierarchyValidator {
                 throw DomainError.parentCycle(taskID: task.id, parentID: parentID)
             }
         }
+        if areValid(dependencies, parents: parents) { return }
+        // Something is wrong. Add them one at a time to report the first dependency that breaks a rule.
         var accepted: [TaskDependency] = []
         for dependency in dependencies {
             try DependencyValidator.validateAdding(dependency, to: accepted)
             try validate(dependency, parents: parents)
             accepted.append(dependency)
         }
+    }
+
+    /// Checks all dependencies in one pass, where adding them one at a time would search the graph for each.
+    private static func areValid(_ dependencies: [TaskDependency], parents: [UUID: UUID]) -> Bool {
+        var targets: [UUID: Set<UUID>] = [:]
+        var waiting: [UUID: Int] = [:]
+        for dependency in dependencies {
+            guard (try? dependency.validate()) != nil, (try? validate(dependency, parents: parents)) != nil,
+                  targets[dependency.taskID, default: []].insert(dependency.dependsOnTaskID).inserted else { return false }
+            waiting[dependency.dependsOnTaskID, default: 0] += 1
+        }
+        // Remove tasks that nothing depends on until none is left. Only a cycle can remain.
+        var free = targets.keys.filter { waiting[$0] == nil }
+        var removed = 0
+        while let task = free.popLast() {
+            for target in targets[task] ?? [] {
+                removed += 1
+                waiting[target]! -= 1
+                if waiting[target] == 0 { free.append(target) }
+            }
+        }
+        return removed == dependencies.count
     }
 
     private static func validate(_ dependency: TaskDependency, parents: [UUID: UUID]) throws {

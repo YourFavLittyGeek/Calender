@@ -29,6 +29,62 @@ public enum DomainError: Error, Equatable, Sendable {
     case parentCycle(taskID: UUID, parentID: UUID)
     /// A task cannot depend on its own ancestor or descendant.
     case dependencyWithinHierarchy(taskID: UUID, dependsOnTaskID: UUID)
+
+    // Schedules and pauses
+    case scheduleChangeInPast(effectiveFrom: LocalDay, today: LocalDay)
+    /// Another change is already planned to begin on this day.
+    case conflictingScheduleChange(existing: LocalDay)
+    case scheduleStartsBeforeEffectiveDay(start: LocalDay, effectiveFrom: LocalDay)
+    /// Choose a later day, on which nothing has been completed yet.
+    case scheduleChangeWouldHideCompletion
+    case invalidScheduleHistory
+    case unknownScheduleVersion(UUID)
+    case notRepeating(id: UUID)
+    case alreadyRepeating(id: UUID)
+    case alreadyStopped
+    case invalidDayRange(first: LocalDay, last: LocalDay)
+    case overlappingPause(firstDay: LocalDay)
+    /// It would change past days, and so perhaps a streak. Ask first, then use `confirmPastPause`, `confirmPastResume` or
+    /// `confirmPastPauseChange`.
+    case pauseInPast(day: LocalDay, today: LocalDay)
+    case unknownPause(id: UUID)
+    case pauseUnchanged(id: UUID)
+    /// Only a past day needs confirmation.
+    case notInPast(day: LocalDay, today: LocalDay)
+    /// The limit counts for the whole series and cannot change with the schedule. See `startNewSeries`.
+    case occurrenceLimitBelongsToSeries(limit: Int?)
+    case notPaused(day: LocalDay)
+
+    // Single occurrences
+    /// The item does not repeat on this day, for example because the series was stopped.
+    case noOccurrence(originalDay: LocalDay)
+    case noOccurrenceRecord(originalDay: LocalDay)
+    case occurrenceAlreadyCompleted(originalDay: LocalDay)
+    case occurrenceSkipped(originalDay: LocalDay)
+    /// The occurrence took place before today, or would. Ask first, then use one of the `confirmPast…` operations.
+    case occurrenceInPast(day: LocalDay, today: LocalDay)
+    /// Nothing is expected on a paused day, so there is nothing to skip.
+    case occurrencePaused(originalDay: LocalDay)
+    case completionInFuture(Date)
+    /// Every occurrence of the series has been used.
+    case occurrenceLimitReached(limit: Int)
+    /// Complete one occurrence, or stop the series first.
+    case cannotCompleteRepeatingTask(taskID: UUID)
+
+    // Older data
+    /// This older value is an instant that stands for a local day. Set `CodingUserInfoKey.legacyTimeZone`.
+    case legacyTimeZoneRequired(field: String)
+
+    // Found only by `validateForSaving()`
+    case weekdaysNotUsed(RecurrenceFrequency)
+    case invalidMonthlyPosition(RecurrenceFrequency)
+    case foreignOccurrenceRecord(ownerID: UUID)
+    case duplicateOccurrenceRecord(originalDay: LocalDay)
+    case completionTimeWithoutCompletion(id: UUID)
+    case missingCurrency
+    case invalidColor(String)
+    /// A reminder needs either a time or an offset, not both.
+    case invalidReminderTime
 }
 
 /// Priority levels supported for tasks.
@@ -59,12 +115,11 @@ public enum TaskStatus: String, Codable, CaseIterable, Sendable {
     case completed
 }
 
-/// Lifecycle status of a project.
+/// Lifecycle status of a project. Archiving is separate: see `Project.archivedAt`.
 public enum ProjectStatus: String, Codable, CaseIterable, Sendable {
     case active
     case onHold
     case completed
-    case archived
 }
 
 /// Privacy classification used to guard cloud AI and external integrations.

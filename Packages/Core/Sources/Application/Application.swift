@@ -3,7 +3,7 @@ import Domain
 import RecurrenceEngine
 import SchedulingEngine
 
-/// Repository boundary for tasks. Concrete SwiftData implementation arrives in Phase 2.
+/// Repository boundary for tasks. The storage engine is not decided yet.
 public protocol TaskRepositoryProtocol: Sendable {
     func fetchTasks() async throws -> [TaskItem]
     func saveTask(_ task: TaskItem) async throws
@@ -64,8 +64,8 @@ public struct PlanningCoordinator: Sendable {
         for proposed: DateInterval,
         events: [CalendarEventSnapshot],
         workBlocks: [ScheduledWorkBlock]
-    ) -> [ScheduleConflict] {
-        schedulingEngine.conflicts(for: proposed, events: events, workBlocks: workBlocks)
+    ) throws -> [ScheduleConflict] {
+        try schedulingEngine.conflicts(for: proposed, events: events, workBlocks: workBlocks)
     }
 
     public func routineOccurrences(
