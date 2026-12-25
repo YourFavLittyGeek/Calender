@@ -38,6 +38,7 @@ struct RoomFrame<Content: View>: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("room-title")
                     .padding(.leading, Spacing.screenInset)
                     // Clear of the 38pt menu button in its 44pt target
                     // at the top-trailing corner (RootView).

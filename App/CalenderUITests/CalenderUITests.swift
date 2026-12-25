@@ -24,6 +24,12 @@ final class CalenderUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "\(element)", line: line)
     }
 
+    /// Each room shows its name itself; the system's title bar is hidden.
+    private func waitForRoom(_ name: String, line: UInt = #line) {
+        let title = app.staticTexts.matching(NSPredicate(format: "identifier == 'room-title' AND label == %@", name))
+        wait(title.firstMatch, line: line)
+    }
+
     /// Settings is a long list now; scroll it until the element is wholly in sight, clear of the bars.
     /// No coordinate swipes: the list itself is swiped. A heading is never "hittable", so only its place counts.
     private func scrollTo(_ element: XCUIElement, line: UInt = #line) {
@@ -74,9 +80,9 @@ final class CalenderUITests: XCTestCase {
     }
 
     func testRoomsBySwipeAndByBar() throws {
-        wait(app.navigationBars["Today"])
+        waitForRoom("Today")
         app.buttons["room-Calendar"].tap()
-        wait(app.navigationBars["Calendar"])
+        waitForRoom("Calendar")
         // The calendar is built: month/week switch, page flip, unscheduled tray.
         wait(app.buttons["Month"])
         wait(app.buttons["Week"])
@@ -84,7 +90,7 @@ final class CalenderUITests: XCTestCase {
         wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'UNSCHEDULED'")).firstMatch)
         keepPicture("Calendar")
         app.buttons["room-Areas"].tap()
-        wait(app.navigationBars["Areas"])
+        waitForRoom("Areas")
         keepPicture("Areas")
         XCTAssertLessThan(try roomBrightness("room-Areas"), 0.5, "The selected room does not stand out")
         XCTAssertGreaterThan(try roomBrightness("room-Today"), 0.5)
@@ -95,9 +101,9 @@ final class CalenderUITests: XCTestCase {
     }
 
     func testCalendarFlipsMonthsAndWeeks() {
-        wait(app.navigationBars["Today"])
+        waitForRoom("Today")
         app.buttons["room-Calendar"].tap()
-        wait(app.navigationBars["Calendar"])
+        waitForRoom("Calendar")
         tapOncePageRests("Next month")
         tapOncePageRests("Previous month")
         app.buttons["Week"].tap()
@@ -109,7 +115,7 @@ final class CalenderUITests: XCTestCase {
     }
 
     func testQuickCaptureShowsWhatWasUnderstood() {
-        wait(app.navigationBars["Today"])
+        waitForRoom("Today")
         let add = app.buttons["Add Task"].firstMatch
         wait(add)
         add.tap()
@@ -128,7 +134,7 @@ final class CalenderUITests: XCTestCase {
 
     /// A task added while one area is shown belongs to it, and so stays in sight.
     func testATaskAddedInAnAreaStaysInItsList() {
-        wait(app.navigationBars["Today"])
+        waitForRoom("Today")
         let area = app.buttons["Professional"].firstMatch
         wait(area)
         area.tap()
@@ -181,7 +187,7 @@ final class CalenderUITests: XCTestCase {
         keepPicture("Swipe Actions")
         app.navigationBars.buttons["Settings"].firstMatch.tap()
         app.buttons["Done"].tap()
-        wait(app.navigationBars["Today"])
+        waitForRoom("Today")
     }
 
     func testSpeedTestFinishesAndLeavesNoTasks() {
@@ -196,12 +202,11 @@ final class CalenderUITests: XCTestCase {
         app.navigationBars.buttons["Settings"].firstMatch.tap()
         app.buttons["Done"].tap()
         app.buttons["room-Areas"].tap()
-        wait(app.navigationBars["Areas"])
+        waitForRoom("Areas")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Invented task'")).count, 0)
     }
 
-    /// Every section of the settings design is presented, in order,
-    /// including the one not-built-yet component (calendar write-back).
+    /// Every section of the settings design is presented, in order.
     func testSettingsPresentsEverySection() {
         openSettings()
         wait(app.navigationBars["Settings"])
@@ -226,16 +231,13 @@ final class CalenderUITests: XCTestCase {
         }
         // The list shows its headings in capitals, and reports them so.
         scrollTo(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Apple Calendar'")).firstMatch)
+        // Until the user turns write-back on, calendars are only read.
+        scrollTo(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Read-only'")).firstMatch)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Not built yet'")).firstMatch.exists)
         scrollTo(app.buttons["Speed Test"].firstMatch)
-        // The one not-built-yet component (write back to Apple
-        // Calendar) is presented and says so.
-        let notBuilt = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'Not built yet'")
-        ).firstMatch
-        XCTAssertTrue(notBuilt.exists)
         keepPicture("Settings bottom")
         app.buttons["Done"].tap()
-        wait(app.navigationBars["Today"])
+        waitForRoom("Today")
     }
 
     /// The simulator has to be dark already, as app.yml does it: switching it from here had no effect.
@@ -243,7 +245,7 @@ final class CalenderUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-uiTesting", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
-        wait(app.navigationBars["Today"])
+        waitForRoom("Today")
         keepPicture("Dark, large text")
         XCTAssertLessThan(try pageBrightness(), 0.05, "Not dark. Was the simulator switched to dark?")
         XCTAssertGreaterThan(try roomBrightness("room-Today"), 0.5, "The selected room does not stand out")
