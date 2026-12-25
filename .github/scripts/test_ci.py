@@ -1,6 +1,8 @@
 """Checks that nothing except complete evidence is called verified. Run: python3 -m unittest"""
 import copy
 import json
+import os
+import subprocess
 import unittest
 from unittest import mock
 
@@ -84,6 +86,18 @@ class Summary(unittest.TestCase):
         self.assertEqual(verdict(good(), attempt=4)[0], "INCOMPLETE")
         self.assertEqual(verdict(good(), expected="171")[0], "INCOMPLETE")
         self.assertEqual(verdict(good(), commit="aaaaaaa")[0], "INCOMPLETE")
+
+
+class LinuxEvidence(unittest.TestCase):
+    def test_classes(self):
+        for outcomes, want in (("success success success success", "verified"), ("failure skipped skipped skipped", "configuration-error"),
+                               ("success failure skipped skipped", "build-failure"), ("success success failure skipped", "test-failure"),
+                               ("success success success failure", "test-failure"), ("success cancelled skipped skipped", "stopped"),
+                               ("success success cancelled skipped", "stopped")):
+            commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+            done = subprocess.run(["bash", "linux_evidence.sh", commit, *outcomes.split()], capture_output=True, text=True,
+                                  env={"PATH": os.environ["PATH"], "RUNNER_TEMP": "/nowhere", "GITHUB_OUTPUT": "/dev/null"})
+            self.assertEqual(json.loads(done.stdout.removeprefix("evidence="))["class"], want, outcomes)
 
 
 class Fake:

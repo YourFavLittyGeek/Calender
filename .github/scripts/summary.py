@@ -32,7 +32,7 @@ def classify(key, need, job):
         if job is None:
             return "configuration-error", f"result: {result}, and GitHub does not list the job", e
         if result == "cancelled" and not job.get("steps"):
-            return "infrastructure-unavailable", "no runner started the job", e
+            return "infrastructure-unavailable", "no runner started the job: none was free, or it was cancelled while waiting", e
         if result == "skipped":
             return "configuration-error", "the job was skipped", e
         if result == "failure" and not any(s.get("conclusion") == "cancelled" for s in job["steps"]):
