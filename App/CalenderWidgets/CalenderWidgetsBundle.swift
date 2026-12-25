@@ -5,6 +5,7 @@ import WidgetKit
 // Screen, StandBy) plus the home/lock widgets — desk page today,
 // areas shelf, calendar pad, focus lamp, Lock Screen trio. Shared
 // types/intents live in App/Shared (FocusActivityShared.swift,
+// ShortcutCommandsShared.swift for the Control Center tiles,
 // WidgetSnapshotShared.swift), compiled into this target and the
 // app target alike. Drawing: FocusLiveActivity.swift,
 // CalenderWidgets.swift. See docs/widgets-design.md and
@@ -18,5 +19,8 @@ struct CalenderWidgetsBundle: WidgetBundle {
         FocusWidget()
         LockWidget()
         FocusLiveActivity()
+        CaptureControl()
+        TodayControl()
+        FocusControl()
     }
 }

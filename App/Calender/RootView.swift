@@ -19,6 +19,7 @@ enum Room: String, CaseIterable, Identifiable {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     /// Settings → General → Start room decides the first room; every change
     /// is remembered for "Last used".
     @State private var room = AppSettings.startRoom.room
@@ -182,6 +183,10 @@ struct RootView: View {
                 selectedCategoryID = model.category(areaID)?.id
                 room = .areas
                 barRoom = .areas
+            case "capture":
+                room = .today
+                barRoom = .today
+                isAdding = true
             case "focus":
                 if model.focusSession != nil {
                     focusMinimized = false
@@ -273,8 +278,28 @@ struct RootView: View {
             if WelcomeGate.shouldShow {
                 showsWelcome = true
             }
+            consumeUIRequests()
+        }
+        // Control Center taps open the app and leave a request
+        // (PendingUIRequest); returning to the front consumes it.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { consumeUIRequests() }
         }
         .feedbackHost(showsUndo: false)
+    }
+
+    /// A fresh Control Center request: Capture presents quick
+    /// capture over Today; Today just lands on the room. Stale
+    /// requests are dropped inside consume.
+    private func consumeUIRequests() {
+        if PendingUIRequest.consume(.capture) {
+            room = .today
+            barRoom = .today
+            isAdding = true
+        } else if PendingUIRequest.consume(.today) {
+            room = .today
+            barRoom = .today
+        }
     }
 
     private func undoToast(_ offer: AppModel.UndoOffer) -> some View {

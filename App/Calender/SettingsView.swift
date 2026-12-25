@@ -143,6 +143,7 @@ struct SettingsView: View {
                 areasAndProjects
                 dataAndBackup
                 appleCalendar
+                shortcuts
                 aboutAndAdvanced
             }
             .settingsPaperList()
@@ -654,7 +655,68 @@ struct SettingsView: View {
         return shown.isEmpty ? "None" : "\(shown.count) shown"
     }
 
-    // MARK: 9 About & Advanced
+    // MARK: 9 Shortcuts, Control Center & Share
+
+    private var shortcuts: some View {
+        Section {
+            shortcutRow(
+                "Add a task in Calender", "plus.circle", .green,
+                "shortcut-add"
+            )
+            shortcutRow(
+                "Complete next task in Calender", "checkmark.circle",
+                .green, "shortcut-complete-next"
+            )
+            shortcutRow(
+                "Schedule next task tomorrow in Calender", "sunrise",
+                .indigo, "shortcut-schedule-next"
+            )
+            shortcutRow(
+                "Start Focus in Calender", "scope", .orange,
+                "shortcut-start-focus"
+            )
+            shortcutRow(
+                "What's left today in Calender", "sun.max", .orange,
+                "shortcut-whats-left"
+            )
+            LabeledContent {
+                Text("Capture · Today · Focus")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+            } label: {
+                SettingsRowLabel(
+                    title: "Control Center",
+                    systemImage: "switch.2", tint: .indigo
+                )
+            }
+            .accessibilityIdentifier("settings-control-center")
+            LabeledContent {
+                Text("Text and links")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+            } label: {
+                SettingsRowLabel(
+                    title: "Share to Calender",
+                    systemImage: "square.and.arrow.up", tint: .blue
+                )
+            }
+            .accessibilityIdentifier("settings-share")
+        } header: {
+            Text("Shortcuts").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+        } footer: {
+            Text("Say a phrase to Siri, or use the same actions in the Shortcuts app. Add Task understands quick-capture text (@Area, #Project, dates); Complete and Schedule act on today's next task, the one the widget shows first, and Undo is in History. What's Left respects Hide task titles. Control Center tiles tap to run — add Capture, Today and Focus from Control Center's edit mode. Sharing text or a link to Calender queues it as a task, link in the notes, created when Calender next opens.")
+        }
+    }
+
+    private func shortcutRow(
+        _ phrase: String, _ symbol: String, _ tint: Color, _ id: String
+    ) -> some View {
+        SettingsRowLabel(title: "\u{201C}\(phrase)\u{201D}",
+                         systemImage: symbol, tint: tint)
+            .accessibilityIdentifier(id)
+    }
+
+    // MARK: 10 About & Advanced
 
     private var aboutAndAdvanced: some View {
         Section {

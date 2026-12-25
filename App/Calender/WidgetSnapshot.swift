@@ -51,6 +51,7 @@ final class WidgetSnapshotWriter {
                     .fromOpaque(observer).takeUnretainedValue()
                 Task { @MainActor in
                     await NotificationManager.shared.drainPendingActions()
+                    await writer.model?.drainPendingCaptures()
                     await FocusActivityController.shared.drainCommands()
                     _ = writer // keep the observer's owner explicit
                 }
@@ -71,6 +72,8 @@ final class WidgetSnapshotWriter {
         }
         WidgetSharedStore.snapshot = snapshot
         WidgetCenter.shared.reloadAllTimelines()
+        // Control Center tiles read the same snapshot.
+        WidgetCenter.shared.reloadAllControls()
     }
 
     // MARK: Building the snapshot
