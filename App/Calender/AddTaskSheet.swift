@@ -2,11 +2,15 @@ import SwiftUI
 import Domain
 import Application
 
-/// Quick capture. Typed text is understood live: every recognized part
-/// pops in as a pill, warnings appear before saving, and what will be
-/// saved is shown first. `#Project` and `@Area` file the task under real
+/// Quick capture, as a paper slip torn from a pad: the typed entry sits
+/// on warm paper (dark paper in the dark theme) under a perforated edge,
+/// every recognized part is stamped onto the slip, warnings print on it
+/// before saving, and "will be saved as" reads like receipt lines with
+/// dotted leaders. `#Project` and `@Area` file the task under real
 /// records; an unknown name stays in the title and is never created
-/// silently. Tapping a pill's × puts its words back into the title.
+/// silently. Tapping a stamp's × puts its words back into the title.
+/// Token buttons sit below the slip; Save is a black pill (white in the
+/// dark), Cancel stays quiet.
 struct AddTaskSheet: View {
     let plansToday: Bool
     var projectID: UUID?
@@ -18,6 +22,7 @@ struct AddTaskSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var text = ""
     @State private var ignored: [String] = []
     @State private var isSaving = false
@@ -30,66 +35,12 @@ struct AddTaskSheet: View {
             plannedDay: initialDay, ignoring: ignored
         )
         let warnings = model.captureWarnings(for: entry)
+        let canSave = !displayTitle(entry).isEmpty && !isSaving
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    TextField("Call Mia tomorrow at 3pm", text: $text, axis: .vertical)
-                        .font(.title3.weight(.medium))
-                        .focused($isFocused)
-                        .submitLabel(.done)
-                        .onSubmit { save(entry) }
-                        .accessibilityIdentifier("task-text")
-                        .padding(16)
-                        .cardSurface(radius: 20)
-
-                    if !entry.parts.isEmpty || defaultDurationMinutes(entry) != nil {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 8) {
-                                ForEach(Array(entry.parts.enumerated()), id: \.offset) { _, part in
-                                    pill(for: part, in: entry)
-                                        .transition(
-                                            .scale(scale: 0.7).combined(with: .opacity)
-                                        )
-                                }
-                                if let minutes = defaultDurationMinutes(entry) {
-                                    defaultDurationPill(minutes)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                        .scrollIndicators(.hidden)
-                        .animation(Motion.snappy(reduceMotion: reduceMotion), value: entry.parts.count)
-                    }
-
-                    ForEach(warnings, id: \.self) { warning in
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(Color.overdue)
-                            Text(warning).font(.subheadline)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(14)
-                        .background(Color.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.overdue.opacity(0.45), lineWidth: 1)
-                        }
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                    .animation(Motion.smooth(reduceMotion: reduceMotion), value: warnings)
-
-                    if !displayTitle(entry).isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            SectionHeader(title: "Will be saved as")
-                            Text(displayTitle(entry))
-                                .font(.body.weight(.medium))
-                                .contentTransition(.opacity)
-                        }
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .cardSurface(radius: 20)
-                    }
+                    slip(entry: entry, warnings: warnings)
 
                     if !model.categories.isEmpty || !model.projects.isEmpty {
                         ScrollView(.horizontal) {
@@ -113,8 +64,9 @@ struct AddTaskSheet: View {
                     }
 
                     Text("Understood in English: days and times (“tomorrow at 3pm”), “by Friday” for a deadline, “for 30 min”, ! !! !!! for priority, #Project and @Area to file it.")
-                        .font(.caption)
+                        .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
                 }
                 .padding(20)
                 .padding(.bottom, 12)
@@ -123,14 +75,195 @@ struct AddTaskSheet: View {
             .navigationTitle("Add Task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(.secondary)
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save(entry) }
-                        .disabled(displayTitle(entry).isEmpty || isSaving)
+                    Button {
+                        save(entry)
+                    } label: {
+                        Text("Save")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(
+                                colorScheme == .dark ? Color.white : Color.black,
+                                in: Capsule()
+                            )
+                            .opacity(canSave ? 1 : 0.35)
+                    }
+                    .disabled(!canSave)
                 }
             }
         }
         .onAppear { isFocused = true }
+    }
+
+    // MARK: The slip
+
+    /// The whole capture on one piece of paper: perforated top edge,
+    /// typed entry, stamped parts, printed warnings, receipt lines.
+    private func slip(entry: TypedEntry, warnings: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            perforation
+
+            Text("Quick capture")
+                .font(.caption.monospaced().weight(.semibold))
+                .tracking(2.2)
+                .textCase(.uppercase)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Call Mia tomorrow at 3pm", text: $text, axis: .vertical)
+                    .font(.system(.title3, design: .monospaced).weight(.medium))
+                    .focused($isFocused)
+                    .submitLabel(.done)
+                    .onSubmit { save(entry) }
+                    .accessibilityIdentifier("task-text")
+                    .frame(minHeight: 56, alignment: .topLeading)
+                DottedLeader(dash: [1.5, 3.5])
+            }
+            .padding(.horizontal, 20)
+
+            if !entry.parts.isEmpty || defaultDurationMinutes(entry) != nil {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(entry.parts.enumerated()), id: \.offset) { index, part in
+                            pill(for: part, in: entry, index: index)
+                                .transition(
+                                    .scale(scale: 0.7).combined(with: .opacity)
+                                )
+                        }
+                        if let minutes = defaultDurationMinutes(entry) {
+                            defaultDurationPill(minutes)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                }
+                .scrollIndicators(.hidden)
+                .animation(Motion.snappy(reduceMotion: reduceMotion), value: entry.parts.count)
+            }
+
+            ForEach(warnings, id: \.self) { warning in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Color.overdue)
+                    Text(warning).font(.subheadline.monospaced())
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .background(
+                    Color.overdue.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(
+                            Color.overdue.opacity(0.55),
+                            style: StrokeStyle(lineWidth: 1, dash: [5, 4])
+                        )
+                }
+                .padding(.horizontal, 20)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            .animation(Motion.smooth(reduceMotion: reduceMotion), value: warnings)
+
+            if !displayTitle(entry).isEmpty {
+                receipt(entry)
+                    .padding(.horizontal, 20)
+            }
+        }
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(LinearGradient(
+                    colors: [Color.paperTop, Color.paperBottom],
+                    startPoint: .top, endPoint: .bottom
+                ))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color.paperBorder, lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.10), radius: 12, x: 0, y: 5)
+    }
+
+    /// The torn edge: a dashed perforation line with a semicircle notch
+    /// punched out of each side of the slip. The notches are page-colored
+    /// circles centered on the slip's edges, so they read as holes.
+    private var perforation: some View {
+        ZStack {
+            DottedLeader(dash: [6, 5])
+                .padding(.horizontal, 16)
+            HStack {
+                Circle()
+                    .fill(Color.page)
+                    .frame(width: 18, height: 18)
+                    .offset(x: -9)
+                Spacer()
+                Circle()
+                    .fill(Color.page)
+                    .frame(width: 18, height: 18)
+                    .offset(x: 9)
+            }
+        }
+        .frame(height: 26)
+        .accessibilityHidden(true)
+    }
+
+    /// "Will be saved as", printed like a receipt: one line per fact,
+    /// label and value joined by a dotted leader.
+    private func receipt(_ entry: TypedEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            DottedLeader(dash: [6, 5])
+            Text("Will be saved as")
+                .font(.caption.monospaced().weight(.semibold))
+                .tracking(2.2)
+                .textCase(.uppercase)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 2)
+
+            receiptRow(label: "Task", value: displayTitle(entry), emphasized: true)
+            ForEach(Array(entry.parts.enumerated()), id: \.offset) { _, part in
+                receiptRow(label: receiptLabel(for: part), value: style(for: part).text)
+            }
+            if let minutes = defaultDurationMinutes(entry) {
+                receiptRow(label: "Duration", value: "\(minutes) min · default")
+            }
+        }
+    }
+
+    private func receiptRow(label: String, value: String, emphasized: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label)
+                .font(.caption.monospaced().weight(.semibold))
+                .tracking(1.2)
+                .textCase(.uppercase)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            DottedLeader(dash: [1.5, 3.5])
+                .layoutPriority(-1)
+            Text(value)
+                .font(.subheadline.monospaced().weight(emphasized ? .semibold : .regular))
+                .multilineTextAlignment(.trailing)
+                .contentTransition(.opacity)
+        }
+    }
+
+    private func receiptLabel(for part: TypedEntry.Part) -> String {
+        switch part.value {
+        case .when: "When"
+        case .duration: "Duration"
+        case .priority: "Priority"
+        case .project: "Project"
+        case .category: "Area"
+        }
     }
 
     /// The title as it will actually be saved: unknown `#`/`@` names are
@@ -147,7 +280,7 @@ struct AddTaskSheet: View {
     }
 
     /// Settings → Default task duration, when it will apply: a duration
-    /// typed in the entry always wins. Shown as its own pill because it
+    /// typed in the entry always wins. Shown as its own stamp because it
     /// is not something the user typed, and it has no × — typing a
     /// duration, or changing the setting, is how it goes away.
     private func defaultDurationMinutes(_ entry: TypedEntry) -> Int? {
@@ -160,25 +293,16 @@ struct AddTaskSheet: View {
     }
 
     private func defaultDurationPill(_ minutes: Int) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "clock")
-                .font(.caption.weight(.semibold))
-            Text("\(minutes) min · default")
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-        }
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 38)
-        .background(Color.pill, in: Capsule())
-        .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
-        .frame(minHeight: 44)
+        stamp(
+            text: "\(minutes) min · default", symbol: "clock",
+            color: .secondary, isWarning: false, rotation: -0.8
+        )
         .accessibilityLabel(
             "Default duration \(minutes) minutes, from Settings. Type a duration to override it."
         )
     }
 
-    // MARK: Parsed pills
+    // MARK: Stamped parts
 
     private struct PillStyle {
         let text: String
@@ -187,13 +311,19 @@ struct AddTaskSheet: View {
         let isWarning: Bool
     }
 
-    private func pill(for part: TypedEntry.Part, in entry: TypedEntry) -> some View {
+    /// A recognized part as a rubber stamp on the slip: bordered,
+    /// uppercase, slightly rotated, alternating the tilt by position so
+    /// no two stamps land quite alike. The × keeps its 28pt target and
+    /// the whole stamp keeps a 44pt-tall touch area.
+    private func pill(for part: TypedEntry.Part, in entry: TypedEntry, index: Int) -> some View {
         let style = style(for: part)
         return HStack(spacing: 6) {
             Image(systemName: style.symbol)
-                .font(.caption.weight(.semibold))
+                .font(.caption2.weight(.bold))
             Text(style.text)
-                .font(.subheadline.weight(.medium))
+                .font(.caption.monospaced().weight(.semibold))
+                .tracking(0.6)
+                .textCase(.uppercase)
                 .lineLimit(1)
             if let range = part.range {
                 Button {
@@ -212,15 +342,63 @@ struct AddTaskSheet: View {
             }
         }
         .foregroundStyle(style.color)
-        .padding(.leading, 12)
-        .padding(.trailing, part.range == nil ? 12 : 4)
-        .frame(minHeight: 38)
-        .background(Color.pill, in: Capsule())
+        .padding(.leading, 10)
+        .padding(.trailing, part.range == nil ? 10 : 2)
+        .frame(minHeight: 34)
+        .background(
+            style.color.opacity(0.07),
+            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+        )
         .overlay {
-            if style.isWarning {
-                Capsule().strokeBorder(Color.overdue.opacity(0.55), lineWidth: 1)
-            }
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(
+                    style.color.opacity(style.isWarning ? 0.85 : 0.65),
+                    lineWidth: style.isWarning ? 1.4 : 1.1
+                )
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .strokeBorder(style.color.opacity(0.30), lineWidth: 0.7)
+                .padding(2.5)
+        }
+        .rotationEffect(.degrees(index.isMultiple(of: 2) ? -1.1 : 0.9))
+        .frame(minHeight: 44)
+    }
+
+    /// The same stamp without a ×, for facts nobody typed.
+    private func stamp(
+        text: String, symbol: String, color: Color,
+        isWarning: Bool, rotation: Double
+    ) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.caption2.weight(.bold))
+            Text(text)
+                .font(.caption.monospaced().weight(.semibold))
+                .tracking(0.6)
+                .textCase(.uppercase)
+                .lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 34)
+        .background(
+            color.opacity(0.07),
+            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(
+                    color.opacity(isWarning ? 0.85 : 0.65),
+                    lineWidth: isWarning ? 1.4 : 1.1
+                )
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .strokeBorder(color.opacity(0.30), lineWidth: 0.7)
+                .padding(2.5)
+        }
+        .rotationEffect(.degrees(rotation))
         .frame(minHeight: 44)
     }
 
@@ -282,7 +460,8 @@ struct AddTaskSheet: View {
     }
 
     /// Appends a real `@Area` or `#Project` token, as the mockup's token
-    /// buttons did for its three demo areas.
+    /// buttons did for its three demo areas. Below the slip, dashed like
+    /// a coupon edge.
     private func tokenButton(_ token: String, color: Color) -> some View {
         Button {
             withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
@@ -296,7 +475,12 @@ struct AddTaskSheet: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 38)
                 .background(Color.pill, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
+                .overlay {
+                    Capsule().strokeBorder(
+                        color.opacity(0.45),
+                        style: StrokeStyle(lineWidth: 1, dash: [4, 3])
+                    )
+                }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -312,5 +496,27 @@ struct AddTaskSheet: View {
             _ = await model.add(entry)
             dismiss()
         }
+    }
+}
+
+/// A horizontal dotted/dashed rule that stretches to fill its row: the
+/// perforation across the slip's top, the line under the typed entry,
+/// and the leaders joining receipt labels to their values.
+private struct DottedLeader: View {
+    var dash: [CGFloat] = [1.5, 3.5]
+
+    var body: some View {
+        GeometryReader { geometry in
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 0.5))
+                path.addLine(to: CGPoint(x: geometry.size.width, y: 0.5))
+            }
+            .stroke(
+                Color.secondary.opacity(0.45),
+                style: StrokeStyle(lineWidth: 1, dash: dash)
+            )
+        }
+        .frame(height: 1)
+        .accessibilityHidden(true)
     }
 }

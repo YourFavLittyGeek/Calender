@@ -35,6 +35,11 @@ struct RootView: View {
     @State private var barRoom = AppSettings.startRoom.room
     @State private var barTask: Task<Void, Never>?
     @State private var focusMinimized = false
+    /// The surface (Search/Inbox/Archive/Trash) the menu opened.
+    @State private var surface: Surface?
+    @State private var showsMenu = false
+    @State private var showsSettings = false
+    @State private var showsWelcome = false
     @Namespace private var barNamespace
 
     var body: some View {
@@ -65,10 +70,16 @@ struct RootView: View {
                 TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today).tag(Room.today)
                 CalendarRoom().tag(Room.calendar)
             }
+            .environment(
+                \.settingsSheetPresented,
+                showsMenu || showsSettings || surface != nil
+            )
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(.container, edges: .top)
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             .background(Color.page.ignoresSafeArea())
+
+            menuButton
 
             if let whisper {
                 Text(whisper.rawValue.uppercased())
@@ -144,6 +155,52 @@ struct RootView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(item: $surface) { surface in
+            SurfaceSheet(
+                surface: surface,
+                onSelectArea: { categoryID in
+                    self.surface = nil
+                    selectedCategoryID = categoryID
+                    room = .areas
+                    barRoom = .areas
+                },
+                onAddTask: {
+                    self.surface = nil
+                    // Let the surface sheet finish dismissing before
+                    // presenting capture over the rooms.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        isAdding = true
+                    }
+                },
+                onOpenSettings: {
+                    self.surface = nil
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        showsSettings = true
+                    }
+                }
+            )
+        }
+        .sheet(isPresented: $showsMenu) {
+            MenuSheet(
+                onSettings: { presentAfterMenu { showsSettings = true } },
+                onSurface: { item in presentAfterMenu { surface = item } }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsSettings) { SettingsView() }
+        .sheet(isPresented: $showsWelcome, onDismiss: { WelcomeGate.markSeen() }) {
+            WelcomeSheet()
+        }
+        .onAppear {
+            // Once, on the first launch that reaches the rooms, and
+            // never under UI tests (see WelcomeGate).
+            if WelcomeGate.shouldShow {
+                showsWelcome = true
+            }
+        }
         .alert("Problem", isPresented: Binding { model.problem != nil } set: { if !$0 { model.problem = nil } }) {
             Button("OK") {}
         } message: {
@@ -171,6 +228,44 @@ struct RootView: View {
             withAnimation(.easeOut(duration: 0.18)) {
                 whisper = nil
             }
+        }
+    }
+
+    /// The one button that is not a room: a single round gear in
+    /// the top-trailing corner of every room. Settings, appearance,
+    /// Search, Inbox, Archive and Trash all live behind it, in the
+    /// menu sheet — no loose icons along the top, and no fourth
+    /// room for a place that is only visited. Only its own 44pt
+    /// target takes touches, so paging swipes pass elsewhere.
+    private var menuButton: some View {
+        Button {
+            showsMenu = true
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 17, weight: .light))
+                .foregroundStyle(Color.page)
+                .frame(width: 38, height: 38)
+                .background(Color.primary, in: Circle())
+                .shadow(color: .black.opacity(0.20), radius: 10, y: 4)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Menu")
+        .accessibilityIdentifier("Menu")
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .padding(.trailing, 12)
+    }
+
+    /// Menu rows dismiss the menu first, then present their sheet
+    /// over the rooms once the dismissal has finished — the same
+    /// chaining the surfaces already used to reach Settings, so no
+    /// sheet is ever stacked inside another sheet's navigation.
+    private func presentAfterMenu(_ present: @escaping () -> Void) {
+        showsMenu = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            present()
         }
     }
 
@@ -289,6 +384,134 @@ struct RootView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add Task")
+    }
+}
+
+
+/// The menu behind the one top-corner button: Settings, a quick
+/// appearance row, and the four places that are not rooms, with
+/// real counts. Paper-card rows in the Settings look, a Didot
+/// title. Tapping a row hands back to `RootView`, which dismisses
+/// this sheet and presents the chosen one over the rooms.
+private struct MenuSheet: View {
+    var onSettings: () -> Void
+    var onSurface: (Surface) -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(AppSettings.appearanceKey)
+    private var appearance = AppearanceSetting.system.rawValue
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Menu")
+                        .font(.custom("Didot", size: 34, relativeTo: .largeTitle))
+
+                    VStack(spacing: 0) {
+                        menuRow(
+                            title: "Settings", systemImage: "gearshape",
+                            tint: .secondary, count: nil,
+                            identifier: "Settings", action: onSettings
+                        )
+                        Divider().padding(.leading, 56)
+                        appearanceRow
+                    }
+                    .padding(.horizontal, 16)
+                    .cardSurface()
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(Surface.allCases.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 {
+                                Divider().padding(.leading, 56)
+                            }
+                            menuRow(
+                                title: item.rawValue, systemImage: item.symbol,
+                                tint: tint(item), count: count(item),
+                                identifier: "surface-\(item.rawValue)"
+                            ) {
+                                onSurface(item)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .cardSurface()
+                }
+                .padding(24)
+            }
+            .background(Color.page.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    /// The same appearance setting as Settings → General, within
+    /// one tap: System, Warm Paper or AMOLED, applied at once.
+    private var appearanceRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsRowLabel(
+                title: "Appearance",
+                systemImage: "circle.lefthalf.filled", tint: .indigo
+            )
+            Picker("Appearance", selection: $appearance) {
+                Text("System").tag(AppearanceSetting.system.rawValue)
+                Text("Warm Paper").tag(AppearanceSetting.warmPaper.rawValue)
+                Text("AMOLED").tag(AppearanceSetting.amoled.rawValue)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityIdentifier("menu-appearance")
+        }
+        .padding(.vertical, 14)
+    }
+
+    private func menuRow(
+        title: String, systemImage: String, tint: Color,
+        count: Int?, identifier: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                SettingsRowLabel(title: title, systemImage: systemImage, tint: tint)
+                Spacer(minLength: 0)
+                if let count {
+                    Text("\(count)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
+    }
+
+    /// Real counts from the model, the same rows the surfaces show.
+    private func count(_ item: Surface) -> Int? {
+        switch item {
+        case .search: nil
+        case .inbox: inboxRows(model).count
+        case .archive: model.archivedTasks.count + model.archivedProjects.count
+        case .trash: model.trashEntries.count
+        }
+    }
+
+    private func tint(_ item: Surface) -> Color {
+        switch item {
+        case .search: .blue
+        case .inbox: .orange
+        case .archive: .brown
+        case .trash: .red
+        }
     }
 }
 

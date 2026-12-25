@@ -2,8 +2,9 @@ import SwiftUI
 import Domain
 import Application
 
-/// Whether this room's Settings sheet is covering it. Today uses it so
-/// the one-time swipe peek plays after Settings closes, not behind it.
+/// Whether a sheet from the one menu button is covering the rooms.
+/// Today uses it so the one-time swipe peek plays after the sheet
+/// closes, not behind it. Set by `RootView`, which owns the button.
 private struct SettingsSheetPresentedKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -15,30 +16,22 @@ extension EnvironmentValues {
     }
 }
 
-/// The frame that all rooms share: its own navigation stack, the page
-/// color, and Settings in the top corner. Adding a task lives on the
-/// floating + button in `RootView`, so it is reachable from every room
-/// without reaching for the top of the screen.
+/// The frame that all rooms share: its own navigation stack and the
+/// page color. No top-corner icons of its own — Settings, appearance
+/// and the surfaces live behind the single round menu button in
+/// `RootView`, and adding a task lives on the floating + button
+/// there, so both are reachable from every room.
 struct RoomFrame<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
-    @State private var showsSettings = false
 
     var body: some View {
         NavigationStack {
             content
-                .environment(\.settingsSheetPresented, showsSettings)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.page.ignoresSafeArea())
                 .navigationTitle(title)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Settings", systemImage: "gearshape") { showsSettings = true }
-                            .accessibilityLabel("Settings")
-                    }
-                }
         }
-        .sheet(isPresented: $showsSettings) { SettingsView() }
     }
 }
 

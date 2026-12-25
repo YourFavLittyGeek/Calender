@@ -10,12 +10,15 @@ import Persistence
 /// disabled — it stores nothing and does nothing, and says so.
 struct NotBuiltRow: View {
     let title: String
+    var systemImage: String = "hammer"
+    var tint: Color = .gray
     var value: String?
     var detail: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack {
+            HStack(spacing: 10) {
+                SettingsIconBadge(systemImage: systemImage, tint: tint)
                 Text(title)
                 Spacer()
                 if let value {
@@ -64,7 +67,12 @@ struct WorkingHoursEditor: View {
             Section {
                 ForEach($drafts) { $draft in
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle(Self.name(draft.weekday), isOn: $draft.isWorkingDay)
+                        Toggle(isOn: $draft.isWorkingDay) {
+                            SettingsRowLabel(
+                                title: Self.name(draft.weekday),
+                                systemImage: "briefcase", tint: .brown
+                            )
+                        }
                         if draft.isWorkingDay {
                             HStack {
                                 DatePicker(
@@ -98,7 +106,7 @@ struct WorkingHoursEditor: View {
             }
 
             Section {
-                Button("Use Monday to Friday, 9 to 5") {
+                Button {
                     drafts = Self.order.map { weekday in
                         WorkingHoursDraft(
                             weekday: weekday,
@@ -106,9 +114,12 @@ struct WorkingHoursEditor: View {
                             startMinutes: 9 * 60, endMinutes: 17 * 60
                         )
                     }
-                }
+                } label: {
+                SettingsRowLabel(title: "Use Monday to Friday, 9 to 5", systemImage: "clock", tint: .brown)
+            }
             }
         }
+        .settingsPaperList()
         .navigationTitle("Working Hours")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -189,9 +200,10 @@ struct ManageAreasScreen: View {
                         EditAreaScreen(category: category)
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: category.iconName)
-                                .foregroundStyle(Color.text(hex: category.colorHex))
-                                .frame(width: 26)
+                            SettingsIconBadge(
+                                systemImage: category.iconName,
+                                tint: Color.text(hex: category.colorHex)
+                            )
                             Text(category.name)
                             if category.isSystem {
                                 Text("Built-in")
@@ -217,6 +229,7 @@ struct ManageAreasScreen: View {
                 Text("Drag to reorder — the order here is the order of the area cards and filter pills. Deleting an area moves it to Trash; its tasks and projects stay, unfiled. Built-in areas can be renamed or deleted and are not recreated.")
             }
         }
+        .settingsPaperList()
         .navigationTitle("Manage Areas")
         .toolbar { EditButton() }
         .confirmationDialog(
@@ -277,9 +290,17 @@ private struct EditAreaScreen: View {
                             iconName = icon
                         } label: {
                             Image(systemName: icon)
+                                .font(.system(size: 17, weight: .light))
+                                .foregroundStyle(
+                                    iconName == icon
+                                        ? AnyShapeStyle(Color.text(hex: colorHex))
+                                        : AnyShapeStyle(.secondary)
+                                )
                                 .frame(minWidth: 40, minHeight: 44)
                                 .background(
-                                    iconName == icon ? Color.pill : Color.clear,
+                                    iconName == icon
+                                        ? Color.fill(hex: colorHex).opacity(0.16)
+                                        : Color.clear,
                                     in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 )
                         }
@@ -290,6 +311,7 @@ private struct EditAreaScreen: View {
                 }
             }
         }
+        .settingsPaperList()
         .navigationTitle(category.name)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -330,9 +352,10 @@ struct ManageProjectsScreen: View {
                         EditProjectScreen(project: project)
                     } label: {
                         HStack(spacing: 10) {
-                            Circle()
-                                .fill(Color.fill(hex: project.colorHex))
-                                .frame(width: 10, height: 10)
+                            SettingsIconBadge(
+                                systemImage: "folder",
+                                tint: Color.text(hex: project.colorHex)
+                            )
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(project.title)
                                 Text(areaName(project))
@@ -343,9 +366,10 @@ struct ManageProjectsScreen: View {
                     }
                 }
             } footer: {
-                Text("Archiving puts a project away and takes it out of Areas. There is no unarchive screen yet, so archiving asks first.")
+                Text("Archiving puts a project away and takes it out of Areas. You can bring it back from Archive in the menu.")
             }
         }
+        .settingsPaperList()
         .navigationTitle("Manage Projects")
     }
 
@@ -399,12 +423,17 @@ private struct EditProjectScreen: View {
                 ColorChoiceRow(selectedHex: $colorHex)
             }
             Section {
-                Button("Archive Project") { confirmsArchive = true }
-                Button("Delete Project to Trash", role: .destructive) {
+                Button { confirmsArchive = true } label: {
+                SettingsRowLabel(title: "Archive Project", systemImage: "archivebox", tint: .brown)
+            }
+                Button(role: .destructive) {
                     confirmsDelete = true
-                }
+                } label: {
+                SettingsRowLabel(title: "Delete Project to Trash", systemImage: "trash", tint: .red)
+            }
             }
         }
+        .settingsPaperList()
         .navigationTitle(project.title)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -434,7 +463,7 @@ private struct EditProjectScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("It leaves Areas and Manage Projects. There is no unarchive screen yet, so only archive a project you are done looking at.")
+            Text("It leaves Areas and Manage Projects. You can bring it back from Archive in the menu.")
         }
         .confirmationDialog(
             "Delete “\(project.title)”?",
@@ -465,17 +494,21 @@ struct BackupRestoreScreen: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Newest backup") {
+                LabeledContent {
                     Text(model.newestBackup?.text ?? "None yet")
                         .foregroundStyle(.secondary)
+                } label: {
+                    SettingsRowLabel(title: "Newest backup", systemImage: "clock.arrow.circlepath", tint: .blue)
                 }
-                Button("Back Up Now") {
+                Button {
                     isWorking = true
                     Task {
                         await model.backupNow()
                         isWorking = false
                     }
-                }
+                } label: {
+                SettingsRowLabel(title: "Back Up Now", systemImage: "externaldrive", tint: .blue)
+            }
                 .disabled(isWorking)
                 if let status = model.backupStatus {
                     Text(status)
@@ -495,7 +528,10 @@ struct BackupRestoreScreen: View {
                     Button {
                         restoring = backup
                     } label: {
-                        HStack {
+                        HStack(spacing: 10) {
+                            SettingsIconBadge(
+                                systemImage: "arrow.counterclockwise", tint: .blue
+                            )
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(backup.day?.text ?? "Before last restore")
                                     .foregroundStyle(.primary)
@@ -506,14 +542,13 @@ struct BackupRestoreScreen: View {
                                 }
                             }
                             Spacer()
-                            Image(systemName: "arrow.counterclockwise")
-                                .foregroundStyle(.secondary)
                         }
                     }
                     .disabled(isWorking)
                 }
             }
         }
+        .settingsPaperList()
         .navigationTitle("Backups")
         .confirmationDialog(
             restoring.map {

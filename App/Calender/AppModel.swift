@@ -9,8 +9,9 @@ import Persistence
 /// Everything the rooms display comes from one read of the real store:
 /// today's lists, all current tasks (completed ones included, for progress
 /// and the calendar), areas (categories), projects, routines, milestones,
-/// dependencies, work blocks and events around the present, working hours
-/// and the active focus session. There is no demo data anywhere.
+/// dependencies, work blocks and events around the present, working hours,
+/// the active focus session, and what is in Archive and Trash (for those
+/// surfaces). There is no demo data anywhere.
 @MainActor @Observable
 final class AppModel {
     enum State: Equatable {
@@ -42,6 +43,20 @@ final class AppModel {
     /// Current streak per routine, counted from its occurrences.
     private(set) var routineStreaks: [UUID: Int] = [:]
     private(set) var workingHours: [WorkingHoursRule] = []
+    /// Archived tasks and projects, most recently archived first
+    /// (Archive surface; also searched).
+    private(set) var archivedTasks: [TaskItem] = []
+    private(set) var archivedProjects: [Project] = []
+    /// One entry per deletion, newest first (Trash surface). The entry
+    /// holds only IDs, so the trashed records themselves are loaded
+    /// alongside to show real titles; milestones and work blocks have
+    /// no trashed query in the core and only ever ride along as
+    /// members of a project/task deletion, never as roots from the UI.
+    private(set) var trashEntries: [TrashEntry] = []
+    private(set) var trashedTasks: [TaskItem] = []
+    private(set) var trashedProjects: [Project] = []
+    private(set) var trashedCategories: [Domain.Category] = []
+    private(set) var trashedRoutines: [Routine] = []
     /// The focus session that runs or is paused, if any.
     private(set) var focusSession: FocusSession?
     private(set) var newestBackup: LocalDay?
@@ -177,6 +192,19 @@ final class AppModel {
         routines = try await all(Routine.self, .routines(.current), from: store)
         dependencies = try await all(TaskDependency.self, .allDependencies, from: store)
         workingHours = try await all(WorkingHoursRule.self, .workingHours, from: store)
+        archivedTasks = try await all(
+            TaskItem.self, .tasks(TaskFilter(place: .archive)), from: store
+        ).sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
+        archivedProjects = try await all(Project.self, .projects(.archive), from: store)
+            .sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
+        // The trash query is already newest deletion first.
+        trashEntries = try await all(TrashEntry.self, .trash, from: store)
+        trashedTasks = try await all(
+            TaskItem.self, .tasks(TaskFilter(place: .trash)), from: store
+        )
+        trashedProjects = try await all(Project.self, .projects(.trash), from: store)
+        trashedCategories = try await all(Domain.Category.self, .categories(.trash), from: store)
+        trashedRoutines = try await all(Routine.self, .routines(.trash), from: store)
 
         var foundMilestones: [Milestone] = []
         for project in projects {
@@ -510,6 +538,58 @@ final class AppModel {
         await reportingProblems {
             let entry = try await PlanningActions(store).archive([row.id], at: now)
             offerUndo(entry, message: "Archived “\(row.task.title)”")
+        }
+    }
+
+    /// Takes an archived task back out, with its archived subtasks (the
+    /// core's rule). It stays completed. Returns a readable problem, or
+    /// nil on success, so the Archive sheet can show it inline; no undo
+    /// toast, because the sheet is covering the rooms where it shows
+    /// and the row leaving the list is the feedback.
+    func unarchiveTask(_ task: TaskItem) async -> String? {
+        guard let store else { return "Your data is not open." }
+        guard task.isArchived else { return nil }
+        do {
+            try await PlanningActions(store).unarchive([task.id], at: now)
+            return nil
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
+    /// What restoring one Trash entry did. `needsPlace` means nothing
+    /// changed yet: something it belongs to (its project or parent) is
+    /// in Trash too, and the user must choose between restoring that
+    /// as well and restoring this on its own.
+    enum RestoreOutcome: Equatable {
+        case restored
+        case needsPlace
+        case failed(String)
+    }
+
+    /// Brings back everything one deletion took to Trash. The first
+    /// call passes `.ask`; if that answers `needsPlace`, the sheet
+    /// asks and calls again with the chosen place. No undo toast, for
+    /// the same reason as `unarchiveTask`.
+    func restoreFromTrash(
+        _ entry: TrashEntry, place: PlanningActions.RestorePlace = .ask
+    ) async -> RestoreOutcome {
+        guard let store else { return .failed("Your data is not open.") }
+        do {
+            switch try await PlanningActions(store).restore(entry.id, place: place, at: now) {
+            case .restored:
+                return .restored
+            case .needsPlace:
+                if case .ask = place { return .needsPlace }
+                // Chosen, but it cannot exist on its own (a milestone
+                // without its project). Nothing was changed.
+                return .failed(
+                    "That cannot be restored on its own. Restore it together "
+                        + "with what it belongs to instead. Nothing was changed."
+                )
+            }
+        } catch {
+            return .failed(Self.text(for: error))
         }
     }
 
@@ -1007,8 +1087,8 @@ final class AppModel {
         }
     }
 
-    /// Puts a project away. It leaves Areas and this list; there is no
-    /// unarchive screen yet, which the confirmation says out loud.
+    /// Puts a project away. It leaves Areas and this list; the Archive
+    /// surface lists it and can bring it back.
     func archiveProject(_ project: Project) async {
         guard let store else { return }
         let date = now.date
@@ -1016,6 +1096,24 @@ final class AppModel {
             try await PlanningActions(store).edit(
                 Project.self, [project.id], action: "projectArchived", at: now
             ) { $0.archive(at: date) }
+        }
+    }
+
+    /// Takes an archived project back out; its status is unchanged.
+    /// The core has no project unarchive action (only tasks), so this
+    /// is the same edit `archiveProject` makes, in reverse. Returns a
+    /// readable problem, or nil on success, for the Archive sheet.
+    func unarchiveProject(_ project: Project) async -> String? {
+        guard let store else { return "Your data is not open." }
+        guard project.isArchived else { return nil }
+        let date = now.date
+        do {
+            try await PlanningActions(store).edit(
+                Project.self, [project.id], action: "projectUnarchived", at: now
+            ) { $0.unarchive(at: date) }
+            return nil
+        } catch {
+            return Self.text(for: error)
         }
     }
 

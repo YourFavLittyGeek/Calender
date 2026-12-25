@@ -505,28 +505,25 @@ struct TodayRoom: View {
         }
     }
 
+    /// The shared designed empty state (Surfaces.swift). With an area
+    /// filter on, the one action clears it; unfiltered, the + below
+    /// is the action, so the state offers none of its own.
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "checkmark.circle")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-            Text(selectedCategoryID == nil ? "Nothing for today" : "Nothing in this area today")
-                .font(.headline)
-            Text("Tap + to add a task.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            if selectedCategoryID != nil {
-                Button("Show all areas") {
-                    withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
-                        selectedCategoryID = nil
-                    }
+        EmptyStateView(
+            systemImage: "checkmark.circle",
+            headline: selectedCategoryID == nil
+                ? "Nothing for today" : "Nothing in this area today",
+            subtitle: selectedCategoryID == nil
+                ? "No overdue, scheduled or to-do tasks. Tap + below to add one."
+                : "This area has nothing for today. Tap + below to add a task, "
+                    + "or look at every area.",
+            actionTitle: selectedCategoryID == nil ? nil : "Show all areas",
+            action: {
+                withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+                    selectedCategoryID = nil
                 }
-                .buttonStyle(.bordered)
-                .frame(minHeight: 44)
             }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 44)
+        )
     }
 }
 

@@ -2,18 +2,32 @@ import SwiftUI
 import Domain
 import Application
 
-/// Focus, from the real session: a full-screen overlay with a live ring
-/// and timer, pause/resume, +5 minutes and finish, minimizable to a
-/// persistent pill. The timer is computed from the session's own
-/// timestamps, so it stays right while the app is closed.
+/// Focus, from the real session, under a desk lamp: a dark ambient room
+/// with a warm glow breathing slowly behind Didot timer numerals and a
+/// thin progress arc, pause/resume, +5 minutes and finish as glass
+/// pills, minimizable to a persistent pill. The timer is computed from
+/// the session's own timestamps, so it stays right while the app is
+/// closed. The room is dark in both themes — that is the point of the
+/// lamp — so the overlay forces the dark color scheme for its materials
+/// and semantic colors. The glow holds still under Reduce Motion or the
+/// app's own Reduce Animation setting, and dims while paused.
 ///
 /// This is deliberately not a fake Dynamic Island. A Live Activity needs a
 /// widget extension target, which is remaining work (see docs/app.md).
 struct FocusOverlay: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(AppSettings.reduceAnimationKey) private var reduceAnimation = false
     let session: FocusSession
     let minimize: () -> Void
+    @State private var breathing = false
+
+    /// Either calm setting stills the lamp.
+    private var calm: Bool { reduceMotion || reduceAnimation }
+
+    /// Warm lamp light; the arc and status accents share it.
+    private static let lamp = Color(red: 1.0, green: 0.76, blue: 0.42)
+    private static let warmWhite = Color(red: 1.0, green: 0.96, blue: 0.90)
 
     private var taskTitle: String {
         model.taskRow(session.taskID)?.task.title ?? "Focus"
@@ -33,47 +47,56 @@ struct FocusOverlay: View {
                     } label: {
                         Image(systemName: "chevron.down")
                             .font(.body.weight(.semibold))
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .foregroundStyle(Self.warmWhite)
+                            .frame(width: 44, height: 44)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay {
+                                Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                            }
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Minimize focus")
                     Spacer()
-                    TagPill(
-                        text: session.isPaused ? "Paused" : "Focusing",
-                        systemImage: session.isPaused ? "pause.fill" : "timer"
-                    )
+                    statusPill
                 }
 
                 Spacer(minLength: 0)
 
                 ZStack {
-                    ProgressRing(
-                        progress: progress,
-                        color: .primary,
-                        size: 240, lineWidth: 10
-                    )
-                    VStack(spacing: 6) {
+                    progressArc(progress)
+                    VStack(spacing: 8) {
+                        // Didot ships with iOS; if unavailable the system
+                        // font substitutes. No tabular figures, so a fixed
+                        // centered frame keeps the numerals from shifting
+                        // as digits change width.
                         Text(timeText(remaining))
-                            .font(.system(size: 54, weight: .semibold, design: .monospaced))
+                            .font(.custom("Didot", size: 76, relativeTo: .largeTitle))
                             .monospacedDigit()
+                            .foregroundStyle(Self.warmWhite)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(width: 230)
                             .contentTransition(.numericText(value: remaining))
                         Text(remaining > 0 ? "remaining" : "planned time done")
-                            .font(.caption.monospaced())
-                            .tracking(1.4)
-                            .foregroundStyle(.secondary)
+                            .font(.caption.monospaced().weight(.semibold))
+                            .tracking(2.2)
+                            .textCase(.uppercase)
+                            .foregroundStyle(Self.lamp.opacity(0.85))
                     }
                 }
+                .background { lampGlow }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(timeText(remaining)) remaining")
 
                 VStack(spacing: 6) {
                     Text(taskTitle)
                         .font(.title3.weight(.semibold))
+                        .foregroundStyle(Self.warmWhite)
                         .multilineTextAlignment(.center)
                     Text("\(durationText(session.plannedDuration)) planned · \(durationText(focused)) focused")
                         .font(.subheadline.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.white.opacity(0.60))
                         .monospacedDigit()
                 }
 
@@ -107,13 +130,113 @@ struct FocusOverlay: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.page.ignoresSafeArea())
-            .overlay(alignment: .top) {
-                AmbientGlow(color: glowColor)
-                    .offset(y: -70)
+            .background { roomBackground }
+        }
+        .environment(\.colorScheme, .dark)
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .onAppear { startBreathing() }
+        .onChange(of: calm) { _, isCalm in
+            if isCalm {
+                withAnimation(nil) { breathing = false }
+            } else {
+                startBreathing()
             }
         }
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    /// The dark room: warm near-black, vignetted at the edges so the
+    /// lamp's pool of light is the only bright thing in it.
+    private var roomBackground: some View {
+        ZStack {
+            Color(red: 0.035, green: 0.028, blue: 0.022)
+            RadialGradient(
+                colors: [Color.clear, Color.black.opacity(0.55)],
+                center: .center, startRadius: 180, endRadius: 560
+            )
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    /// The lamp itself: a warm radial glow behind the timer, breathing
+    /// on a slow scale/opacity cycle, with a fainter halo tinted by the
+    /// task's area or project color. Static (mid-breath) when calm,
+    /// dimmed while paused. Sized in a background so it never affects
+    /// layout.
+    private var lampGlow: some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(
+                    colors: [glowColor.opacity(0.20), Color.clear],
+                    center: .center, startRadius: 0, endRadius: 260
+                ))
+                .frame(width: 520, height: 520)
+            Circle()
+                .fill(RadialGradient(
+                    colors: [
+                        Self.lamp.opacity(0.42),
+                        Self.lamp.opacity(0.14),
+                        Color.clear,
+                    ],
+                    center: .center, startRadius: 0, endRadius: 230
+                ))
+                .frame(width: 460, height: 460)
+                .scaleEffect(breathing ? 1.10 : 1.0)
+                .opacity(breathing ? 1.0 : 0.72)
+        }
+        .opacity(session.isPaused ? 0.45 : 1)
+        .animation(.easeInOut(duration: 0.6), value: session.isPaused)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func startBreathing() {
+        guard !calm, !breathing else { return }
+        withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
+            breathing = true
+        }
+    }
+
+    /// A thin arc of lamp light around the numerals; the unlit remainder
+    /// is a faint white track.
+    private func progressArc(_ progress: Double) -> some View {
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.14), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: max(0.001, min(1, progress)))
+                .stroke(
+                    Self.lamp,
+                    style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .shadow(color: Self.lamp.opacity(0.55), radius: 6)
+                .animation(Motion.number(reduceMotion: reduceMotion), value: progress)
+        }
+        .frame(width: 272, height: 272)
+        .accessibilityHidden(true)
+    }
+
+    private var statusPill: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(session.isPaused ? Color.white.opacity(0.45) : Self.lamp)
+                .frame(width: 7, height: 7)
+                .shadow(
+                    color: session.isPaused ? Color.clear : Self.lamp.opacity(0.8),
+                    radius: 5
+                )
+            Image(systemName: session.isPaused ? "pause.fill" : "timer")
+                .font(.caption2.weight(.semibold))
+            Text(session.isPaused ? "Paused" : "Focusing")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(Color.white.opacity(0.85))
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1) }
     }
 
     private var glowColor: Color {
@@ -125,6 +248,8 @@ struct FocusOverlay: View {
         return .gray
     }
 
+    /// A glass pill on the dark room. Prominent actions carry more of
+    /// the lamp's warmth in the glass; the rest stay clear.
     private func focusButton(
         _ title: String, symbol: String, prominent: Bool,
         action: @escaping () -> Void
@@ -132,14 +257,28 @@ struct FocusOverlay: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).font(.subheadline.weight(.semibold))
-                Text(title).font(.body.weight(.semibold))
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            .foregroundStyle(prominent ? Color.page : Color.primary)
+            .foregroundStyle(Self.warmWhite)
             .padding(.horizontal, 18)
             .frame(minHeight: 52)
-            .background(
-                prominent ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Color.pill),
-                in: Capsule()
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay {
+                Capsule().fill(
+                    prominent ? Self.lamp.opacity(0.30) : Color.white.opacity(0.05)
+                )
+            }
+            .overlay {
+                Capsule().strokeBorder(
+                    Color.white.opacity(prominent ? 0.45 : 0.18), lineWidth: 1
+                )
+            }
+            .shadow(
+                color: prominent ? Self.lamp.opacity(0.35) : Color.black.opacity(0.30),
+                radius: 12, x: 0, y: 4
             )
             .contentShape(Capsule())
         }
@@ -152,47 +291,65 @@ struct FocusOverlay: View {
     }
 }
 
-/// The minimized focus session: a glass pill that stays above the rooms
-/// until the session finishes. Tapping it brings the overlay back.
+/// The minimized focus session: a dark glass pill lit by the same lamp —
+/// a warm glowing dot and Didot time — that stays above the rooms until
+/// the session finishes. Tapping it brings the overlay back.
 struct FocusPill: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(AppSettings.reduceAnimationKey) private var reduceAnimation = false
     let session: FocusSession
     let expand: () -> Void
     @State private var pulsing = false
+
+    private static let lamp = Color(red: 1.0, green: 0.76, blue: 0.42)
+    private static let warmWhite = Color(red: 1.0, green: 0.96, blue: 0.90)
 
     var body: some View {
         Button(action: expand) {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(Color.primary)
+                    .fill(session.isPaused ? Color.white.opacity(0.45) : Self.lamp)
                     .frame(width: 8, height: 8)
+                    .shadow(
+                        color: session.isPaused ? Color.clear : Self.lamp.opacity(0.9),
+                        radius: 6
+                    )
                     .scaleEffect(pulsing && !session.isPaused ? 1.35 : 1)
-                    .opacity(pulsing && !session.isPaused ? 0.55 : 1)
+                    .opacity(pulsing && !session.isPaused ? 0.60 : 1)
                 Text(model.taskRow(session.taskID)?.task.title ?? "Focus")
                     .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Self.warmWhite)
                     .lineLimit(1)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
+                    // Didot, as on the overlay; system font substitutes
+                    // if it is ever unavailable.
                     Text(timeText(session.remaining(at: context.date)))
-                        .font(.subheadline.monospaced().weight(.semibold))
+                        .font(.custom("Didot", size: 19, relativeTo: .subheadline))
                         .monospacedDigit()
+                        .foregroundStyle(Self.warmWhite)
                         .contentTransition(.numericText(value: session.remaining(at: context.date)))
                 }
                 Image(systemName: session.isPaused ? "pause.fill" : "timer")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.white.opacity(0.65))
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 48)
             .background(.ultraThinMaterial, in: Capsule())
-            .overlay { Capsule().strokeBorder(Color.hairlineStrong, lineWidth: 1) }
-            .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 6)
+            .overlay {
+                Capsule().fill(Color.black.opacity(0.45))
+            }
+            .overlay { Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 1) }
+            .shadow(color: Self.lamp.opacity(0.22), radius: 14, x: 0, y: 6)
+            .shadow(color: .black.opacity(0.30), radius: 10, x: 0, y: 4)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .environment(\.colorScheme, .dark)
         .accessibilityLabel("Focus session running. Tap to open.")
         .onAppear {
-            guard !reduceMotion else { return }
+            guard !reduceMotion, !reduceAnimation else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
                 pulsing = true
             }
