@@ -243,7 +243,15 @@ public struct PlanningLists: Sendable {
 
     // MARK: Lists
 
-    /// Tasks outside Archive and Trash.
+    /// One page of these tasks in manual order, with what their rows show. For lists that can be long.
+    public func rows(
+        _ filter: TaskFilter, after cursor: PageCursor? = nil, limit: Int = Page<TaskItem>.defaultLimit, at now: Moment
+    ) async throws -> (rows: [TaskRow], next: PageCursor?) {
+        let page = try await store.page(TaskItem.self, .tasks(filter), after: cursor, limit: limit)
+        return (try await TaskContext.about(page.items, in: store, now).rows, page.next)
+    }
+
+    /// All tasks outside Archive and Trash. Reads every one of them.
     public func tasks(_ options: TaskListOptions = TaskListOptions(), at now: Moment) async throws -> TaskList {
         let context = try await TaskContext.everything(in: store, now)
         let all = context.rows.filter {
@@ -333,6 +341,11 @@ struct TaskContext {
         // Deadlines of the next seven days are the furthest that is shown.
         let tasks = try await store.all(TaskItem.self, .openTasks(mattersBefore: today.adding(days: 8).start(in: zone)))
             + store.all(TaskItem.self, .tasksCompleted(day))
+        return try await about(tasks, in: store, now)
+    }
+
+    /// Only these tasks.
+    static func about(_ tasks: [Versioned<TaskItem>], in store: any PlanningRepository, _ now: Moment) async throws -> TaskContext {
         let ids = Set(tasks.map(\.value.id))
         let dependencies = try await store.all(TaskDependency.self, .dependenciesOf(ids))
         return TaskContext(

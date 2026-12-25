@@ -42,7 +42,7 @@ enum SpeedTest {
         try await DatabaseStore(directory: folder).apply(ChangeSet(action: "speedTest", edits: records, at: now.date))
 
         // Each round opens the database anew, as when the app starts.
-        var opening: [Double] = [], first: [Double] = [], again: [Double] = [], project: [Double] = [], everything: [Double] = [], saving: [Double] = []
+        var opening: [Double] = [], first: [Double] = [], again: [Double] = [], project: [Double] = [], everything: [Double] = [], page: [Double] = [], saving: [Double] = []
         for round in 0..<5 {
             var opened: DatabaseStore?
             opening.append(try await time { opened = try DatabaseStore(directory: folder) })
@@ -51,6 +51,7 @@ enum SpeedTest {
             project.append(try await time { _ = try await store.page(TaskItem.self, .tasks(TaskFilter(project: .to(projects[round].id)))) })
             first.append(try await time { _ = try await lists.today(at: now) })
             for _ in 0..<3 { again.append(try await time { _ = try await lists.today(at: now) }) }
+            page.append(try await time { _ = try await lists.rows(TaskFilter(statuses: [.todo, .inProgress]), limit: 100, at: now) })
             everything.append(try await time { _ = try await lists.tasks(at: now) })
             for index in 0..<5 {
                 guard var task = try await store.find(TaskItem.self, tasks[round * 5 + index].id) else { continue }
@@ -64,6 +65,7 @@ enum SpeedTest {
             Result(name: "Today, first time", milliseconds: median(first), limit: 50),
             Result(name: "Today, again", milliseconds: median(again), limit: 50),
             Result(name: "First page of a project", milliseconds: median(project), limit: 100),
+            Result(name: "First 100 of all tasks", milliseconds: median(page), limit: 100),
             Result(name: "All tasks in one list", milliseconds: median(everything), limit: nil),
             Result(name: "Save one task", milliseconds: median(saving), limit: 20)
         ]

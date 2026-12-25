@@ -324,6 +324,16 @@ final class PlanningListsTests: XCTestCase {
                 XCTAssertEqual(today, expected, "\(zone) \(offset)")
                 let inbox = try await lists.inbox(at: moment)
                 XCTAssertEqual(today.inboxCount, inbox.count)
+                if offset == 0 {
+                    // Page by page, a list shows the same rows.
+                    var paged: [TaskRow] = [], cursor: PageCursor?
+                    repeat {
+                        let page = try await lists.rows(TaskFilter(), after: cursor, limit: 70, at: moment)
+                        paged += page.rows
+                        cursor = page.next
+                    } while cursor != nil
+                    XCTAssertEqual(paged, all.rows)
+                }
                 let rows = today.toDo + today.comingUp + today.done
                 XCTAssertTrue(rows.contains { $0.nextBlock != nil } && rows.contains { !$0.waitingFor.isEmpty } && rows.contains { $0.subtaskCount > 0 })
                 XCTAssertGreaterThan(today.inboxCount, 20)

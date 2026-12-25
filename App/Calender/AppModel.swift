@@ -22,9 +22,20 @@ final class AppModel {
         let text: String
     }
 
+    struct CompletionQuestion: Equatable {
+        let task: TaskItem
+        let openSubtasks: Int
+    }
+
     private(set) var state = State.opening
     private(set) var today: Today?
+    /// The first `openTaskLimit` open tasks of `area`, or of all areas.
     private(set) var openTasks: [TaskRow] = []
+    private(set) var hasMoreOpenTasks = false
+    private var openTaskLimit = openTaskStep
+    private static let openTaskStep = 100
+    /// The area that the room Areas shows. Nil for all.
+    private(set) var area: UUID?
     /// The interface calls them areas.
     private(set) var categories: [Domain.Category] = []
     private(set) var projects: [Project] = []
@@ -35,16 +46,18 @@ final class AppModel {
     /// Grows with every change. Screens that read for themselves do so again.
     private(set) var revision = 0
     private(set) var lastChange: Change?
+    /// Waits for a decision about its open subtasks.
+    var completionQuestion: CompletionQuestion?
     /// For an alert. Nil when there is nothing to say.
     var problem: String?
 
     /// Where the data is. Tests use a folder of their own.
     private let folder: URL?
-    private var store: DatabaseStore?
+    private(set) var store: DatabaseStore?
     private var backups: Backups?
     private var listening: Task<Void, Never>?
-    private var now: Moment { Moment(Date(), in: .current) }
-    private let firstWeekday = Weekday(rawValue: Calendar.current.firstWeekday) ?? .monday
+    var now: Moment { Moment(Date(), in: .current) }
+    let firstWeekday = Weekday(rawValue: Calendar.current.firstWeekday) ?? .monday
 
     init(folder: URL? = nil) { self.folder = folder }
 
@@ -97,7 +110,7 @@ final class AppModel {
 
     // MARK: Reading
 
-    private func lists(_ store: DatabaseStore) -> PlanningLists { PlanningLists(store, firstWeekday: firstWeekday) }
+    func lists(_ store: DatabaseStore) -> PlanningLists { PlanningLists(store, firstWeekday: firstWeekday) }
 
     private func refresh() async {
         guard let store else { return }
@@ -109,15 +122,42 @@ final class AppModel {
             routines = try await Self.all(.routines(.current), in: store)
             workingHours = try await Self.all(.workingHours, in: store)
             activeFocusSession = try await store.page(FocusSession.self, .activeFocusSessions, limit: 1).items.first?.value
-            var options = TaskListOptions()
-            options.showsCompleted = false
-            openTasks = try await lists.tasks(options, at: now).groups.flatMap(\.rows)
+            if let area, !categories.contains(where: { $0.id == area }) { self.area = nil }
+            try await readOpenTasks(store)
         }
         revision += 1
     }
 
+    /// Only as many as are shown: there can be thousands.
+    private func readOpenTasks(_ store: DatabaseStore) async throws {
+        let filter = TaskFilter(statuses: [.todo, .inProgress], category: area.map { .to($0) } ?? .any)
+        var rows: [TaskRow] = []
+        var cursor: PageCursor?
+        repeat {
+            let page = try await lists(store).rows(filter, after: cursor, limit: Self.openTaskStep, at: now)
+            rows += page.rows
+            cursor = page.next
+        } while cursor != nil && rows.count < openTaskLimit
+        // Another area may have been chosen in the meantime.
+        guard filter.category == area.map({ .to($0) }) ?? .any else { return }
+        openTasks = rows
+        hasMoreOpenTasks = cursor != nil
+    }
+
+    func show(area id: UUID?) async {
+        (area, openTaskLimit) = (id, Self.openTaskStep)
+        guard let store else { return }
+        await reportingProblems { try await readOpenTasks(store) }
+    }
+
+    func showMoreOpenTasks() async {
+        openTaskLimit += Self.openTaskStep
+        guard let store else { return }
+        await reportingProblems { try await readOpenTasks(store) }
+    }
+
     /// Every page of a query.
-    private nonisolated static func all<Value: Storable>(_ query: RecordQuery, in store: DatabaseStore) async throws -> [Value] {
+    nonisolated static func all<Value: Storable>(_ query: RecordQuery, in store: any PlanningRepository) async throws -> [Value] {
         var values: [Value] = []
         var cursor: PageCursor?
         repeat {
@@ -128,7 +168,7 @@ final class AppModel {
         return values
     }
 
-    private func reading<Value: Sendable>(_ empty: Value, _ read: (DatabaseStore) async throws -> Value) async -> Value {
+    func reading<Value: Sendable>(_ empty: Value, _ read: (DatabaseStore) async throws -> Value) async -> Value {
         guard let store else { return empty }
         do {
             return try await read(store)
@@ -225,10 +265,20 @@ final class AppModel {
             guard isCompleted else { return try await actions.reopen([task.id], at: now) }
             switch try await actions.complete([task.id], at: now) {
             case .completed(let entry, _): return entry
-            case .hasOpenSubtasks: problem = "Complete its subtasks first."
+            case .hasOpenSubtasks(let open): completionQuestion = CompletionQuestion(task: task, openSubtasks: open.count)
             case .alreadyCompleted: break
             }
             return nil
+        }
+    }
+
+    /// The answer to `completionQuestion`.
+    func complete(_ task: TaskItem, withSubtasks: Bool) async {
+        await change("Completed") { actions in
+            guard case .completed(let entry, _) = try await actions.complete(
+                [task.id], openSubtasks: withSubtasks ? .completeToo : .leaveOpen, at: now
+            ) else { return nil }
+            return entry
         }
     }
 
@@ -305,7 +355,7 @@ final class AppModel {
     /// - Parameter work: Returns nil if nothing was changed.
     /// - Returns: Whether it worked.
     @discardableResult
-    private func change(_ text: String, _ work: (PlanningActions) async throws -> HistoryEntry?) async -> Bool {
+    func change(_ text: String, _ work: (PlanningActions) async throws -> HistoryEntry?) async -> Bool {
         guard let store else { return false }
         return await reportingProblems {
             if let entry = try await work(PlanningActions(store)) { lastChange = Change(id: entry.id, text: text) }
