@@ -57,10 +57,10 @@ One more defect was found and fixed during C1. If you moved a day, then changed 
 | Where | Result for `8a9f5f9` |
 |---|---|
 | **Linux CI**, Swift 6.2.4, in UTC and Tokyo | **122 of 122 pass** in each ([run](https://github.com/YourFavLittyGeek/Calender/actions/runs/51696926405)) |
-| **macOS CI**, in UTC and New York | **Not run yet.** The job is waiting for a GitHub Mac (same run) |
+| **macOS CI**, Swift 6.1.2, in UTC and New York | **122 of 122 pass** in each (same run) |
 | Linux in the development container, in UTC, New York and Kiritimati | 122 of 122 pass in each |
 
-So the code is verified on Linux. It is not yet verified on macOS.
+So the core library is verified on Linux and macOS.
 
 What the 122 tests cover, beyond the seven defects:
 
