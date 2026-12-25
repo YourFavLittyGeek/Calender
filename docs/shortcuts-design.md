@@ -45,7 +45,7 @@ snapshot (the app reloads controls with timelines on change):
 - **Focus** (`scope`) — idle tap opens the app and queues the
   start on the next task; running/paused tap opens the app and
   pauses/resumes (a control has one intent, which always or never
-  opens the app), app stays closed.
+  opens the app).
 
 ## Share extension (`App/CalenderShare/`)
 
