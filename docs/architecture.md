@@ -7,7 +7,7 @@
 ## Module Boundaries
 
 - **Domain:** Value types, local-time types, schedule history (`RepeatingItem`, `RecurrenceSchedule`), validation, `DependencyValidator`, `TaskHierarchyValidator`, and `ProjectProgressCalculator`. Imports only Foundation, with no UI, persistence, or network dependencies.
-- **RecurrenceEngine:** `OccurrenceSequence` computes the days a rule produces directly by index. `Timeline` decides which schedule version applies to a day or a record, and how much of its series' limit each version has left. `RecurrenceEngine` applies end dates, pauses, moves, skips and completions, converts local times to instants, and calculates streaks. It also reports series progress and previews a change before it is confirmed.
+- **RecurrenceEngine:** `OccurrenceSequence` computes the days a rule produces directly by index. `Timeline` decides which schedule version applies to a day or a record, and how much of its series' limit each version has left, using `LimitCount`. `RecurrenceEngine` applies end dates, pauses, moves, skips and completions, converts local times to instants, and calculates streaks. It also reports series progress, previews a change, and prepares corrections of the past (`proposeCorrection`) for confirmation.
 - **SchedulingEngine:** Computes weekday working-hour windows, merges busy intervals, suggests available slots without mutating state, and detects overlaps.
 - **Application:** Defines repository protocols (`TaskRepositoryProtocol`, `ProjectRepositoryProtocol`, `RoutineRepositoryProtocol`, `ActivityLogRepositoryProtocol`) and `PlanningCoordinator`.
 

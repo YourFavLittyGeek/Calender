@@ -1,6 +1,79 @@
 # Phase C1 report: data shapes
 
-**Awaiting your final approval.** Your three review decisions are implemented. C2 has not begun, and nothing was merged.
+**Awaiting your final approval.** Your three review decisions are implemented, and Phase C1.1 corrects the rules for limits, streaks and the past. C2 has not begun, and nothing was merged.
+
+## C1.1: policy corrections
+
+Branch `phase-c1.1/policy-corrections`, begun from C1 at `e1393cc`. The C1 branch itself is unchanged.
+
+### What contradicted your policy
+
+| In C1 | Now |
+|---|---|
+| Paused days used up the limit, so a paused series ended early | Paused days use nothing, and the series goes on for longer |
+| A day completed during a pause did not count toward the streak. A past pause could shorten a streak | It counts for the streak and the limit |
+| Completing, skipping, moving or undoing a past occurrence needed no confirmation and left no trace | Refused, unless it goes through a separate, logged correction |
+| A past pause could be shortened or removed, but not given other days | It can be given other days |
+
+Found while checking the rest of the implementation, and also fixed:
+
+- **A completed day could disappear.** If a pause was removed after later days had been completed, the limit ended before them and they were hidden, with their streak. They now stay.
+- **Older completions without an occurrence** were ignored on paused days when counting the limit. They now count.
+- **A paused day could be skipped.** That made no sense, and would now use up one of the limit. It is refused.
+
+The other parts needed no correction: schedule versions, changes on the same day, saving and loading, and the scheduling engine. **The saved format is exactly the one of C1.**
+
+### Exact behavior
+
+It is described in the domain model: [what counts](domain-model.md#what-counts) and [correcting the past](domain-model.md#correcting-the-past). Your example is a test: 3 completed, 2 missed, 1 skipped, 2 paused and 1 completed during the pause leave 3 of 10.
+
+### Tests
+
+- **The new tests were first run against unchanged C1 code** (`f3cceab`): 14 of 23 failed, all about paused days. The other nine describe rules that C1 already followed.
+- Eight tests came with the new operations. They use functions that C1 does not have, so there they cannot even be built.
+- All 31 are in `PolicyCorrectionTests`, numbered like your list: `testLimit01` to `testLimit10`, `testStreak01` to `testStreak10`, `testSafety01` to `testSafety06`.
+
+| Check of the code in `2bf4742` | Result |
+|---|---|
+| Linux in the development container: UTC, New York, Tokyo, Kiritimati, Santiago | **171 of 171 pass** in each |
+| Linux CI: UTC and Tokyo | **171 of 171 pass** in each ([run](https://github.com/YourFavLittyGeek/Calender/actions/runs/51705827783)) |
+| macOS CI: UTC and New York | On the final commit of this branch, see below |
+| Random histories | 300 simulated half-years agree with a separate day-by-day model, which now uses the new rules, past corrections and changed pauses |
+| Deliberate faults | 62 mistakes were put into the code one at a time, 21 of them about C1.1. The tests catch all 62. A 63rd showed that one calculation had no effect, so it was removed |
+
+**The macOS run and the final commit:** the commit after `2bf4742` changes only documents, and the complete CI is started for it by hand. This file cannot contain the ID of its own commit or the result of its own run. Both are in the message that accompanies this report, and in the [list of runs for this branch](https://github.com/YourFavLittyGeek/Calender/actions/workflows/swift-core.yml?query=branch%3Aphase-c1.1%2Fpolicy-corrections). **If the macOS job there has not passed, C1.1 is not verified on macOS.**
+
+**Speed:** a streak over ten years and ten schedules takes 0.03 s, and series progress 0.02 s. C1 took 0.02 s and 0.01 s.
+
+**Tests that expected the old rules** and were changed:
+
+- `testPastPauseBeforeDuringAndAfterCompletedOccurrences`: completed days in a past pause now count, so two results are 7 instead of 6 and 0.
+- `testLimitAcrossSeveralChangesAStopAndEachKindOfOccurrence`: 6 remain instead of 4, because two days were paused.
+- `testCompletedOccurrenceOnAPausedDayStaysVisible`: a streak of 6 instead of 5.
+- `testOlderCompletionOnAPausedDayCompletesOnlyOne`: a streak of 1 instead of 0.
+- Calls that complete, skip, move or undo now also say which day today is. `testHistoryWithChangesPausesAndUndoMatchesNaiveModel` is split into three parts that can run side by side, with the same 300 histories.
+
+### Remaining limits of C1.1
+
+- **The core cannot know that the user agreed.** `proposeCorrection` changes nothing, and saving its result is the confirmation. The `confirmPast…` operations can still be called directly.
+- **An activity entry holds the state before and after as text,** not in separate fields. Fields for both values, and undo from an entry, are planned for C2.
+- **One correction at a time.** Several can follow each other, each with its own entry.
+- **The plain operations cannot check the limit,** as in C1. The caller uses only occurrences that the engine lists.
+- **More can be used than the limit allows** if a pause is removed after later days were completed. Nothing remains then, and nothing is hidden.
+
+### Files changed in C1.1
+
+- **New:** `LimitCount.swift`, `ProposedCorrection.swift`, `PolicyCorrectionTests.swift`.
+- **Domain:** `Enums` (new errors), `ProjectAndRoutineModels` (one helper), `RecurrenceSchedule` (changing a pause), `RepeatingItem`.
+- **RecurrenceEngine:** `RecurrenceEngine`, `SeriesProgress`, `Timeline`.
+- **Tests:** `RecurrencePropertyTests`, `ReviewDecisionTests`, `ScheduleHistoryTests`, `DataShapeDefectTests`.
+- **Documents:** this report, `domain-model.md`, `architecture.md`, `README.md`.
+
+No dependency, storage or interface was added.
+
+# The original C1 report
+
+What follows describes C1 at `4a08aea`. Statements that C1.1 replaced are marked.
 
 The seven audit defects are fixed. Your schedule history, streaks and completed days now survive schedule changes and pauses.
 
@@ -93,10 +166,10 @@ One more defect was found and fixed during C1. If you moved a day, then changed 
 | Where | Result for `4a08aea` |
 |---|---|
 | **Linux CI**, Swift 6.2.4, in UTC and Tokyo | **138 of 138 pass** in each ([run](https://github.com/YourFavLittyGeek/Calender/actions/runs/51699344762)) |
-| **macOS CI**, in UTC and New York | **Not run yet.** The job is waiting for a GitHub Mac (same run) |
+| **macOS CI**, in UTC and New York | **138 of 138 pass** in each (same run, second attempt; the first found no free GitHub Mac) |
 | Linux in the development container, in UTC, Tokyo, New York and Kiritimati | 138 of 138 pass in each |
 
-So this version is verified on Linux, and not yet on macOS. The version before your review passed on both.
+So this version is verified on Linux and macOS.
 
 What the 138 tests cover, beyond the seven defects and the review decisions:
 
@@ -135,8 +208,8 @@ Three expected something your decisions changed:
 
 These follow from your decisions, but you did not state them:
 
-1. **Missed, skipped and paused days use up a limit.** "10 times" means 10 planned occurrences, not 10 completed ones. In your example nothing was missed, so it does not decide this.
-2. **A day completed during a pause does not count toward the streak.** So a past pause over completed days can shorten a streak. The preview shows it.
+1. *Replaced by C1.1: paused days do not.* **Missed, skipped and paused days use up a limit.** "10 times" means 10 planned occurrences, not 10 completed ones. In your example nothing was missed, so it does not decide this.
+2. *Replaced by C1.1: it counts.* **A day completed during a pause does not count toward the streak.** So a past pause over completed days can shorten a streak. The preview shows it.
 3. **The limit itself can only change with a new series.** Raising 10 to 15 without starting over is not possible yet.
 4. **Two overlapping pauses are refused,** not combined.
 5. **Only a planned change can be replaced,** and only if you ask for it.
@@ -150,7 +223,7 @@ These follow from your decisions, but you did not state them:
 - **Older dates need their time zone.** If the import does not supply it, loading fails with a clear error rather than guessing. Phase C1 has no import screen to ask you.
 - **The interface must show the preview.** The core makes a past pause a separate, deliberate call, but cannot know what the user saw.
 - **Activity entries are returned, not stored.** Nothing is stored yet. Whatever saves the item must save the entry with it.
-- **Other past edits need no confirmation.** Completing, skipping or undoing a single past day can also change a streak, and is not logged yet.
+- *Replaced by C1.1: they need it, and are logged.* **Other past edits need no confirmation.** Completing, skipping or undoing a single past day can also change a streak, and is not logged yet.
 - **`validateForSaving()` must be called by whatever saves.** Nothing saves yet; that is for a later phase.
 - **An operation cannot tell whether its day is one the rule produces.** The caller takes days from the recurrence engine. A record for any other day has no effect.
 - **Some functions still default to the device's time zone:** `isOverdue`, both engines, and older initializers that take an instant. None of them reads saved data. They were like this before, and existing tests use them.
@@ -164,7 +237,7 @@ The storage branch was not touched. When you allow it, `schema/proposed.sql` the
 | Table | Change |
 |---|---|
 | New `taskSchedule` and `routineSchedule` | One row per version: ID, owner, position, `effectiveFrom`, rule, start and `startsNewSeries`. Rule and start are null when stopped. All versions of a series have the same limit. Unique position per owner. Begun versions may not be edited, except to convert an older end date |
-| New `taskPause` and `routinePause` | ID, owner, first day, last day or null. The last day is not before the first. A trigger refuses overlaps. Past pauses may be added, shortened and removed |
+| New `taskPause` and `routinePause` | ID, owner, first day, last day or null. The last day is not before the first. A trigger refuses overlaps. Past pauses may be added, changed and removed |
 | `task`, `routine` | `recurrenceRule`, `recurrenceStart` or `start`, and `recurrenceLegacyEndAt` move into the schedule tables. `routine.isActive` goes |
 | `taskOccurrence`, `routineOccurrence` | Add `scheduleVersionID`, which must belong to the same owner. Undo deletes a row, so this must be allowed |
 | `milestone` | `targetAt` becomes `targetDay`. Add `completedAt`, only when completed |
@@ -173,7 +246,7 @@ The storage branch was not touched. When you allow it, `schema/proposed.sql` the
 | Events and reminders, not in the schema yet | An event has either two instants or two days. A reminder has either a time or an offset |
 
 - `monthlyPosition` is part of the rule's JSON and needs no column.
-- A schedule change writes several rows, so they must be saved in one transaction. A past pause and its activity entry too.
+- A schedule change writes several rows, so they must be saved in one transaction. A past pause or correction and its activity entry too.
 - Counts and remaining occurrences are calculated and need no column.
 - The first version has its owner's ID, so version IDs are unique only within tasks or within routines.
 
