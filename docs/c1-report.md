@@ -78,7 +78,7 @@ What the 122 tests cover, beyond the seven defects:
 
 **Random histories.** 300 simulated half-years of completing, skipping, moving, undoing, pausing, changing and stopping were compared with a separate day-by-day model. Occurrences, their schedule versions and streaks all agree.
 
-**Deliberate faults.** 29 mistakes were put into the code one at a time, such as counting paused days as missed. The tests caught all 29. The first round missed three, which led to four new tests.
+**Deliberate faults.** 29 mistakes were put into the code one at a time, such as counting paused days as missed. The tests caught all 29. The first round missed three, which led to three new tests.
 
 ### Changes to the 70 existing tests
 
