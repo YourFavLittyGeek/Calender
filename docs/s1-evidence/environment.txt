@@ -1,0 +1,13 @@
+Run label: github-vm
+Started: 2026-12-25T00:20:39Z
+Dataset: heavy; parts: reliability; disk cache emptied: 0
+Commit: 68d4fe0c609480b7b4f8024c9b2204fcf93ee2f0 
+macOS: 15.8.3 (24H241)
+Chip: Apple M1 (Virtual); cores: 3; memory: 7 GB; virtual machine: 1
+Xcode: Xcode 16.4 Build version 16F6 
+Swift: swift-driver version: 1.120.5 Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)
+SQLite used by both candidates: 3.43.2 2023-10-10 13:08:14 1b37c146ee9ebb7acd0160c0ab1fd11017a419fa8a3187386ed8cb32b709aapl
+GRDB: version:7.12.1
+version:3
+Low power mode: 
+Finished: 2026-12-25T02:23:47Z

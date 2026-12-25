@@ -1,0 +1,34 @@
+candidate	scale	check	result	seconds	detail
+grdb	heavy	R1-error-at-every-step	PASS	4.5	201 steps; an error at each left all records unchanged
+grdb	heavy	R1-error-during-import	PASS	0.8	
+grdb	heavy	R1-disk-write-fails	PASS	1.0	6 of 6 writes failed: SQLite error 10: disk I/O error - while executing `COMMIT TRANSACTION`
+grdb	heavy	R2-kill-during-writes	PASS	150.8	200 kills, 200 while a write was in progress, 8 of those had already been saved, 167 after at least one confirmed write
+grdb	heavy	R2-kill-during-import	PASS	53.9	20 imports: 16 left nothing, 4 complete, 0 partial
+grdb	heavy	R3-migrate-three-versions	PASS	5.9	53166 records accounted for in 3.0 s, peak memory 127 MB
+grdb	heavy	R3-migrate-legacy-payloads	PASS	2.1	Without a time zone: legacyTimeZoneRequired | Then migrated with New York as the original zone on devices in 7 zones; days kept, clock changes included
+grdb	heavy	R4-error-during-migration	PASS	21.4	4 interruptions, all recovered with 53166 records
+grdb	heavy	R4-kill-at-migration-steps	PASS	18.6	4 interruptions, all recovered with 53166 records
+grdb	heavy	R4-kill-migration-at-random	PASS	131.8	30 kills, 27 before the migration finished, 0 left a store that did not recover
+grdb	heavy	R5-export-import-export	PASS	7.9	53166 records, 16 MB, identical bytes
+grdb	heavy	R6-import-invalid-records	PASS	0.3	3266 read, 3247 stored, 19 set aside in 14 kinds
+grdb	heavy	R7-conflict-two-connections	PASS	0.2	Conflict reported: expected version 1, found 2
+grdb	heavy	R7-conflict-inside-write	PASS	1.2	first saved, second refused (SQLite error 5: database is locked - while executing `BEGIN IMMEDIATE TRANSACTION`), stored "first" at version 2
+grdb	heavy	R7-four-processes	PASS	1.0	conflicts 237 | conflicts 189 | conflicts 167 | conflicts 155 | counter 1000 of 1000, version 1001
+grdb	heavy	R7-cycle-from-two-connections	PASS	1.2	1 saved, refused: ["SQLite error 5: database is locked - while executing `BEGIN IMMEDIATE TRANSACTION`"]
+grdb	heavy	R7-dependency-rules	PASS	0.3	Cycle of four: refused, dependencyCycle(from: 05 | Dependency on own parent: refused, dependencyWithinHierarch | Dependency on own child: refused, dependencyWithinHierarch | Moving a task under one it depends on: refused, dependencyWithinHierarch | Moving a task under itself: refused, parentCycle(taskID: 06B2
+grdb	heavy	R7-dependency-cycle-from-two-connections	PASS	1.1	1 saved, refused: ["SQLite error 5: database is locked - while executing `BEGIN IMMEDIATE TRANSACTION`", "dependencyCycle(from: 02C14153-1F28-4C34-BB43-A3766D60F1E9, to: 026496D9-BE48-433A-9BBD-F2B126D0F267)"]
+grdb	heavy	R7-parent-against-dependency	PASS	0.7	1 saved, refused: ["SQLite error 5: database is locked - while executing `BEGIN IMMEDIATE TRANSACTION`", "dependencyWithinHierarchy(taskID: 026496D9-BE48-433A-9BBD-F2B126D0F267, dependsOnTaskID: 02C14153-1F28-4C34-BB43-A3766D60F1E9)"]
+grdb	heavy	R8-delete-rollback-save	PASS	0.2	
+grdb	heavy	R8-delete-tree	PASS	0.2	201 tasks and 63 dependencies removed, everything else kept
+grdb	heavy	R9-old-payloads	PASS	0.0	Refused without a time zone; stored with one; old end and completions kept as written
+grdb	heavy	R9-time-zones	PASS	0.1	Same local days in 7 zones, across both clock changes
+grdb	heavy	S1-search-equivalence	PASS	9.7	baseline: 2379 2372 2400 2413 3560 2412 2389 6698 2447 0 | folded: 2379 2372 2400 2413 3560 2412 2389 6698 2447 0 | indexed: 2379 2372 2400 2413 3560 2412 2389 6698 2447 0
+grdb	heavy	I1-database-constraints	PASS	0.3	Duplicate task identifier: rejected: UNIQUE constraint failed: task.id | Task in a missing project: rejected: FOREIGN KEY constraint failed | Task under a missing parent: rejected: FOREIGN KEY constraint failed | Task as its own parent: rejected: CHECK constraint failed: parentTaskID <> id | Blank task title: rejected: CHECK constraint failed: trim(title) <> '' | Duplicate dependency: rejected: UNIQUE constraint failed: taskDependency.taskID, taskDependency.dependsOnTaskID | Second record for one occurrence: rejected: UNIQUE constraint failed: occurrence.routineID, occurrence.originalDay | Deleting a project that has tasks: rejected: FOREIGN KEY constraint failed | Parent cycle across two tasks: ACCEPTED
+grdb	heavy	X1-backup-while-writing	PASS	1.2	20 copies restored while another process kept writing
+grdb	heavy	C1-race-to-create	PASS	3.1	25 rounds of 8 processes, 0 problems
+grdb	heavy	C2-race-to-migrate	PASS	3.2	10 rounds of 8 processes, 0 killed, 0 problems
+grdb	heavy	C3-killed-while-initializing	PASS	3.5	10 rounds of 8 processes, 20 killed, 0 problems
+grdb	heavy	C4-schema-changed-before-first-write	PASS	0.3	5 kinds of first use after a schema change, 0 refused
+grdb	heavy	C5-store-from-newer-version	PASS	0.2	An older app refuses to open it
+grdb	heavy	L1-lock-not-used-by-everyone	PASS	1.0	counter 1000
+grdb	heavy	L2-long-lived-context	PASS	0.2	not applicable: values are copies, and every write checks the version
