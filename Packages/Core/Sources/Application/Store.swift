@@ -23,7 +23,7 @@ public enum StoreError: Error, Equatable, Sendable {
     case notInProposal(RecordID)
 }
 
-/// Where the app reads and writes. Which database stands behind it is not decided yet.
+/// Where the app reads and writes. The app uses `Packages/Persistence`, tests and previews `InMemoryStore`.
 ///
 /// - Writing happens only through change sets, each of them all or nothing. Every implementation applies `StoreRules`
 ///   within the same transaction, so that two changes at the same time cannot break a rule together.

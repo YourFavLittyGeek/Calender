@@ -10,11 +10,12 @@ Current plan: [roadmap](docs/DEVELOPMENT_ROADMAP.md) · [testing and CI policy](
 - **Phase 1:** Core Swift Package (`Packages/Core`) with `Domain`, `RecurrenceEngine`, `SchedulingEngine`, `Application`, unit tests, and GitHub Actions macOS CI workflow.
 - **Phase 1.2:** Core repair, merged: [docs/phase-1.2-report.md](docs/phase-1.2-report.md).
 - **Phase C1:** Schedule history, pauses and zone-free days, with the C1.1 policy corrections, awaiting review: [docs/c1-report.md](docs/c1-report.md).
-- **No SwiftUI interface yet:** UI and persistence layers are scheduled for later phases.
+- **No SwiftUI interface yet:** It is scheduled for a later phase.
 
 ## Structure
 
 - `Packages/Core/` — Swift 6.0 package targeting iOS 18 and macOS 15.
+- `Packages/Persistence/` — The database, backups and export ([S1](docs/s1-storage.md)). Uses GRDB. On Linux it needs `libsqlite3-dev`.
   - `Sources/Domain/` — Pure Swift models, validation, dependency and parent cycle detection, and project progress calculation.
   - `Sources/RecurrenceEngine/` — Recurrence expansion that is safe across clock changes and travel, schedule changes, pauses, and routine streaks.
   - `Sources/SchedulingEngine/` — Working hours, available slots, conflict warnings, and non-destructive slot suggestions.

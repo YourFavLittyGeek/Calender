@@ -2,7 +2,7 @@
 
 ## Overview
 
-`Calender` (temporary name) is a local-first, single-user productivity application targeting **iOS 18 / iPadOS 18 / macOS 15** using **Swift 6.0**, **SwiftUI**, and a local database behind repository protocols. SwiftData and GRDB are being evaluated on a separate branch; nothing is decided.
+`Calender` (temporary name) is a local-first, single-user productivity application targeting **iOS 18 / iPadOS 18 / macOS 15** using **Swift 6.0**, **SwiftUI**, and a local SQLite database through GRDB, behind one repository protocol.
 
 ## Module Boundaries
 
@@ -11,6 +11,7 @@
 - **SchedulingEngine:** Computes weekday working-hour windows, merges busy intervals, suggests available slots without mutating state, and detects overlaps.
 - **Application:** How the app reads and changes data ([contracts](c2-contracts.md)): `PlanningRepository`, change sets, history, undo and proposals, with `StoreRules` for every database. `PlanningActions` holds [everything one can do](c3-lifecycle.md). `PlanningLists` and `EntryParser` are [what screens show and what typing means](c4-lists-and-entry.md). Also `PlanningCoordinator`, which suggests times and turns an accepted one into a change set.
 - **InMemoryStore:** A `PlanningRepository` for tests and previews. Not storage.
+- **Persistence** (`Packages/Persistence`): The [real database](s1-storage.md), backups, export and import. The only place that knows GRDB.
 
 All of them import only Foundation. CI builds and tests them on Linux as well as macOS, which enforces this.
 

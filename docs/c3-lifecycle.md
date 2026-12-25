@@ -1,6 +1,6 @@
 # C3: what you can do with tasks, projects and focus
 
-**Status:** built, waiting for your approval to merge. Builds on the [C2 contracts](c2-contracts.md).
+**Status:** merged. Builds on the [C2 contracts](c2-contracts.md).
 
 `PlanningActions` holds every action. Screens, automation and approved suggestions all use it, so a rule exists only once. Each action happens completely or not at all, and one undo reverses all of it. Several steps can be undone one after another.
 

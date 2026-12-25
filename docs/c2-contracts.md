@@ -1,6 +1,6 @@
 # C2: how the app reads and changes data
 
-**Status:** built, waiting for your approval to merge. It decides nothing about the database.
+**Status:** merged. The database behind it is described in [S1](s1-storage.md).
 
 ## In short
 

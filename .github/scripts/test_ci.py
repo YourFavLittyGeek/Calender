@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -91,14 +92,32 @@ class Summary(unittest.TestCase):
 
 class LinuxEvidence(unittest.TestCase):
     def test_classes(self):
-        for outcomes, want in (("success success success success", "verified"), ("failure skipped skipped skipped", "configuration-error"),
-                               ("success failure skipped skipped", "build-failure"), ("success success failure skipped", "test-failure"),
-                               ("success success success failure", "test-failure"), ("success cancelled skipped skipped", "stopped"),
-                               ("success success cancelled skipped", "stopped")):
+        for outcomes, want in (("success success success success success", "verified"), ("failure skipped skipped skipped skipped", "configuration-error"),
+                               ("success failure skipped skipped skipped", "build-failure"), ("success success failure skipped skipped", "test-failure"),
+                               ("success success success failure skipped", "test-failure"), ("success cancelled skipped skipped skipped", "stopped"),
+                               ("success success cancelled skipped skipped", "stopped"),
+                               ("success success success success failure", "test-failure")):
             commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
             done = subprocess.run(["bash", "linux_evidence.sh", commit, *outcomes.split()], capture_output=True, text=True,
                                   env={"PATH": os.environ["PATH"], "RUNNER_TEMP": "/nowhere", "GITHUB_OUTPUT": "/dev/null"})
             self.assertEqual(json.loads(done.stdout.removeprefix("evidence="))["class"], want, outcomes)
+
+    def test_both_packages_are_counted_with_the_same_names_as_on_ios(self):
+        def log(package, *tests):
+            passed = "".join(f"Test Case '{t}' started at x\nTest Case '{t}' passed (0.1 seconds)\n" for t in tests)
+            count = f"Executed {len(tests)} tests, with 0 failures (0 unexpected)\n"
+            return f"PACKAGE {package}\n{passed}Test Suite 'A' passed at x\n\t {count}Test Suite 'All tests' passed at x\n\t {count}"
+        with tempfile.TemporaryDirectory() as folder:
+            for zone in ("utc", "tokyo"):
+                with open(f"{folder}/{zone}.log", "w") as f:
+                    f.write(log("Core", "A.testX", "A.testY") + log("Persistence", "A.testX", "B.testZ", "B.testW"))
+            commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+            done = subprocess.run(["bash", "linux_evidence.sh", commit, *["success"] * 5], capture_output=True, text=True,
+                                  env={"PATH": os.environ["PATH"], "RUNNER_TEMP": folder, "GITHUB_OUTPUT": "/dev/null"})
+        names = ["Core/A.testX", "Core/A.testY", "Persistence/A.testX", "Persistence/B.testZ", "Persistence/B.testW"]
+        for run in json.loads(done.stdout.removeprefix("evidence="))["runs"]:
+            self.assertEqual((run["total"], run["passed"], run["failed"], run["skipped"]), (5, 5, 0, 0))
+            self.assertEqual(run["names"], ios_verify.digest(names))
 
 
 class Fake:
@@ -160,7 +179,7 @@ def leg(**wrong):
 class Leg(unittest.TestCase):
     def test_passes(self):
         e = leg()
-        self.assertEqual((e["class"], e["runs"][0]["names"]), ("verified", ios_verify.digest(["A.testX", "A.testY"])))
+        self.assertEqual((e["class"], e["runs"][0]["names"]), ("verified", ios_verify.digest([f"{p}/A.{t}" for p in ("Core", "Persistence") for t in ("testX", "testY")])))
 
     def test_classes(self):
         def no_boot(_):

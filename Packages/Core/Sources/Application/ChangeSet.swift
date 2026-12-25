@@ -30,6 +30,12 @@ public struct Edit: Equatable, Sendable {
     /// The version the change is based on. Nil means that the record must not exist yet.
     public let basedOn: Version?
 
+    public init(id: RecordID, record: Record?, basedOn: Version?) {
+        self.id = id
+        self.record = record
+        self.basedOn = basedOn
+    }
+
     public static func create(_ value: some Storable) -> Edit {
         Edit(id: value.recordID, record: value.record, basedOn: nil)
     }
@@ -92,12 +98,15 @@ public struct RecordChange: Equatable, Sendable {
     public let stateBefore: UUID?
     public let stateAfter: UUID?
 
-    public init(id: RecordID, before: Record?, after: Record?, stateBefore: UUID?, stateAfter: UUID?) {
+    public init(
+        id: RecordID, before: Record?, after: Record?, stateBefore: UUID?, stateAfter: UUID?, isErased: Bool = false
+    ) {
         self.id = id
         self.before = before
         self.after = after
         self.stateBefore = stateBefore
         self.stateAfter = stateAfter
+        self.isErased = isErased
     }
 }
 

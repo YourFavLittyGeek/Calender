@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds Packages/Core for iOS and runs its tests in an iPhone simulator.
+"""Builds the packages for iOS and runs their tests in an iPhone simulator.
 
 Every outcome gets a class. Only "verified" is a success:
   configuration-error, simulator-unavailable, build-failure, test-failure, verified
@@ -16,8 +16,11 @@ import subprocess
 import sys
 import time
 
-MODULES = ["Domain", "RecurrenceEngine", "SchedulingEngine", "Application"]
-SCHEME = "Core-Package"
+# Xcode names the scheme of a package with only one product after the package itself.
+PACKAGES = {
+    "Core": ("Core-Package", ["Domain", "RecurrenceEngine", "SchedulingEngine", "Application"]),
+    "Persistence": ("Persistence", ["Persistence"]),
+}
 NO_DESTINATION = re.compile(
     r"Unable to find a (device|destination) matching|is not installed\. |Unable to boot|"
     r"Failed to boot|CoreSimulatorService connection|Simulator device failed to (boot|launch)", re.I)
@@ -125,76 +128,95 @@ def boot(udid):
     raise Stop("simulator-unavailable", "the simulator did not start in two tries")
 
 
-def build(kind, arguments, work):
-    code, lines = stream(["xcodebuild", *arguments, "-scheme", SCHEME, "-derivedDataPath", work])
+def build(kind, package, arguments, work):
+    code, lines = stream(["xcodebuild", *arguments, "-scheme", PACKAGES[package][0], "-derivedDataPath", work])
     if code != 0:
         text = "".join(l for _, l in lines)
         compiler = re.search(r"\.swift:\d+:\d+: error:", text)
         if not compiler and NO_DESTINATION.search(text):
             raise Stop("simulator-unavailable", first_errors(lines))
-        raise Stop("build-failure", f"{kind}: {first_errors(lines)}")
+        raise Stop("build-failure", f"{package}, {kind}: {first_errors(lines)}")
 
 
-def check_minimum(e, work):
+def check_minimum(e, works):
     """Reads the system the compiled code was really made for."""
     seen = set()
-    for module in MODULES:
-        files = glob.glob(f"{work}/Build/Products/*-iphoneos/{module}.o")
-        if len(files) != 1:
-            raise Stop("build-failure", f"{module} was not built for iPhone")
-        shown = out("xcrun", "vtool", "-show-build", files[0])
-        seen.add(tuple(re.search(rf"^\s*{key} (\S+)", shown, re.M)[1] for key in ("platform", "minos", "sdk")))
+    for package, (_, modules) in PACKAGES.items():
+        for module in modules:
+            files = glob.glob(f"{works[package]}/Build/Products/*-iphoneos/{module}.o")
+            if len(files) != 1:
+                raise Stop("build-failure", f"{module} was not built for iPhone")
+            shown = out("xcrun", "vtool", "-show-build", files[0])
+            seen.add(tuple(re.search(rf"^\s*{key} (\S+)", shown, re.M)[1] for key in ("platform", "minos", "sdk")))
     e["binary"] = sorted(" ".join(s) for s in seen)
     if e["binary"] != [f"IOS 18.0 {e['sdk']}"]:
         raise Stop("build-failure", f"unexpected target: {e['binary']}")
 
 
-def run_tests(e, a, udid, zone, work):
-    bundle = os.path.join(a.results, zone.replace("/", "-") + ".xcresult")
-    code, lines = stream(["xcodebuild", "test-without-building", "-scheme", SCHEME,
+def run_package(a, udid, zone, package, work):
+    """Runs the tests of one package. Returns the result, the names of the tests, and why it failed or nothing."""
+    os.chdir(f"../{package}")
+    bundle = os.path.join(a.results, f"{package}-{zone.replace('/', '-')}.xcresult")
+    code, lines = stream(["xcodebuild", "test-without-building", "-scheme", PACKAGES[package][0],
                           "-destination", f"id={udid}", "-derivedDataPath", work,
                           "-parallel-testing-enabled", "NO", "-resultBundlePath", bundle],
                          {"TEST_RUNNER_TZ": zone})
     read = ["xcrun", "xcresulttool", "get", "test-results"]
     summary = out(*read, "summary", "--path", bundle, check=False) if os.path.exists(bundle) else ""
-    r = {"zone": zone, "exit": code}
-    e["runs"].append(r)
+    where = f"{package}, {zone}"
     if not summary:
         kind = "simulator-unavailable" if NO_DESTINATION.search("".join(l for _, l in lines)) else "test-failure"
-        raise Stop(kind, f"{zone}: no result was produced. {first_errors(lines)}")
+        return {"exit": code}, [], (kind, f"{where}: no result was produced. {first_errors(lines)}")
     s = json.loads(summary)
     names = test_names(json.loads(out(*read, "tests", "--path", bundle)))
     device = s["devicesAndConfigurations"][0]["device"]
-    r.update(total=s["totalTestCount"], passed=s["passedTests"], failed=s["failedTests"],
-             skipped=s["skippedTests"], result=s["result"], names=digest(names), listed=len(names),
-             device=device.get("modelName") or device["deviceName"], platform=device["platform"],
-             os=device["osVersion"], offset=observed_offset(lines), expected_offset=expected_offset(zone))
+    r = dict(exit=code, total=s["totalTestCount"], passed=s["passedTests"], failed=s["failedTests"],
+             skipped=s["skippedTests"], device=device.get("modelName") or device["deviceName"],
+             platform=device["platform"], os=device["osVersion"], offset=observed_offset(lines))
+    problem = None
     if code != 0 or s["result"] != "Passed" or s["failedTests"]:
         failures = [f.get("testIdentifierString") or f["testName"] for f in s.get("testFailures", [])]
-        raise Stop("test-failure", f"{zone}: {s['failedTests']} failed: {', '.join(failures[:10])}")
-    if s["totalTestCount"] == 0 or s["passedTests"] != s["totalTestCount"] or len(names) != s["totalTestCount"]:
-        raise Stop("test-failure", f"{zone}: not every test ran: {r}")
-    if r["os"] != a.runtime or r["device"] != a.device or r["platform"] != "iOS Simulator":
-        raise Stop("configuration-error", f"ran on {r['device']}, {r['platform']} {r['os']}")
+        problem = "test-failure", f"{where}: {s['failedTests']} failed: {', '.join(failures[:10])}"
+    elif s["totalTestCount"] == 0 or s["passedTests"] != s["totalTestCount"] or len(names) != s["totalTestCount"]:
+        problem = "test-failure", f"{where}: not every test ran: {r}, {len(names)} names"
+    elif r["os"] != a.runtime or r["device"] != a.device or r["platform"] != "iOS Simulator":
+        problem = "configuration-error", f"ran on {r['device']}, {r['platform']} {r['os']}"
+    return r, [f"{package}/{n}" for n in names], problem
+
+
+def run_tests(e, a, udid, zone, works):
+    """One row of evidence for all packages together. Runs the second package also if the first one fails."""
+    found = [run_package(a, udid, zone, package, works[package]) for package in PACKAGES]
+    results = [r for r, _, _ in found]
+    row = {**results[0], "zone": zone, "expected_offset": expected_offset(zone)}
+    for key in ("total", "passed", "failed", "skipped"):
+        row[key] = sum(r.get(key, 0) for r in results)
+    row["names"] = digest([n for _, names, _ in found for n in names])
+    e["runs"].append(row)
+    for _, _, problem in found:
+        if problem:
+            raise Stop(*problem)
 
 
 def verify(a, e):
-    work = os.path.join(os.path.abspath(a.results), "..", "derived")
     os.makedirs(a.results, exist_ok=True)
     a.results = os.path.abspath(a.results)
+    works = {package: os.path.join(a.results, "..", f"derived-{package}") for package in PACKAGES}
     os.chdir(a.source)
     check_source(e, a.commit)
     check_tools(e, a)
     udid = find_simulator(a)
     os.chdir("Packages/Core")
-    stream(["xcodebuild", "-list"])
-    build("iPhone", ["build", "-destination", "generic/platform=iOS", "CODE_SIGNING_ALLOWED=NO"], work)
-    check_minimum(e, work)
-    build("simulator", ["build-for-testing", "-destination", f"id={udid}"], work)
+    for package in PACKAGES:
+        os.chdir(f"../{package}")
+        stream(["xcodebuild", "-list"])
+        build("iPhone", package, ["build", "-destination", "generic/platform=iOS", "CODE_SIGNING_ALLOWED=NO"], works[package])
+        build("simulator", package, ["build-for-testing", "-destination", f"id={udid}"], works[package])
+    check_minimum(e, works)
     e["build"] = "passed"
     e["boot_tries"] = boot(udid)
     for zone in a.zones.split(","):
-        run_tests(e, a, udid, zone, work)
+        run_tests(e, a, udid, zone, works)
 
 
 def main():
