@@ -321,6 +321,13 @@ final class DatabaseStoreTests: XCTestCase {
         let first = try await measure("Today, first time") { try await lists.today(at: moment) }
         let second = try await measure("Today, again") { try await lists.today(at: moment) }
         XCTAssertEqual(first, second)
+        let hours = WorkingHoursRule.defaultMondayToFriday.map { Edit.create($0) }
+        try await store.apply(ChangeSet(action: "x", edits: hours, at: now))
+        let times = try await measure("suggest times") { try await lists.suggestTimes(for: tasks[5].id, duration: 3_600, at: moment) }
+        XCTAssertFalse(times.suggestions.isEmpty)
+        _ = try await measure("next reminders") {
+            try await ReminderPlanner(store).next(defaults: ReminderDefaults(deadlineOffset: -3_600, remindsOfRoutines: true), at: moment)
+        }
         var changed = try await store.find(TaskItem.self, tasks[5].id)!
         changed.value.title = "Changed"
         try await measure("save one task") { try await store.apply(ChangeSet(action: "test", edits: [.update(changed)], at: now)) }
@@ -329,6 +336,6 @@ final class DatabaseStoreTests: XCTestCase {
         let data = try await measure("export") { try await store.export() }
         let other = try DatabaseStore(directory: makeTestDirectory())
         let entry = try await measure("import") { try await other.importRecords(from: data, at: now) }
-        XCTAssertEqual(entry?.changes.count, 10_021)
+        XCTAssertEqual(entry?.changes.count, 10_021 + hours.count)
     }
 }

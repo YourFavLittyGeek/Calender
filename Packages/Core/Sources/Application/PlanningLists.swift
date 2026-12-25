@@ -132,7 +132,7 @@ public struct TaskList: Equatable, Sendable {
 /// The lists that screens show. Reads only. To stay current, read again after `PlanningRepository.changes()`.
 public struct PlanningLists: Sendable {
     let store: any PlanningRepository
-    private let firstWeekday: Weekday
+    let firstWeekday: Weekday
 
     public init(_ store: any PlanningRepository, firstWeekday: Weekday = .monday) {
         self.store = store
