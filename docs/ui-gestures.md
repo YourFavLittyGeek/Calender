@@ -54,7 +54,7 @@ an occurrence moves only that occurrence, keeping its time.
 - Thresholds are custom constants in one place (`SwipeThresholds` /
   `SwipeMotion` in `SwipeActions.swift`), tuned together on a device:
   engage after 12pt of clearly horizontal travel, short at 72pt, long
-  at 168pt, with 10pt of hysteresis so the tier does not flicker on a
+  at 128pt, with 10pt of hysteresis so the tier does not flicker on a
   boundary. Release is velocity-aware: the projected end
   (release point blended toward the gesture's predicted end) decides
   the tier, so a quick flick past the short threshold commits short
@@ -145,7 +145,7 @@ engage distance and the axis ratio, in `SwipeThresholds` and
 | Gesture | Where | Does | Status |
 |---|---|---|
 | Horizontal swipe | Rooms (not starting on a Today card) | Page Areas ↔ Today ↔ Calendar | Implemented |
-| Tap labelled bar | Bottom | Jump to a room (the discoverable path) | Implemented |
+| Tap tab bar | Bottom | Jump to a room (the discoverable path); swipe and tap drive the same selection, so the filled capsule, dots and whisper stay in sync | Implemented |
 | Short swipe left | Today card | Complete / Reopen | Implemented |
 | Long swipe left | Today card | Focus | Implemented |
 | Short swipe right | Today card | Reschedule to tomorrow | Implemented |

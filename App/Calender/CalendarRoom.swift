@@ -2,11 +2,10 @@ import SwiftUI
 import Domain
 import Application
 
-/// The calendar: an odometer hero for the visible period, a spiral-bound
-/// desk pad you can flip by dragging its top edge or with the chevrons,
-/// month grid with area dots and milestone badges, a week timeline with
-/// hatched off-hours and conflict marks, and an unscheduled tray whose
-/// suggested slots come from the real scheduling engine.
+/// The calendar, styled after the reference: a quiet centered hero
+/// number, a spiral-bound pad whose page peels up over the rings to the
+/// next month, icon tiles on days that have something on them, and an
+/// Upcoming list below. Week mode keeps the hourly timeline.
 struct CalendarRoom: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,125 +15,172 @@ struct CalendarRoom: View {
         case week = "Week"
     }
 
+    enum UpcomingSort: String {
+        case byDate = "By date"
+        case byArea = "By area"
+    }
+
+    /// Page-peel constants, named so the feel can be tuned in one place.
+    private enum Peel {
+        static let duration: Double = 0.75
+        /// Release past this share of the page height completes the flip.
+        static let commitFraction: CGFloat = 0.35
+        static let curlHeight: CGFloat = 56
+    }
+
     /// Settings → Default calendar mode; changes are remembered for
     /// "Last used".
     @State private var mode = AppSettings.calendarMode.mode
     private var preferences = AppPreferences()
     @State private var visibleMonth = LocalDay(containing: Date(), in: .current).firstOfMonth
     @State private var selectedDay = LocalDay(containing: Date(), in: .current)
-    @State private var showsAllMonth = false
-    /// Vertical drag on the pad, for the page-peel transform.
-    @State private var peel: CGFloat = 0
+    @State private var upcomingSort = UpcomingSort.byDate
+    /// Page peel: 0 = page flat, 1 = page fully peeled away.
+    @State private var peelProgress: CGFloat = 0
+    @State private var peelDirection = 1
+    @State private var peelActive = false
+    /// Invalidates a scheduled peel completion when the flip is reversed
+    /// or interrupted by a mode switch.
+    @State private var peelGeneration = 0
+    @State private var padHeight: CGFloat = 400
+    /// Year jump: nil = month page showing; a year = the 12-month grid
+    /// for that year replaces the page inside the pad.
+    @State private var yearJumpYear: Int?
+    /// Crossfade for far month jumps from the year grid.
+    @State private var padOpacity: Double = 1
+    /// Add-on-day capture, pre-dated to `captureDay`.
+    @State private var captureDay = LocalDay(containing: Date(), in: .current)
+    @State private var showsCapture = false
     @Namespace private var segmentNamespace
+
+    private var reduceAnimation: Bool { reduceMotion || AppSettings.reduceAnimation }
 
     var body: some View {
         RoomFrame(title: "Calendar") {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     hero
                     pad
-                    dayList
+                        .opacity(padOpacity)
+                    if mode == .month {
+                        addOnDayButton
+                        upcoming
+                    } else {
+                        dayList
+                    }
                     unscheduledTray
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
         }
+        .sheet(isPresented: $showsCapture) {
+            AddTaskSheet(plansToday: false, initialDay: captureDay)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .onChange(of: mode) { _, newMode in
+            yearJumpYear = nil
             UserDefaults.standard.set(newMode.rawValue, forKey: AppSettings.lastCalendarModeKey)
         }
     }
 
     // MARK: Hero
+    //
+    // Centered and quiet, as in the reference: one huge number, a gray
+    // subtitle, nothing else competing. Today and the Month/Week switch
+    // sit small at the top corners.
 
     private var periodRange: (start: LocalDay, end: LocalDay) {
         switch mode {
         case .month:
-            let start = visibleMonth
-            return (start, start.addingMonths(1).adding(days: -1))
+            return (visibleMonth, visibleMonth.addingMonths(1).adding(days: -1))
         case .week:
             let start = selectedDay.startOfWeek(firstWeekday: preferences.resolvedFirstWeekday)
             return (start, start.adding(days: 6))
         }
     }
 
-    private var periodTaskCount: Int {
+    /// Open tasks dated in the visible period. In the current month only
+    /// today onward counts — "remaining", as in the reference.
+    private var heroCount: Int {
         let range = periodRange
+        let floor = visibleMonth == model.todayDay.firstOfMonth && mode == .month
+            ? model.todayDay : range.start
         var ids = Set<UUID>()
-        for row in model.allTasks {
-            let task = row.task
-            if let planned = task.plannedDay, planned >= range.start, planned <= range.end {
-                ids.insert(task.id)
-            }
-            if let deadline = task.deadline, deadline.day >= range.start, deadline.day <= range.end {
-                ids.insert(task.id)
+        for row in model.allTasks where !row.task.isCompleted {
+            for day in [row.task.plannedDay, row.task.deadline?.day].compactMap({ $0 })
+            where day >= floor && day <= range.end {
+                ids.insert(row.task.id)
             }
         }
         return ids.count
     }
 
-    private var periodHours: Double {
-        let range = periodRange
-        let start = range.start.start(in: .current)
-        let end = range.end.adding(days: 1).start(in: .current)
-        let seconds = model.workBlocks
-            .filter { $0.startDate >= start && $0.startDate < end }
-            .reduce(0.0) { $0 + $1.duration }
-        return seconds / 3600
+    private var heroSubtitle: String {
+        switch mode {
+        case .week:
+            return "Due this week"
+        case .month:
+            if visibleMonth == model.todayDay.firstOfMonth {
+                return "Remaining this month"
+            }
+            let name = visibleMonth.start(in: .current)
+                .formatted(.dateTime.month(.wide))
+            return visibleMonth > model.todayDay.firstOfMonth
+                ? "Due in \(name)" : "Open in \(name)"
+        }
     }
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                OdometerNumber(value: Double(periodTaskCount))
-                    .font(.system(.title, design: .monospaced).weight(.semibold))
-                Text("tasks")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Text("·").foregroundStyle(.secondary)
-                OdometerNumber(
-                    value: periodHours,
-                    fractionDigits: periodHours.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 1
-                )
-                .font(.system(.title3, design: .monospaced).weight(.medium))
-                .foregroundStyle(.secondary)
-                Text("h planned")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+        VStack(spacing: 2) {
+            HStack {
                 Button("Today") { goToToday() }
                     .accessibilityLabel("Go to today")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                     .buttonStyle(.plain)
-            }
-            HStack(spacing: 12) {
-                segmentedControl
                 Spacer(minLength: 0)
-                Text(periodLabel)
-                    .font(.caption.monospaced())
+                segmentedControl
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                OdometerNumber(value: Double(heroCount))
+                    .font(.system(size: 46, weight: .bold))
+                    .tracking(-0.5)
+                Text(heroCount == 1 ? "task" : "tasks")
+                    .font(.title3.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            .frame(maxWidth: .infinity)
+            .clipped()
+            Text(heroSubtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .contentTransition(.opacity)
         }
-        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: heroSubtitle)
     }
 
     private var periodLabel: String {
-        switch mode {
-        case .month: visibleMonth.monthText
-        case .week:
-            "\(periodRange.start.shortText) – \(periodRange.end.shortText)"
-        }
+        "\(periodRange.start.shortText) – \(periodRange.end.shortText)"
     }
 
+    /// Small and gray, so the pad stays the picture.
     private var segmentedControl: some View {
         HStack(spacing: 2) {
             ForEach(Mode.allCases, id: \.self) { item in
                 Button {
+                    finishPeelInstantly()
                     withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
                         mode = item
                         if item == .month {
@@ -143,14 +189,17 @@ struct CalendarRoom: View {
                     }
                 } label: {
                     Text(item.rawValue)
-                        .font(.subheadline.weight(mode == item ? .semibold : .medium))
-                        .foregroundStyle(mode == item ? Color.page : Color.primary)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 34)
+                        .font(.footnote.weight(mode == item ? .semibold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(mode == item ? Color.primary : Color.secondary)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
                         .background {
                             if mode == item {
                                 Capsule()
-                                    .fill(Color.primary)
+                                    .fill(Color.elevated)
+                                    .shadow(color: .black.opacity(0.10), radius: 4, y: 1)
                                     .matchedGeometryEffect(id: "calendar-mode", in: segmentNamespace)
                             }
                         }
@@ -161,163 +210,626 @@ struct CalendarRoom: View {
                 .accessibilityAddTraits(mode == item ? .isSelected : [])
             }
         }
-        .padding(3)
-        .background(Color.card, in: Capsule())
-        .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
+        .padding(2)
+        .background(Color.pill, in: Capsule())
     }
 
     // MARK: The pad
 
     private var pad: some View {
-        ZStack {
-            // Stacked pages behind the pad.
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.cardHover)
-                .offset(y: 14)
-                .scaleEffect(x: 0.965, y: 1)
-                .opacity(0.55)
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.cardHover)
-                .offset(y: 7)
-                .scaleEffect(x: 0.982, y: 1)
-                .opacity(0.8)
-
-            VStack(spacing: 12) {
-                padHeader
-                weekdayHeader
-                if mode == .month {
-                    monthGrid
-                } else {
-                    weekStrip
-                    timeline
+        ZStack(alignment: .top) {
+            // Two stacked page edges under the pad, slightly inset, as
+            // in the reference — paper depth, not a drop-shadow cartoon.
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color.paperBottom)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Color.paperBorder, lineWidth: 1)
                 }
+                .offset(y: 9)
+                .scaleEffect(x: 0.972, y: 1)
+                .opacity(0.65)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color.paperBottom)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Color.paperBorder, lineWidth: 1)
+                }
+                .offset(y: 5)
+                .scaleEffect(x: 0.986, y: 1)
+                .opacity(0.9)
+
+            if mode == .month, let yearJumpYear {
+                yearPad(year: yearJumpYear)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            } else if mode == .month {
+                monthPad
+                    .transition(.opacity)
+            } else {
+                weekPad
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 22)
-            .padding(.bottom, 16)
-            .background(Color.elevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(Color.hairline, lineWidth: 1)
-            }
-            .overlay(alignment: .top) { spiralRings }
-            .shadow(color: .black.opacity(0.14), radius: 16 + abs(peel) / 6, x: 0, y: 8)
-            .rotation3DEffect(
-                .degrees(reduceMotion ? 0 : Double(max(-16, min(16, peel / 9)))),
-                axis: (x: 1, y: 0, z: 0),
-                anchor: .top,
-                perspective: 0.55
-            )
-            .offset(y: reduceMotion ? 0 : peel * 0.22)
-            .scaleEffect(reduceMotion ? 1 : 1 - min(abs(peel), 140) / 2600)
-            .opacity(1 - min(abs(peel), 220) / 900)
         }
-        .padding(.top, 12)
-        .padding(.bottom, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
     }
 
-    /// Spiral rings through punched holes along the top edge.
-    private var spiralRings: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<9, id: \.self) { _ in
-                VStack(spacing: 2) {
-                    Capsule()
-                        .strokeBorder(Color.hairlineStrong, lineWidth: 2.5)
-                        .frame(width: 9, height: 24)
-                    Circle()
-                        .fill(Color.page)
-                        .overlay { Circle().strokeBorder(Color.hairline, lineWidth: 1) }
-                        .frame(width: 8, height: 8)
-                }
-                .frame(maxWidth: .infinity)
+    /// The month pad with the page peel: the next month's page sits
+    /// underneath, the current page is clipped from the bottom as the
+    /// fold rises, and a blank page-back curl rides the fold line.
+    private var monthPad: some View {
+        ZStack(alignment: .top) {
+            if peelActive {
+                padPage(month: peelDirection > 0 ? visibleMonth.addingMonths(1) : visibleMonth,
+                        interactive: false)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+            padPage(month: peelDirection > 0 || !peelActive
+                        ? visibleMonth : visibleMonth.addingMonths(-1),
+                    interactive: !peelActive)
+                .clipShape(Rectangle().inset(by: EdgeInsets(
+                    top: 0, leading: 0, bottom: clipBottom, trailing: 0
+                )))
+                .allowsHitTesting(!peelActive)
+            if peelActive, peelProgress > 0.01, peelProgress < 0.99 {
+                curl
+            }
+            spiralRings
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { padHeight = proxy.size.height }
+                    .onChange(of: proxy.size.height) { _, height in padHeight = height }
             }
         }
-        .padding(.horizontal, 18)
-        .offset(y: -13)
+        .gesture(pageDrag)
+        .accessibilityHint("Drag up or down to flip the page")
+    }
+
+    private var clipBottom: CGFloat {
+        guard peelActive else { return 0 }
+        return (peelDirection > 0 ? peelProgress : 1 - peelProgress) * padHeight
+    }
+
+    /// The blank back of the turning page: a soft white cylinder with a
+    /// shadow under it. Theme colors, so dark mode peels dark paper.
+    private var curl: some View {
+        let foldY = padHeight - clipBottom
+        return RoundedRectangle(cornerRadius: Peel.curlHeight / 2, style: .continuous)
+            .fill(LinearGradient(
+                colors: [
+                    Color.primary.opacity(0.08),
+                    Color.paperTop,
+                    Color.paperBottom,
+                    Color.primary.opacity(0.13),
+                ],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .frame(height: Peel.curlHeight)
+            .padding(.horizontal, 2)
+            .scaleEffect(y: 0.55 + 0.45 * sin(peelProgress * .pi), anchor: .center)
+            .shadow(color: .black.opacity(0.16), radius: 14, y: 12)
+            .offset(y: foldY - Peel.curlHeight / 2)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var weekPad: some View {
+        ZStack(alignment: .top) {
+            VStack(spacing: 10) {
+                padHeader(month: nil)
+                weekdayHeader
+                weekStrip
+                timeline
+            }
+            .clipped()
+            .padding(.horizontal, 16)
+            .padding(.top, 20)
+            .padding(.bottom, 16)
+            .modifier(PaperSurface())
+            spiralRings
+        }
+        .accessibilityHint("Drag the pad header up or down to flip the page")
+    }
+
+    /// Paper surface: vertical gradient, warm 1pt border, top inner
+    /// highlight, layered ambient shadows.
+    private struct PaperSurface: ViewModifier {
+        func body(content: Content) -> some View {
+            content
+                .background {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [Color.paperTop, Color.paperBottom],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Color.paperBorder, lineWidth: 1)
+                }
+                .overlay(alignment: .top) {
+                // Inner highlight where light catches the top edge.
+                LinearGradient(
+                    colors: [Color.white.opacity(0.55), Color.white.opacity(0)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .frame(height: 14)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .allowsHitTesting(false)
+            }
+                .shadow(color: .black.opacity(0.07), radius: 18, y: 10)
+                .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        }
+    }
+
+    /// One month page of the pad.
+    private func padPage(month: LocalDay, interactive: Bool) -> some View {
+        VStack(spacing: 8) {
+            padHeader(month: month, interactive: interactive)
+            weekdayHeader
+            monthGrid(month: month)
+        }
+        .clipped()
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+        .modifier(PaperSurface())
+    }
+
+    /// Metal spiral rings: horizontal gradient (dark edge, bright
+    /// highlight, mid gray) so each ring catches light like wire, with
+    /// a punched hole in the paper under it.
+    private var spiralRings: some View {
+        ZStack(alignment: .top) {
+            HStack(spacing: 0) {
+                ForEach(0..<11, id: \.self) { _ in
+                    Circle()
+                        .fill(Color.punchHole)
+                        .frame(width: 5, height: 5)
+                        .overlay {
+                            Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
+                        }
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 20)
+            .offset(y: 7)
+            HStack(spacing: 0) {
+                ForEach(0..<11, id: \.self) { _ in
+                    Capsule()
+                        .fill(LinearGradient(
+                            colors: [
+                                Color(red: 0.32, green: 0.32, blue: 0.35),
+                                Color(red: 0.78, green: 0.78, blue: 0.82),
+                                Color.white,
+                                Color(red: 0.55, green: 0.55, blue: 0.59),
+                                Color(red: 0.28, green: 0.28, blue: 0.31),
+                            ],
+                            startPoint: .leading, endPoint: .trailing
+                        ))
+                        .overlay {
+                            Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
+                        }
+                        .frame(width: 7, height: 19)
+                        .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1.5)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 20)
+            .offset(y: -9)
+        }
         .accessibilityHidden(true)
     }
 
-    private var padHeader: some View {
-        HStack(spacing: 8) {
+    private func padHeader(month: LocalDay?, interactive: Bool = true) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if let month {
+                let date = month.start(in: .current)
+                Button {
+                    finishPeelInstantly()
+                    withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
+                        yearJumpYear = month.year
+                    }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(date.formatted(.dateTime.month(.wide)))
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .minimumScaleFactor(0.7)
+                            .layoutPriority(1)
+                        Text(date.formatted(.dateTime.year()))
+                            .font(.system(size: 17, weight: .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 38)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!interactive)
+                .accessibilityIdentifier("Year jump")
+                .accessibilityLabel("\(month.monthText), jump to a month")
+                Spacer(minLength: 0)
+            } else {
+                Text(periodLabel)
+                    .font(.system(size: 17, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.7)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+            }
             Button {
                 flip(-1)
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.body.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 38)
+                    .alignmentGuide(.firstTextBaseline) { dimensions in
+                        dimensions[VerticalAlignment.center] + 6
+                    }
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(!interactive)
             .accessibilityLabel(mode == .month ? "Previous month" : "Previous week")
-
-            Text(mode == .month ? visibleMonth.monthText : periodLabel)
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .contentTransition(.numericText())
-                .accessibilityAddTraits(.isHeader)
 
             Button {
                 flip(1)
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.body.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 38)
+                    .alignmentGuide(.firstTextBaseline) { dimensions in
+                        dimensions[VerticalAlignment.center] + 6
+                    }
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(!interactive)
             .accessibilityLabel(mode == .month ? "Next month" : "Next week")
         }
-        .contentShape(Rectangle())
-        .gesture(pageDrag)
-        .accessibilityHint("Drag up or down to flip the page")
+        .frame(maxWidth: .infinity)
+        .frame(height: 38)
+        .clipped()
+        .accessibilityElement(children: .contain)
+        // Week mode flips from the header only, so the timeline scrolls.
+        .gesture(pageDrag, including: month == nil ? .all : .none)
     }
 
-    /// Dragging the pad's top edge flips the page, with the peel transform
-    /// following the finger. The chevrons do the same for anyone who
-    /// cannot or does not want to drag.
+    /// Dragging the pad vertically peels the page with the finger: up is
+    /// next month, down is previous. Release past the commit share (or
+    /// flick) completes it; anything else springs back.
     private var pageDrag: some Gesture {
-        DragGesture(minimumDistance: 18)
+        DragGesture(minimumDistance: 24)
             .onChanged { value in
+                guard mode == .month, !reduceAnimation else { return }
                 guard abs(value.translation.height) > abs(value.translation.width) else { return }
-                peel = value.translation.height
+                let direction = value.translation.height < 0 ? 1 : -1
+                if !peelActive || direction != peelDirection {
+                    peelGeneration += 1
+                    peelDirection = direction
+                    peelActive = true
+                }
+                peelProgress = min(1, abs(value.translation.height) / max(padHeight, 1))
             }
             .onEnded { value in
-                let predicted = value.predictedEndTranslation.height
-                if predicted < -70 {
-                    flip(1)
-                } else if predicted > 70 {
-                    flip(-1)
+                if mode == .week {
+                    let predicted = value.predictedEndTranslation.height
+                    if predicted < -70 { flip(1) } else if predicted > 70 { flip(-1) }
+                    return
+                }
+                guard peelActive else { return }
+                let predicted = abs(value.predictedEndTranslation.height) / max(padHeight, 1)
+                if peelProgress >= Peel.commitFraction || predicted >= 0.6 {
+                    animatePeel(to: 1, commit: true)
                 } else {
-                    withAnimation(Motion.page(reduceMotion: reduceMotion)) { peel = 0 }
+                    animatePeel(to: 0, commit: false)
                 }
             }
     }
 
     private func flip(_ direction: Int) {
-        withAnimation(Motion.page(reduceMotion: reduceMotion)) {
-            peel = 0
-            switch mode {
-            case .month:
-                visibleMonth = visibleMonth.addingMonths(direction)
-                if selectedDay.firstOfMonth != visibleMonth {
-                    selectedDay = model.todayDay.firstOfMonth == visibleMonth
-                        ? model.todayDay
-                        : visibleMonth
-                }
-            case .week:
+        if mode == .week {
+            withAnimation(Motion.page(reduceMotion: reduceMotion)) {
                 selectedDay = selectedDay.adding(days: 7 * direction)
                 visibleMonth = selectedDay.firstOfMonth
             }
-            showsAllMonth = false
+            return
+        }
+        if reduceAnimation {
+            peelGeneration += 1
+            peelActive = false
+            peelProgress = 0
+            withAnimation(.easeInOut(duration: 0.2)) { applyMonth(direction) }
+            return
+        }
+        if peelActive {
+            // Tapping back mid-peel reverses it; tapping on is ignored.
+            if direction != peelDirection {
+                animatePeel(to: 0, commit: false)
+            }
+            return
+        }
+        peelDirection = direction
+        peelActive = true
+        peelProgress = 0
+        animatePeel(to: 1, commit: true)
+    }
+
+    private func animatePeel(to target: CGFloat, commit: Bool) {
+        peelGeneration += 1
+        let generation = peelGeneration
+        let direction = peelDirection
+        let distance = abs(target - peelProgress)
+        withAnimation(.easeInOut(duration: Peel.duration * Double(max(distance, 0.15)))) {
+            peelProgress = target
+        }
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + Peel.duration * Double(max(distance, 0.15)) + 0.03
+        ) {
+            guard generation == peelGeneration else { return }
+            if commit { applyMonth(direction) }
+            peelActive = false
+            peelProgress = 0
+        }
+    }
+
+    /// A mode switch mid-peel lands the flip first, instantly.
+    private func finishPeelInstantly() {
+        guard peelActive else { return }
+        peelGeneration += 1
+        if peelProgress >= Peel.commitFraction {
+            applyMonth(peelDirection)
+        }
+        peelActive = false
+        peelProgress = 0
+    }
+
+    private func applyMonth(_ direction: Int) {
+        visibleMonth = visibleMonth.addingMonths(direction)
+        if selectedDay.firstOfMonth != visibleMonth {
+            selectedDay = model.todayDay.firstOfMonth == visibleMonth
+                ? model.todayDay
+                : visibleMonth
         }
     }
 
     private func goToToday() {
+        finishPeelInstantly()
+        yearJumpYear = nil
         withAnimation(Motion.page(reduceMotion: reduceMotion)) {
             selectedDay = model.todayDay
             visibleMonth = model.todayDay.firstOfMonth
-            showsAllMonth = false
         }
+    }
+
+    // MARK: Year jump
+    //
+    // Tapping the month name swaps the page inside the pad for twelve
+    // mini months, so a far month is one tap instead of many peels.
+
+    /// Open tasks dated in a month, counted exactly as the hero counts
+    /// the visible month (current month: today onward).
+    private func openTaskCount(inMonthStarting month: LocalDay) -> Int {
+        let end = month.addingMonths(1).adding(days: -1)
+        let floor = month == model.todayDay.firstOfMonth ? model.todayDay : month
+        var ids = Set<UUID>()
+        for row in model.allTasks where !row.task.isCompleted {
+            for day in [row.task.plannedDay, row.task.deadline?.day].compactMap({ $0 })
+            where day >= floor && day <= end {
+                ids.insert(row.task.id)
+            }
+        }
+        return ids.count
+    }
+
+    private func yearPad(year: Int) -> some View {
+        ZStack(alignment: .top) {
+            VStack(spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Button {
+                        withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
+                            yearJumpYear = nil
+                        }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(String(year))
+                                .font(.system(size: 17, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(minHeight: 38)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Year jump")
+                    .accessibilityLabel("\(String(year)), back to \(visibleMonth.monthText)")
+                    Spacer(minLength: 0)
+                    Button {
+                        withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+                            yearJumpYear = year - 1
+                        }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, height: 38)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Previous year")
+                    Button {
+                        withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+                            yearJumpYear = year + 1
+                        }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, height: 38)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Next year")
+                }
+                .frame(height: 38)
+                .clipped()
+
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 3),
+                    spacing: 8
+                ) {
+                    ForEach(1...12, id: \.self) { monthNumber in
+                        // Safe: month 1...12, day 1 is always a real day.
+                        let month = try! LocalDay(year: year, month: monthNumber, day: 1)
+                        yearMonthCard(month)
+                    }
+                }
+            }
+            .clipped()
+            .padding(.horizontal, 16)
+            .padding(.top, 20)
+            .padding(.bottom, 16)
+            .modifier(PaperSurface())
+            spiralRings
+        }
+    }
+
+    private func yearMonthCard(_ month: LocalDay) -> some View {
+        let isDisplayed = month == visibleMonth
+        let isTodayMonth = month == model.todayDay.firstOfMonth
+        let count = openTaskCount(inMonthStarting: month)
+        let date = month.start(in: .current)
+        let fullName = date.formatted(.dateTime.month(.wide))
+        return Button {
+            jump(toMonth: month)
+        } label: {
+            VStack(spacing: 3) {
+                Text(date.formatted(.dateTime.month(.abbreviated)))
+                    .font(.system(size: 15, weight: isDisplayed ? .bold : .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(count == 1 ? "1 task" : "\(count) tasks")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(isDisplayed ? Color.page.opacity(0.75) : Color.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                // Today-month dot; space reserved on every card so the
+                // grid rows never shift.
+                Circle()
+                    .fill(isTodayMonth
+                        ? (isDisplayed ? Color.page : Color.overdue)
+                        : Color.clear)
+                    .frame(width: 5, height: 5)
+            }
+            .foregroundStyle(isDisplayed ? Color.page : Color.primary)
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .frame(minHeight: 58)
+            .padding(.vertical, 6)
+            .background(
+                isDisplayed ? Color.primary : Color.pill.opacity(0.55),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay {
+                if isTodayMonth, !isDisplayed {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.35), lineWidth: 1)
+                }
+            }
+            .clipped()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(fullName)
+        .accessibilityLabel(
+            "\(fullName) \(String(month.year)), \(count) open \(count == 1 ? "task" : "tasks")\(isTodayMonth ? ", current month" : "")"
+        )
+        .accessibilityAddTraits(isDisplayed ? .isSelected : [])
+    }
+
+    private func jump(toMonth target: LocalDay) {
+        let diff = (target.year - visibleMonth.year) * 12
+            + (target.month - visibleMonth.month)
+        withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
+            yearJumpYear = nil
+        }
+        guard diff != 0 else { return }
+        if abs(diff) == 1 {
+            // Adjacent: let the month page return, then peel as usual.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (reduceAnimation ? 0.05 : 0.28)) {
+                flip(diff)
+            }
+            return
+        }
+        // Far jump: crossfade the pad to the target month.
+        let land = {
+            visibleMonth = target
+            selectedDay = model.todayDay.firstOfMonth == target
+                ? model.todayDay
+                : target
+        }
+        if reduceAnimation {
+            land()
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.16)) { padOpacity = 0.15 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.17) {
+            land()
+            withAnimation(.easeInOut(duration: 0.22)) { padOpacity = 1 }
+        }
+    }
+
+    // MARK: Add on day
+
+    private var addOnDayButton: some View {
+        let label = selectedDay.start(in: .current)
+            .formatted(.dateTime.month(.abbreviated).day())
+        return Button {
+            captureDay = selectedDay
+            showsCapture = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                    .font(.subheadline.weight(.semibold))
+                Text("Add task on \(label)")
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 46)
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(
+                        Color.secondary.opacity(0.4),
+                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
+                    )
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("Add task on selected day")
+        .accessibilityLabel("Add task on \(selectedDay.text)")
     }
 
     private var weekdayHeader: some View {
@@ -325,13 +837,17 @@ struct CalendarRoom: View {
         let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
         let offset = (preferences.resolvedFirstWeekday.rawValue + 5) % 7
         let ordered = Array(names[offset...] + names[..<offset])
-        return HStack(spacing: 4) {
+        return HStack(spacing: 2) {
             ForEach(ordered, id: \.self) { name in
-                Text(name.uppercased())
-                    .font(.caption2.monospaced().weight(.semibold))
-                    .tracking(0.8)
+                Text(name)
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.4)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 14)
+                    .multilineTextAlignment(.center)
+                    .clipped()
             }
         }
         .accessibilityHidden(true)
@@ -339,131 +855,255 @@ struct CalendarRoom: View {
 
     // MARK: Month grid
 
-    private var monthDays: [LocalDay] {
-        let first = visibleMonth.startOfWeek(firstWeekday: preferences.resolvedFirstWeekday)
+    private func monthDays(of month: LocalDay) -> [LocalDay] {
+        let first = month.startOfWeek(firstWeekday: preferences.resolvedFirstWeekday)
         return (0..<42).map { first.adding(days: $0) }
     }
 
-    private var monthGrid: some View {
+    private func monthGrid(month: LocalDay) -> some View {
         LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7),
-            spacing: 4
+            columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 2), count: 7),
+            spacing: 2
         ) {
-            ForEach(monthDays, id: \.self) { day in
-                dayCell(day, inMonth: day.month == visibleMonth.month)
+            ForEach(monthDays(of: month), id: \.self) { day in
+                dayCell(day, inMonth: day.month == month.month)
             }
         }
-        .animation(Motion.page(reduceMotion: reduceMotion), value: visibleMonth)
     }
 
     private var weekStrip: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(0..<7, id: \.self) { offset in
-                dayCell(selectedDay.startOfWeek(firstWeekday: preferences.resolvedFirstWeekday).adding(days: offset), inMonth: true)
+                dayCell(
+                    selectedDay.startOfWeek(firstWeekday: preferences.resolvedFirstWeekday)
+                        .adding(days: offset),
+                    inMonth: true
+                )
             }
         }
-        .animation(Motion.page(reduceMotion: reduceMotion), value: selectedDay.startOfWeek(firstWeekday: preferences.resolvedFirstWeekday))
+    }
+
+    /// What a day's tile shows: the area with the most on that day, or a
+    /// milestone diamond. One tile only, as in the reference.
+    private struct DayTile {
+        let iconName: String
+        let colorHex: String?
+        let count: Int
+        let isMilestone: Bool
+    }
+
+    private func tile(on day: LocalDay) -> DayTile? {
+        if model.milestones.contains(where: { $0.targetDay == day && !$0.isCompleted }) {
+            return DayTile(iconName: "diamond", colorHex: nil,
+                           count: itemCount(on: day), isMilestone: true)
+        }
+        var counts: [String: (icon: String, hex: String?, count: Int)] = [:]
+        func add(icon: String, hex: String?) {
+            let key = hex ?? icon
+            counts[key] = (icon, hex, (counts[key]?.count ?? 0) + 1)
+        }
+        for row in model.allTasks where !row.task.isCompleted
+            && (row.task.plannedDay == day || row.task.deadline?.day == day) {
+            if let category = model.category(row.task.categoryID) {
+                add(icon: category.iconName, hex: category.colorHex)
+            } else if let project = model.project(row.task.projectID) {
+                add(icon: "folder", hex: project.colorHex)
+            } else {
+                add(icon: "checkmark.circle", hex: nil)
+            }
+        }
+        for block in model.workBlocks
+        where LocalDay(containing: block.startDate, in: .current) == day {
+            if let category = model.category(model.taskRow(block.taskID)?.task.categoryID) {
+                add(icon: category.iconName, hex: category.colorHex)
+            } else if let project = model.project(block.projectID) {
+                add(icon: "folder", hex: project.colorHex)
+            } else {
+                add(icon: "clock", hex: nil)
+            }
+        }
+        for occurrence in model.occurrenceRows where !occurrence.isCompleted
+            && LocalDay(containing: occurrence.effectiveDate, in: .current) == day {
+            if let hex = colorHex(for: occurrence) {
+                add(icon: areaIcon(for: occurrence), hex: hex)
+            } else {
+                add(icon: "repeat", hex: nil)
+            }
+        }
+        for event in model.events {
+            switch event.timing {
+            case .timed(let start, _):
+                if LocalDay(containing: start, in: .current) == day {
+                    add(icon: "calendar", hex: nil)
+                }
+            case .allDay(let first, let last):
+                if day >= first, day <= last { add(icon: "calendar", hex: nil) }
+            }
+        }
+        guard let best = counts.values.max(by: { $0.count < $1.count }) else { return nil }
+        return DayTile(iconName: best.icon, colorHex: best.hex,
+                       count: itemCount(on: day), isMilestone: false)
+    }
+
+    private func itemCount(on day: LocalDay) -> Int {
+        items(on: day).count
+    }
+
+    private func areaIcon(for occurrence: CalendarOccurrence) -> String {
+        switch occurrence.owner.kind {
+        case .routine:
+            let routine = model.routines.first { $0.id == occurrence.owner.id }
+            return model.category(routine?.categoryID)?.iconName ?? "repeat"
+        case .task:
+            let row = model.taskRow(occurrence.owner.id)
+            return model.category(row?.task.categoryID)?.iconName ?? "checkmark.circle"
+        default:
+            return "repeat"
+        }
+    }
+
+    /// One realistic tile: muted color, top inner highlight, soft
+    /// small shadow, light icon. Shared by day cells and Upcoming.
+    private func iconTile(iconName: String, color: Color, size: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(color.opacity(0.88))
+            .frame(width: size, height: size)
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [Color.white.opacity(0.25), Color.white.opacity(0)],
+                        startPoint: .top, endPoint: .center
+                    ))
+            }
+            .overlay {
+                Image(systemName: iconName)
+                    .font(.system(size: size * 0.46, weight: .light))
+                    .foregroundStyle(.white)
+            }
+            .shadow(color: .black.opacity(0.14), radius: 2.5, y: 1.5)
+    }
+
+    private func tileView(_ tile: DayTile, day: LocalDay, size: CGFloat = 27) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            iconTile(
+                iconName: tile.iconName,
+                color: tile.isMilestone
+                    ? Color.milestone
+                    : tile.colorHex.map(Color.fill(hex:)) ?? Color.secondary,
+                size: size
+            )
+            Text("\(day.day)")
+                .font(.system(size: 9, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 3)
+                .padding(.vertical, 0.5)
+                .background(Color.paperTop, in: Capsule())
+                .shadow(color: .black.opacity(0.10), radius: 1.5, y: 1)
+                .offset(x: 3, y: 3)
+        }
+        .frame(width: size + 6, height: size + 6)
     }
 
     private func dayCell(_ day: LocalDay, inMonth: Bool) -> some View {
         let isSelected = day == selectedDay
         let isToday = day == model.todayDay
-        let dots = dotColors(on: day)
-        let hasMilestone = model.milestones.contains { $0.targetDay == day }
+        let dayTile = inMonth ? tile(on: day) : nil
         return Button {
             withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
                 selectedDay = day
                 if day.firstOfMonth != visibleMonth, mode == .month {
                     visibleMonth = day.firstOfMonth
                 }
-                showsAllMonth = false
             }
         } label: {
-            VStack(spacing: 3) {
-                if hasMilestone {
-                    // The mockup's milestone badge replaces the numeral,
-                    // with the date kept in a corner chip.
-                    ZStack(alignment: .bottomTrailing) {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.milestone)
-                            .frame(width: 28, height: 28)
+            // Fixed 44pt rows; the caption line is reserved on every
+            // cell so TODAY never shifts the grid, and every number
+            // shares the same baseline.
+            VStack(spacing: 0) {
+                ZStack {
+                    if isSelected, !isToday {
+                        Circle().fill(Color.pill).frame(width: 32, height: 32)
+                    }
+                    if let dayTile {
+                        tileView(dayTile, day: day)
                             .overlay {
-                                Image(systemName: "diamond.fill")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(Color.page)
+                                if isToday {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(Color.primary, lineWidth: 1.8)
+                                        .frame(width: 33, height: 33)
+                                }
                             }
+                    } else if isToday {
+                        // Today: filled black circle (white on dark
+                        // paper), white tabular number, soft shadow.
                         Text("\(day.day)")
-                            .font(.caption2.monospaced().weight(.bold))
+                            .font(.system(size: 16, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(Color.primary)
-                            .padding(.horizontal, 3)
-                            .background(Color.elevated, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .strokeBorder(Color.hairline, lineWidth: 1)
-                            }
-                            .offset(x: 4, y: 4)
-                    }
-                } else {
-                    Text("\(day.day)")
-                        .font(.body.weight(isToday || isSelected ? .bold : .regular))
-                        .monospacedDigit()
-                }
-                HStack(spacing: 3) {
-                    ForEach(Array(dots.prefix(3).enumerated()), id: \.offset) { _, color in
-                        Circle().fill(color).frame(width: 5, height: 5)
+                            .foregroundStyle(Color.page)
+                            .frame(width: 32, height: 32)
+                            .background(Color.primary, in: Circle())
+                            .shadow(color: .black.opacity(0.22), radius: 3, y: 1.5)
+                    } else {
+                        Text("\(day.day)")
+                            .font(.system(size: 16))
+                            .monospacedDigit()
+                            .foregroundStyle(inMonth ? Color.primary : Color.secondary.opacity(0.5))
                     }
                 }
-                .frame(height: 7)
+                .frame(height: 35)
+                Text(isToday ? "TODAY" : " ")
+                    .font(.system(size: 6.5, weight: .semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    .frame(height: 9)
+                    .clipped()
+                    .accessibilityHidden(true)
             }
-            .foregroundStyle(isSelected ? Color.page : Color.primary)
-            .opacity(inMonth ? 1 : 0.35)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.primary)
-                        .matchedGeometryEffect(id: "calendar-selected-day", in: segmentNamespace)
-                } else if isToday {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.55), lineWidth: 1.4)
-                }
-            }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .frame(height: 44)
+            .clipped()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(dayAccessibilityLabel(day, dots: dots.count, milestone: hasMilestone))
+        .accessibilityLabel(dayAccessibilityLabel(day, tile: dayTile))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        // Long-press: add straight onto this day. A menu, not a drag,
+        // so it never fights the pad peel or tap-to-select.
+        .contextMenu {
+            Button {
+                selectedDay = day
+                if day.firstOfMonth != visibleMonth, mode == .month {
+                    visibleMonth = day.firstOfMonth
+                }
+                captureDay = day
+                showsCapture = true
+            } label: {
+                Label("Add task on \(day.start(in: .current).formatted(.dateTime.month(.abbreviated).day()))",
+                      systemImage: "plus")
+            }
+            if day != model.todayDay {
+                Button {
+                    goToToday()
+                } label: {
+                    Label("Go to today", systemImage: "calendar")
+                }
+            }
+        }
     }
 
-    private func dayAccessibilityLabel(_ day: LocalDay, dots: Int, milestone: Bool) -> String {
-        var parts = [day.text]
+    private func dayAccessibilityLabel(_ day: LocalDay, tile: DayTile?) -> String {
+        let date = day.start(in: .current)
+        var parts = [date.formatted(.dateTime.month(.abbreviated).day())]
         if day == model.todayDay { parts.append("today") }
-        if dots > 0 { parts.append("\(dots) areas with items") }
-        if milestone { parts.append("milestone") }
+        if let tile {
+            parts.append(tile.count == 1 ? "1 task" : "\(tile.count) tasks")
+            if tile.isMilestone { parts.append("milestone") }
+        }
         return parts.joined(separator: ", ")
-    }
-
-    /// Area colors present on a day: from tasks planned or due, blocks,
-    /// occurrences and milestones' projects.
-    private func dotColors(on day: LocalDay) -> [Color] {
-        var hexes: [String] = []
-        func add(_ hex: String?) {
-            if let hex, !hexes.contains(hex) { hexes.append(hex) }
-        }
-        for row in model.allTasks where row.task.plannedDay == day || row.task.deadline?.day == day {
-            add(model.category(row.task.categoryID)?.colorHex
-                ?? model.project(row.task.projectID)?.colorHex)
-        }
-        for block in model.workBlocks where LocalDay(containing: block.startDate, in: .current) == day {
-            add(model.project(block.projectID)?.colorHex
-                ?? model.category(model.taskRow(block.taskID)?.task.categoryID)?.colorHex)
-        }
-        for occurrence in model.occurrenceRows
-        where LocalDay(containing: occurrence.effectiveDate, in: .current) == day {
-            add(colorHex(for: occurrence))
-        }
-        return hexes.map(Color.fill(hex:))
     }
 
     private func colorHex(for occurrence: CalendarOccurrence) -> String? {
@@ -478,6 +1118,161 @@ struct CalendarRoom: View {
         default:
             return nil
         }
+    }
+
+    // MARK: Upcoming
+    //
+    // The reference's list under the pad: tile, title, gray date, and a
+    // right-aligned figure — here the estimate or start time.
+
+    private struct UpcomingItem: Identifiable {
+        let id: String
+        let day: LocalDay
+        let title: String
+        let iconName: String
+        let colorHex: String?
+        let areaName: String
+        let trailing: String
+    }
+
+    private var upcomingAnchor: LocalDay {
+        selectedDay.firstOfMonth == visibleMonth ? selectedDay : visibleMonth
+    }
+
+    private var upcomingItems: [UpcomingItem] {
+        let range = (start: visibleMonth, end: visibleMonth.addingMonths(1).adding(days: -1))
+        var items: [UpcomingItem] = []
+        for row in model.allTasks where !row.task.isCompleted {
+            let days = [row.task.plannedDay, row.task.deadline?.day]
+                .compactMap { $0 }
+                .filter { $0 >= upcomingAnchor && $0 <= range.end }
+            guard let day = days.min() else { continue }
+            let category = model.category(row.task.categoryID)
+            let project = model.project(row.task.projectID)
+            items.append(UpcomingItem(
+                id: "task-\(row.id)", day: day, title: row.task.title,
+                iconName: category?.iconName ?? (project == nil ? "checkmark.circle" : "folder"),
+                colorHex: category?.colorHex ?? project?.colorHex,
+                areaName: category?.name ?? project?.title ?? "",
+                trailing: row.task.estimatedDuration.map(durationText) ?? ""
+            ))
+        }
+        for occurrence in model.occurrenceRows where !occurrence.isCompleted {
+            let day = LocalDay(containing: occurrence.effectiveDate, in: .current)
+            guard day >= upcomingAnchor, day <= range.end else { continue }
+            items.append(UpcomingItem(
+                id: "occurrence-\(occurrence.id)", day: day, title: occurrence.title,
+                iconName: areaIcon(for: occurrence),
+                colorHex: colorHex(for: occurrence),
+                areaName: "",
+                trailing: occurrence.effectiveDate.timeText
+            ))
+        }
+        switch upcomingSort {
+        case .byDate:
+            return items.sorted { ($0.day, $0.title) < ($1.day, $1.title) }
+        case .byArea:
+            return items.sorted { ($0.areaName, $0.day, $0.title) < ($1.areaName, $1.day, $1.title) }
+        }
+    }
+
+    private var upcoming: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Upcoming")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Menu {
+                    Button("By date") { upcomingSort = .byDate }
+                    Button("By area") { upcomingSort = .byArea }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(upcomingSort.rawValue)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: 30)
+                    .background(Color.pill, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Sort upcoming, currently \(upcomingSort.rawValue)")
+            }
+            if upcomingItems.isEmpty {
+                Text("Nothing upcoming in \(visibleMonth.start(in: .current).formatted(.dateTime.month(.wide))).")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            } else {
+                ForEach(Array(upcomingItems.prefix(20))) { item in
+                    upcomingRow(item)
+                }
+                if upcomingItems.count > 20 {
+                    Text("And \(upcomingItems.count - 20) more this month.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
+            }
+        }
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedDay)
+    }
+
+    private func upcomingRow(_ item: UpcomingItem) -> some View {
+        Button {
+            withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+                selectedDay = item.day
+            }
+        } label: {
+            HStack(alignment: .center, spacing: 12) {
+                iconTile(
+                    iconName: item.iconName,
+                    color: item.colorHex.map(Color.fill(hex:)) ?? Color.secondary,
+                    size: 34
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(upcomingSubtitle(item.day))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .minimumScaleFactor(0.85)
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
+                Text(item.trailing)
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 52, alignment: .trailing)
+            }
+            .frame(minHeight: 52)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(item.title), \(upcomingSubtitle(item.day))\(item.trailing.isEmpty ? "" : ", \(item.trailing)")")
+    }
+
+    /// "Tomorrow, Dec 18" — relative first, as in the reference.
+    private func upcomingSubtitle(_ day: LocalDay) -> String {
+        let date = day.start(in: .current)
+        let short = date.formatted(.dateTime.month(.abbreviated).day())
+        if day == model.todayDay { return "Today, \(short)" }
+        if day == model.todayDay.adding(days: 1) { return "Tomorrow, \(short)" }
+        return "\(date.formatted(.dateTime.weekday(.wide))), \(short)"
     }
 
     // MARK: Week timeline
@@ -561,7 +1356,10 @@ struct CalendarRoom: View {
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                                 .frame(width: 44, alignment: .trailing)
+                                .clipped()
                             ZStack(alignment: .topLeading) {
                                 if !isWorkingHour(hour, working: working, dayStart: dayStart) {
                                     HatchPattern()
@@ -597,6 +1395,8 @@ struct CalendarRoom: View {
                             Text("Suggested: \(ghost.task.title), \(ghost.interval.start.timeText)")
                                 .font(.caption.weight(.medium))
                                 .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                         }
                         .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
@@ -651,11 +1451,15 @@ struct CalendarRoom: View {
                     .font(.subheadline.weight(.medium))
                     .strikethrough(item.isDone)
                     .lineLimit(1)
+                    .truncationMode(.tail)
                 Text(item.start.rangeText(to: item.end))
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
             if conflicts {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -675,6 +1479,7 @@ struct CalendarRoom: View {
                     style: StrokeStyle(lineWidth: conflicts ? 1.4 : 1, dash: conflicts ? [5, 4] : [])
                 )
         }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -755,59 +1560,23 @@ struct CalendarRoom: View {
 
     @ViewBuilder
     private var dayList: some View {
-        if showsAllMonth, mode == .month {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    SectionHeader(title: visibleMonth.monthText)
-                    Button("Show selected day") {
-                        withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
-                            showsAllMonth = false
-                        }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
-                    .buttonStyle(.plain)
-                }
-                ForEach(monthDays.filter { $0.month == visibleMonth.month && !items(on: $0).isEmpty }, id: \.self) { day in
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionHeader(title: day.shortText, detail: "\(items(on: day).count)")
-                        ForEach(items(on: day)) { item in
-                            dayItemView(item)
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(
+                title: selectedDay == model.todayDay ? "Today" : selectedDay.shortText,
+                detail: "\(items(on: selectedDay).count)"
+            )
+            if items(on: selectedDay).isEmpty {
+                Text("Nothing on this day.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                ForEach(items(on: selectedDay)) { item in
+                    dayItemView(item)
                 }
             }
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    SectionHeader(
-                        title: selectedDay == model.todayDay ? "Today" : selectedDay.shortText,
-                        detail: "\(items(on: selectedDay).count)"
-                    )
-                    if mode == .month {
-                        Button("Show all of \(visibleMonth.monthText)") {
-                            withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
-                                showsAllMonth = true
-                            }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
-                        .buttonStyle(.plain)
-                    }
-                }
-                if items(on: selectedDay).isEmpty {
-                    Text("Nothing on this day.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 6)
-                } else {
-                    ForEach(items(on: selectedDay)) { item in
-                        dayItemView(item)
-                    }
-                }
-            }
-            .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedDay)
         }
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedDay)
     }
 
     @ViewBuilder
@@ -866,11 +1635,17 @@ struct CalendarRoom: View {
                     .font(.body.weight(.medium))
                     .strikethrough(isDone)
                     .foregroundStyle(isDone ? .secondary : .primary)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
                 Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.85)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)

@@ -6,8 +6,8 @@ enum Room: String, CaseIterable, Identifiable {
     var id: Self { self }
     var symbol: String {
         switch self {
-        case .areas: "square.grid.2x2"
-        case .today: "checklist"
+        case .areas: "square.stack.3d.up"
+        case .today: "sun.max"
         case .calendar: "calendar"
         }
     }
@@ -27,6 +27,13 @@ struct RootView: View {
     @State private var isAdding = false
     @State private var whisper: Room?
     @State private var whisperTask: Task<Void, Never>?
+    /// What the bar/dots show. During a swipe the paged TabView flips
+    /// `room` as soon as the page crosses halfway, while the page is
+    /// still travelling; animating the capsule then made the bar fight
+    /// the paging. The bar therefore follows on a short delay (the
+    /// page has settled), while a tap updates it immediately.
+    @State private var barRoom = AppSettings.startRoom.room
+    @State private var barTask: Task<Void, Never>?
     @State private var focusMinimized = false
     @Namespace private var barNamespace
 
@@ -116,6 +123,16 @@ struct RootView: View {
         .onChange(of: room) { _, newRoom in
             UserDefaults.standard.set(newRoom.rawValue, forKey: AppSettings.lastRoomKey)
             showWhisper(newRoom)
+            // Let the page finish travelling before the capsule slides.
+            // A tap already set barRoom, so this is then a no-op.
+            barTask?.cancel()
+            barTask = Task {
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled else { return }
+                withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+                    barRoom = newRoom
+                }
+            }
         }
         .onChange(of: model.focusSession?.id) { _, newID in
             if newID != nil {
@@ -145,13 +162,13 @@ struct RootView: View {
 
     private func showWhisper(_ room: Room) {
         whisperTask?.cancel()
-        withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
+        withAnimation(.easeOut(duration: 0.18)) {
             whisper = room
         }
         whisperTask = Task {
             try? await Task.sleep(for: .milliseconds(1100))
             guard !Task.isCancelled else { return }
-            withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
+            withAnimation(.easeOut(duration: 0.18)) {
                 whisper = nil
             }
         }
@@ -178,49 +195,84 @@ struct RootView: View {
         HStack(spacing: 5) {
             ForEach(Room.allCases) { item in
                 Capsule()
-                    .fill(item == room ? Color.primary : Color.hairlineStrong)
-                    .frame(width: item == room ? 16 : 6, height: 6)
+                    .fill(item == barRoom ? Color.primary : Color.hairlineStrong)
+                    .frame(width: item == barRoom ? 16 : 6, height: 6)
             }
         }
-        .animation(Motion.snappy(reduceMotion: reduceMotion), value: room)
+        .animation(Motion.snappy(reduceMotion: reduceMotion), value: barRoom)
         .accessibilityHidden(true)
     }
 
+    /// Floating glass tab bar. Tapping a tab and swiping the paged
+    /// TabView both drive the same `room` selection; the capsule and
+    /// dots follow `barRoom`, which a tap sets immediately and a
+    /// swipe sets once the page has settled, so the bar animation
+    /// never fights the paging scroll.
     private var roomBar: some View {
         HStack(spacing: 2) {
             ForEach(Room.allCases) { item in
+                let isSelected = barRoom == item
                 Button {
-                    withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
+                    barTask?.cancel()
+                    withAnimation(calmMotion ? .easeOut(duration: 0.18)
+                                              : .spring(response: 0.45, dampingFraction: 0.9)) {
                         room = item
+                        barRoom = item
                     }
                 } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: item.symbol).font(.body)
-                        Text(item.rawValue).font(.caption2.weight(.medium))
+                    VStack(spacing: 3) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 19, weight: .light))
+                        Text(item.rawValue)
+                            // Constant weight: changing it on selection
+                            // resized the label during the slide.
+                            .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(room == item ? Color.page : Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(isSelected ? Color.page : Color.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 56)
                     .background {
-                        if room == item {
+                        if isSelected {
                             Capsule()
                                 .fill(Color.primary)
+                                .overlay {
+                                    Capsule().strokeBorder(
+                                        Color.white.opacity(0.22), lineWidth: 1
+                                    )
+                                }
+                                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
                                 .matchedGeometryEffect(id: "room-selection", in: barNamespace)
                         }
                     }
+                    .scaleEffect(isSelected && !calmMotion ? 1.03 : 1)
+                    .offset(y: isSelected && !calmMotion ? -2 : 0)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("room-\(item.rawValue)")
-                .accessibilityAddTraits(room == item ? .isSelected : [])
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .padding(4)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
-        .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 6)
+        .padding(5)
+        .background(.regularMaterial, in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.hairlineStrong, lineWidth: 1) }
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                .padding(1)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.20), radius: 20, x: 0, y: 8)
+        .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
         // Larger text would not fit into three columns. A long press shows it large instead.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .appSensoryFeedback(.selection, trigger: room)
+        .animation(Motion.snappy(reduceMotion: reduceMotion), value: barRoom)
+        .appSensoryFeedback(.selection, trigger: barRoom)
+    }
+
+    /// Reduce Motion (system or the app setting): no lift on the
+    /// selected tab, selection changes crossfade instead.
+    private var calmMotion: Bool {
+        reduceMotion || AppSettings.reduceAnimation
     }
 
     private var addButton: some View {

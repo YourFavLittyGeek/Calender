@@ -166,7 +166,7 @@ enum SwipeThresholds {
     /// Releasing past this runs the short action.
     static let short: CGFloat = 72
     /// Releasing past this runs the long action instead.
-    static let long: CGFloat = 168
+    static let long: CGFloat = 128
     /// How much of the extra travel past `long` the card itself shows:
     /// rubber-band resistance, never a hard cap.
     static let resistance: CGFloat = 0.35

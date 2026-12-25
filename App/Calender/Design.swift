@@ -25,6 +25,12 @@ extension Color {
     static let hatch = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.05)
     /// Only for what is overdue or destructive.
     static let overdue = adaptive(light: 0xB42318, dark: 0xFF8A80)
+    /// Real paper for the calendar pad: lit at the top, warm at the
+    /// bottom edge, never a flat cartoon fill.
+    static let paperTop = adaptive(light: 0xFFFFFF, dark: 0x1A1A20)
+    static let paperBottom = adaptive(light: 0xF3EFE6, dark: 0x0C0C10)
+    static let paperBorder = adaptive(light: 0x8A7F6A, dark: 0xFFFFFF, lightAlpha: 0.22, darkAlpha: 0.12)
+    static let punchHole = adaptive(light: 0x35302A, dark: 0x000000)
     /// Milestones and other "mark of note" badges.
     static let milestone = adaptive(light: 0x92400E, dark: 0xFBBF24)
 
@@ -216,6 +222,9 @@ struct SectionHeader: View {
                 .font(.caption.monospaced().weight(.semibold))
                 .tracking(1.4)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
@@ -236,6 +245,7 @@ struct ProgressRing: View {
     var size: CGFloat = 44
     var lineWidth: CGFloat = 4
     var label: String?
+    var labelSize: CGFloat = 11
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -249,7 +259,7 @@ struct ProgressRing: View {
                 .animation(Motion.number(reduceMotion: reduceMotion), value: progress)
             if let label {
                 Text(label)
-                    .font(.caption2.monospaced().weight(.semibold))
+                    .font(.system(size: labelSize, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }

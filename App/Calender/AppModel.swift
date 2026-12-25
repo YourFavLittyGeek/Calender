@@ -336,7 +336,7 @@ final class AppModel {
     /// never created silently).
     func understood(
         _ text: String, plannedToday: Bool, projectID: UUID? = nil, categoryID: UUID? = nil,
-        ignoring: [String] = []
+        plannedDay: LocalDay? = nil, ignoring: [String] = []
     ) -> TypedEntry {
         let monthFirst = DateFormatter.dateFormat(fromTemplate: "dM", options: 0, locale: .current)?.hasPrefix("M") ?? false
         // Settings → Default area fills in only when the entry was not
@@ -347,7 +347,9 @@ final class AppModel {
             categoryID: categoryID ?? AppSettings.defaultAreaID.flatMap { id in
                 categories.contains { $0.id == id } ? id : nil
             },
-            day: plannedToday ? now.today : nil
+            // An explicit day (Calendar's add-on-day) wins over plannedToday;
+            // a day typed in the entry still wins over both, inside the parser.
+            day: plannedDay ?? (plannedToday ? now.today : nil)
         )
         return EntryParser(
             projects: projects, categories: categories, dayComesFirst: !monthFirst,

@@ -11,6 +11,9 @@ struct AddTaskSheet: View {
     let plansToday: Bool
     var projectID: UUID?
     var categoryID: UUID?
+    /// Pre-dated from Calendar's add-on-day; shows as a Planned pill and
+    /// a day typed in the entry overrides it.
+    var initialDay: LocalDay?
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -23,7 +26,8 @@ struct AddTaskSheet: View {
     var body: some View {
         let entry = model.understood(
             text, plannedToday: plansToday,
-            projectID: projectID, categoryID: categoryID, ignoring: ignored
+            projectID: projectID, categoryID: categoryID,
+            plannedDay: initialDay, ignoring: ignored
         )
         let warnings = model.captureWarnings(for: entry)
 

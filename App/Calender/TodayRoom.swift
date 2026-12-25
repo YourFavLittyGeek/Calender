@@ -2,7 +2,8 @@ import SwiftUI
 import Domain
 import Application
 
-/// Today: ambient glow tinted by the selected area, the done ratio, area
+/// Today: ambient glow tinted by the selected area, the centered
+/// desk page and done ring, area
 /// filter pills, and the real lists — overdue, schedule, to do, tomorrow,
 /// coming up — with completed tasks in a collapsible drawer.
 ///
@@ -79,56 +80,174 @@ struct TodayRoom: View {
         return doneCount + today.toDo.filter(matches).count + overdue
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                    .font(.caption.monospaced().weight(.semibold))
-                    .tracking(1.4)
-                    .foregroundStyle(.secondary)
-                if let workload = model.today?.workload, workload.planned > 0 || workload.available != nil {
-                    Text(workloadText(workload))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                } else {
-                    Text("What matters today, in one place.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-            VStack(spacing: 2) {
-                HStack(spacing: 1) {
-                    OdometerNumber(value: Double(doneCount))
-                    Text("/\(totalCount)")
-                }
-                .font(.headline.monospaced())
-                .monospacedDigit()
-                Text("DONE")
-                    .font(.caption2.monospaced())
-                    .tracking(1.2)
-                    .foregroundStyle(.secondary)
-            }
-            ProgressRing(
-                progress: totalCount == 0 ? 0 : Double(doneCount) / Double(totalCount),
-                color: glowHex == nil ? .primary : glowColor,
-                size: 52, lineWidth: 5
-            )
-            .accessibilityLabel("\(doneCount) of \(totalCount) done")
-        }
+    private var doneFraction: Double {
+        totalCount == 0 ? 0 : Double(doneCount) / Double(totalCount)
     }
 
-    private func workloadText(_ workload: Today.Workload) -> String {
-        var parts = ["Planned \(durationText(workload.planned))"]
-        if let free = workload.free {
-            parts.append(free >= 0 ? "\(durationText(free)) free" : "\(durationText(-free)) over")
-        }
-        if workload.withoutEstimate > 0 {
-            parts.append("\(workload.withoutEstimate) without estimate")
-        }
-        return parts.joined(separator: " · ")
+    private var donePercent: Int {
+        Int((doneFraction * 100).rounded())
     }
+
+    /// Desk-calendar page for today (option A), centered, with the
+    /// circular progress ring in its bottom-right corner instead of a
+    /// ratio. The page matches the Calendar pad: paper gradient,
+    /// metallic rings, red weekday, huge Didot day number.
+    private var header: some View {
+        VStack(alignment: .center, spacing: 16) {
+            deskPage
+            if let overdue = model.today?.overdue.count, overdue > 0 {
+                Text("\(overdue) overdue")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.overdue)
+                    .monospacedDigit()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        "\(overdue) overdue. \(donePercent) percent done, \(doneCount) of \(totalCount)"
+                    )
+            }
+            .animation(Motion.number(reduceMotion: reduceMotion), value: doneCount)
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.top, 6)
+    }
+
+    /// One desk page showing only today's date. PaperSurface is private
+    /// to CalendarRoom, so this is a small local replica using the same
+    /// Design tokens.
+    private var deskPage: some View {
+        let day = model.todayDay
+        let date = day.start(in: .current)
+        return ZStack(alignment: .top) {
+            VStack(spacing: 2) {
+                Text(date.formatted(.dateTime.weekday(.wide)).uppercased())
+                    .font(.caption.weight(.bold))
+                    .tracking(2.2)
+                    .foregroundStyle(Color.overdue)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                // Didot (font E): ships with iOS; if unavailable the
+                // system font substitutes. No tabular figures, so a
+                // fixed centered frame keeps 1- and 2-digit days from
+                // shifting the page.
+                Text("\(day.day)")
+                    .font(.custom("Didot", size: 88, relativeTo: .largeTitle))
+                    .tracking(-1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(width: 160, height: 104, alignment: .center)
+                Text(date.formatted(.dateTime.month(.wide).year()))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(width: 188)
+            .padding(.horizontal, 10)
+            .padding(.top, 22)
+            // Extra bottom room: the progress ring sits in the
+            // bottom-right corner, clear of the month/year text.
+            .padding(.bottom, 56)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [Color.paperTop, Color.paperBottom],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.paperBorder, lineWidth: 1)
+            }
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    colors: [Color.white.opacity(0.55), Color.white.opacity(0)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .frame(height: 12)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.08), radius: 14, y: 8)
+            .shadow(color: .black.opacity(0.05), radius: 3, y: 2)
+            .overlay(alignment: .bottomTrailing) { doneRing }
+            deskRings
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())). \(donePercent) percent done, \(doneCount) of \(totalCount)")
+    }
+
+    /// Circular progress in the desk page's bottom-right corner, on a
+    /// paper/glass backing disc so it reads on the paper. Fills with a
+    /// spring as tasks complete; checkmark when all done. VoiceOver
+    /// gets the percent from the header accessibility label.
+    private var doneRing: some View {
+        ProgressRing(
+            progress: doneFraction,
+            color: selectedCategoryID == nil
+                ? Color(red: 0.18, green: 0.70, blue: 0.42)
+                : glowColor,
+            size: 34, lineWidth: 4, labelSize: 9,
+            label: totalCount > 0 && doneCount == totalCount
+                ? "\u{2713}" : "\(donePercent)%"
+        )
+        .padding(4)
+        .background {
+            Circle()
+                .fill(.regularMaterial)
+                .overlay {
+                    Circle().strokeBorder(Color.paperBorder, lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
+        }
+        .padding(.trailing, 10)
+        .padding(.bottom, 10)
+        .accessibilityHidden(true)
+    }
+
+    /// Eight metallic rings with punch holes, same treatment as the pad.
+    private var deskRings: some View {
+        ZStack(alignment: .top) {
+            HStack(spacing: 0) {
+                ForEach(0..<8, id: \.self) { _ in
+                    Circle()
+                        .fill(Color.punchHole)
+                        .frame(width: 5, height: 5)
+                        .overlay {
+                            Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
+                        }
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 14)
+            .offset(y: 7)
+            HStack(spacing: 0) {
+                ForEach(0..<8, id: \.self) { _ in
+                    Capsule()
+                        .fill(LinearGradient(
+                            colors: [
+                                Color(red: 0.32, green: 0.32, blue: 0.35),
+                                Color(red: 0.78, green: 0.78, blue: 0.82),
+                                Color.white,
+                                Color(red: 0.55, green: 0.55, blue: 0.59),
+                                Color(red: 0.28, green: 0.28, blue: 0.31),
+                            ],
+                            startPoint: .leading, endPoint: .trailing
+                        ))
+                        .overlay {
+                            Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
+                        }
+                        .frame(width: 6, height: 17)
+                        .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1.5)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 14)
+            .offset(y: -8)
+        }
+        .frame(width: 212)
+        .accessibilityHidden(true)
+    }
+
 
     // MARK: Filter
 

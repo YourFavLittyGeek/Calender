@@ -2,8 +2,8 @@ import SwiftUI
 import Domain
 import Application
 
-/// Areas: the real categories as a rail of cards (icon, open count,
-/// progress), projects as a grid of cards led by their next task,
+/// Areas: the real categories as book spines on a shelf (height =
+/// open tasks, selected spine pulled out), projects as a grid of cards led by their next task,
 /// routines as last-seven-days dots, and every open task grouped by
 /// project with the same four swipe actions as Today. Projects and
 /// areas are created here, as real records. The selected area is the
@@ -11,6 +11,7 @@ import Application
 struct AreasRoom: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var selectedCategoryID: UUID?
     @State private var selectedProject: Project?
     @State private var showsNewProject = false
@@ -19,6 +20,8 @@ struct AreasRoom: View {
     /// Project groups the user folded in "All open tasks" (by group id);
     /// groups start expanded.
     @State private var collapsedGroups: Set<String> = []
+
+    private var selectedCategory: Domain.Category? { model.category(selectedCategoryID) }
 
     private var visibleProjects: [Project] {
         model.projects.filter { selectedCategoryID == nil || $0.categoryID == selectedCategoryID }
@@ -40,11 +43,9 @@ struct AreasRoom: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
-                    areaRail
+                    areaShelf
                     projectsSection
-                    if !visibleRoutines.isEmpty {
-                        routinesSection
-                    }
+                    routinesSection
                     tasksSection
                 }
                 .padding(.horizontal, 20)
@@ -111,65 +112,93 @@ struct AreasRoom: View {
         )
     }
 
-    private var areaRail: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 10) {
+    /// The shelf (design B, minimal floating): flat color spines on
+    /// one thin shelf line. Spine height encodes open tasks; the
+    /// selected spine lifts with a soft colored shadow. With many
+    /// areas the shelf scrolls horizontally and the line extends
+    /// with it; otherwise spines share the width equally.
+    private var areaShelf: some View {
+        let scrolls = model.categories.count + 2 > 6
+        return Group {
+            if scrolls {
+                ScrollView(.horizontal) { shelfContent(fixedWidth: 54) }
+                    .scrollIndicators(.hidden)
+            } else {
+                shelfContent(fixedWidth: nil)
+            }
+        }
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedCategoryID)
+    }
+
+    private func shelfContent(fixedWidth: CGFloat?) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 7) {
                 let all = areaStats(nil)
-                AreaCardView(
-                    name: "All", iconName: "square.grid.2x2", color: .primary,
-                    openCount: all.open, progress: all.progress,
-                    isSelected: selectedCategoryID == nil
-                ) {
-                    select(nil)
-                }
+                AreaSpineView(
+                    name: "All", iconName: "square.stack.3d.up", color: .primary,
+                    openCount: all.open, isSelected: selectedCategoryID == nil,
+                    isOutline: true, fixedWidth: fixedWidth
+                ) { select(nil) }
                 .contextMenu { areaMenu }
                 ForEach(model.categories) { category in
                     let stats = areaStats(category.id)
-                    AreaCardView(
+                    AreaSpineView(
                         name: category.name, iconName: category.iconName,
                         color: Color.fill(hex: category.colorHex),
-                        openCount: stats.open, progress: stats.progress,
-                        isSelected: selectedCategoryID == category.id
+                        openCount: stats.open,
+                        isSelected: selectedCategoryID == category.id,
+                        isOutline: false, fixedWidth: fixedWidth
                     ) {
                         select(selectedCategoryID == category.id ? nil : category.id)
                     }
                     .contextMenu { areaMenu }
                 }
-                Button {
-                    showsNewArea = true
-                } label: {
-                    VStack(alignment: .leading, spacing: 8) {
+                Button { showsNewArea = true } label: {
+                    VStack(spacing: 8) {
                         Image(systemName: "plus")
-                            .font(.system(size: 20, weight: .light))
-                        Text("New Area")
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
+                            .font(.system(size: 18, weight: .light))
+                        Text("NEW")
+                            .font(.system(size: 11, weight: .semibold))
+                            .tracking(1.6)
                     }
                     .foregroundStyle(.secondary)
-                    .padding(12)
-                    .frame(width: 112, minHeight: 112, alignment: .topLeading)
+                    .frame(width: fixedWidth, height: 118)
+                    .frame(minWidth: 44, maxWidth: fixedWidth == nil ? .infinity : nil)
                     .background(
                         Color.card.opacity(0.5),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        in: UnevenRoundedRectangle(
+                            topLeadingRadius: 8, bottomLeadingRadius: 2,
+                            bottomTrailingRadius: 2, topTrailingRadius: 8,
+                            style: .continuous
+                        )
                     )
                     .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(
-                                Color.hairlineStrong,
-                                style: StrokeStyle(lineWidth: 1, dash: [5, 4])
-                            )
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 8, bottomLeadingRadius: 2,
+                            bottomTrailingRadius: 2, topTrailingRadius: 8,
+                            style: .continuous
+                        )
+                        .strokeBorder(
+                            Color.hairlineStrong,
+                            style: StrokeStyle(lineWidth: 1, dash: [5, 4])
+                        )
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("New area")
             }
-            .padding(.vertical, 4)
-            .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedCategoryID)
+            .padding(.horizontal, 10)
+            .padding(.top, 20)
+            // One thin shelf line the spines stand on: black on
+            // paper, white on AMOLED. Spines sit exactly on it
+            // (bottom-aligned stack, no gap).
+            Capsule()
+                .fill(colorScheme == .dark ? Color.white : Color.black)
+                .frame(height: 4)
+                .padding(.horizontal, 2)
         }
-        .scrollIndicators(.hidden)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder
@@ -192,17 +221,28 @@ struct AreasRoom: View {
 
     private var projectsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(
-                title: selectedCategoryID == nil ? "All projects" : "Projects",
-                detail: "\(visibleProjects.count)"
-            )
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                SectionHeader(
+                    title: selectedCategory.map { "\($0.name) projects" } ?? "All projects",
+                    detail: "\(visibleProjects.count)"
+                )
+                if selectedCategoryID != nil {
+                    Button("Show all") { select(nil) }
+                        .font(.caption.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Show projects in all areas")
+                }
+            }
 
             if visibleProjects.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "folder")
                         .font(.largeTitle)
                         .foregroundStyle(.secondary)
-                    Text(model.projects.isEmpty ? "No projects yet" : "No projects in this area")
+                    Text(model.projects.isEmpty ? "No projects yet"
+                         : "No projects in \(selectedCategory?.name ?? "this area")")
                         .font(.headline)
                     Text("A project gathers tasks, milestones and progress in one place.")
                         .font(.subheadline)
@@ -211,6 +251,11 @@ struct AreasRoom: View {
                     Button("Create Project") { showsNewProject = true }
                         .buttonStyle(.borderedProminent)
                         .frame(minHeight: 44)
+                    if selectedCategoryID != nil {
+                        Button("Show all projects") { select(nil) }
+                            .buttonStyle(.bordered)
+                            .frame(minHeight: 44)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 28)
@@ -224,7 +269,7 @@ struct AreasRoom: View {
                             selectedProject = project
                         }
                         .staggeredAppear(index: index)
-                        .transition(.opacity)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
                     // Creating a project lives in the grid, where the
                     // eye already is, not in a button row above it.
@@ -234,9 +279,10 @@ struct AreasRoom: View {
                         VStack(spacing: 8) {
                             Image(systemName: "plus")
                                 .font(.system(size: 22, weight: .light))
-                            Text("New Project")
+                            Text(selectedCategory.map { "New Project in \($0.name)" } ?? "New Project")
                                 .font(.subheadline.weight(.medium))
                                 .multilineTextAlignment(.center)
+                                .lineLimit(2)
                         }
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 132)
@@ -256,6 +302,10 @@ struct AreasRoom: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("New Project")
                 }
+                // Rebuild the grid per selection: a lazy grid reusing
+                // card identities across a filter change can keep
+                // showing the previous area's cards.
+                .id(selectedCategoryID)
                 .animation(Motion.smooth(reduceMotion: reduceMotion), value: visibleProjects.map(\.id))
             }
         }
@@ -266,6 +316,12 @@ struct AreasRoom: View {
     private var routinesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Routines", detail: "\(visibleRoutines.count)")
+            if visibleRoutines.isEmpty {
+                Text("No routines\(selectedCategory.map { " in \($0.name)" } ?? "").")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+            }
             ForEach(visibleRoutines) { routine in
                 RoutineCardView(routine: routine)
                     .transition(.opacity)
@@ -302,7 +358,10 @@ struct AreasRoom: View {
 
     private var tasksSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "All open tasks", detail: "\(visibleTasks.count)")
+            SectionHeader(
+                title: selectedCategory.map { "Open tasks in \($0.name)" } ?? "All open tasks",
+                detail: "\(visibleTasks.count)"
+            )
             if visibleTasks.isEmpty {
                 Text("No open tasks\(selectedCategoryID == nil ? "" : " in this area"). Tap + to add one.")
                     .font(.subheadline)
@@ -362,77 +421,122 @@ struct AreasRoom: View {
     }
 }
 
-// MARK: - Area card
+// MARK: - Area spine
 
-/// One area in the rail: light icon in a colored rounded square, name,
-/// open count, and a thin bar for the share done. An area with nothing
-/// open dims (unless selected) but stays tappable.
-struct AreaCardView: View {
+/// One area as a flat color spine on the shelf line (design B):
+/// vertical uppercase name, open-count badge at the top, light icon
+/// at the bottom. Height encodes open tasks (118-190pt). The
+/// selected spine lifts with a soft shadow in its own color; under
+/// Reduce Motion a ring marks it instead. An empty area dims but
+/// stays tappable.
+struct AreaSpineView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     let name: String
     let iconName: String
     let color: Color
     let openCount: Int
-    /// Share of the area's tasks that are done, 0...1.
-    let progress: Double
     let isSelected: Bool
+    /// The All spine: outlined/dashed instead of filled.
+    let isOutline: Bool
+    /// Fixed spine width on a scrolling shelf; nil shares the width.
+    let fixedWidth: CGFloat?
     let action: () -> Void
+
+    private var height: CGFloat { 118 + CGFloat(min(openCount, 12)) * 6 }
+    private var shape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 14, bottomLeadingRadius: 5,
+            bottomTrailingRadius: 5, topTrailingRadius: 14,
+            style: .continuous
+        )
+    }
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 7) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(color)
-                        .frame(width: 30, height: 30)
-                    Image(systemName: iconName)
-                        .font(.system(size: 15, weight: .light))
-                        .foregroundStyle(.white)
-                }
-                Text(name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Text("\(openCount) open")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            VStack(spacing: 6) {
+                Text("\(openCount)")
+                    .font(.caption2.weight(.bold))
                     .monospacedDigit()
-                Spacer(minLength: 0)
-                Capsule()
-                    .fill(Color.pill)
-                    .frame(height: 3)
-                    .overlay(alignment: .leading) {
-                        GeometryReader { geometry in
-                            Capsule()
-                                .fill(color)
-                                .frame(
-                                    width: geometry.size.width * min(1, max(0, progress)),
-                                    height: 3
-                                )
-                        }
-                    }
-                    .animation(Motion.number(reduceMotion: reduceMotion), value: progress)
-            }
-            .padding(12)
-            .frame(width: 112, minHeight: 112, alignment: .topLeading)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? color : Color.hairline,
-                        lineWidth: isSelected ? 1.5 : 1
+                    .foregroundStyle(isOutline ? Color.primary : .white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        (isOutline ? Color.pill : Color.white.opacity(0.24)),
+                        in: Capsule()
                     )
+                Spacer(minLength: 0)
+                Text(name.uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.6)
+                    .lineLimit(1)
+                    .foregroundStyle(isOutline ? Color.primary : .white)
+                    .frame(width: max(30, height - 78))
+                    .rotationEffect(.degrees(-90))
+                    .frame(height: max(30, height - 78))
+                Spacer(minLength: 0)
+                Image(systemName: iconName)
+                    .font(.system(size: 15, weight: .light))
+                    .foregroundStyle(isOutline ? Color.primary : .white)
             }
-            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+            .padding(.vertical, 10)
+            .frame(width: fixedWidth, height: height)
+            .frame(minWidth: 44, maxWidth: fixedWidth == nil ? .infinity : nil)
+            .background { spineFill }
+            .overlay {
+                if isOutline {
+                    shape.strokeBorder(
+                        Color.hairlineStrong,
+                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
+                    )
+                } else if isSelected && reduceMotion {
+                    shape.strokeBorder(Color.primary, lineWidth: 2)
+                }
+            }
+            .shadow(
+                color: isSelected && !isOutline
+                    ? color.opacity(0.45) : .clear,
+                radius: 14, y: 10
+            )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SpinePressStyle(isSelected: isSelected))
+        .offset(y: isSelected && !reduceMotion ? -14 : 0)
         .opacity(openCount == 0 && !isSelected ? 0.45 : 1)
-        .accessibilityLabel(
-            "\(name), \(openCount) open tasks, \(Int((progress * 100).rounded())) percent done"
-        )
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: isSelected)
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: openCount)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(openCount) open tasks\(isSelected ? ", selected" : "")")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder
+    private var spineFill: some View {
+        if isOutline {
+            shape.fill(Color.card.opacity(0.5))
+        } else {
+            // Flat solid color; slightly desaturated/darker on AMOLED.
+            shape.fill(color)
+                .saturation(colorScheme == .dark ? 0.82 : 1)
+                .brightness(colorScheme == .dark ? -0.06 : 0)
+        }
+    }
+}
+
+/// Press feedback for a spine: slight scale down while pressed;
+/// the selected spine rests a touch larger. Reduce Motion keeps
+/// both at 1 (selection is shown by the ring instead).
+private struct SpinePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(reduceMotion ? 1
+                : configuration.isPressed ? 0.98
+                : isSelected ? 1.02 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8),
+                       value: configuration.isPressed)
     }
 }
 
