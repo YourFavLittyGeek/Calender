@@ -509,7 +509,7 @@ package extension Array where Element == RecurrenceException {
         // The engine honors the last record for a day, so edit that one.
         if let index = lastIndex(where: { $0.ownerID == ownerID && $0.originalDay == originalDay }) {
             change(&self[index])
-            self[index].scheduleVersionID = self[index].scheduleVersionID ?? scheduleVersionID
+            self[index].scheduleVersionID = scheduleVersionID ?? self[index].scheduleVersionID
         } else {
             var record = RecurrenceException(
                 ownerID: ownerID, originalDay: originalDay, kind: .completed, scheduleVersionID: scheduleVersionID

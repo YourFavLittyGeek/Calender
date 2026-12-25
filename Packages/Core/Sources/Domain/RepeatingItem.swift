@@ -80,7 +80,9 @@ public extension RepeatingItem {
         try updateRecurrence(at: date) { state in
             let version = state.schedule.version(on: day)
             guard record != nil || version?.plan != nil else { throw DomainError.noOccurrence(originalDay: day) }
-            change(&state.records, owner, record?.scheduleVersionID ?? version?.id)
+            // The version that produces this occurrence now, which may differ from when it was moved.
+            let own = record.flatMap { state.schedule.isMovedWithinOwnVersion($0) ? $0.scheduleVersionID : nil }
+            change(&state.records, owner, own ?? version?.id)
         }
     }
 }

@@ -98,6 +98,14 @@ public struct RecurrenceSchedule: Equatable, Sendable {
         }
     }
 
+    /// Whether an occurrence was moved to before the version it was recorded under ended. It then stays with that
+    /// version, even if a later one now applies to its original day.
+    package func isMovedWithinOwnVersion(_ record: RecurrenceException) -> Bool {
+        guard record.kind == .rescheduled, let movedTo = record.overrideStart?.day,
+              let index = versions.firstIndex(where: { $0.id == record.scheduleVersionID }) else { return false }
+        return index + 1 == versions.count || movedTo < versions[index + 1].effectiveFrom
+    }
+
     // MARK: Changes
 
     /// Adds a version, or replaces planned ones that have not begun. `plan` nil stops the series.

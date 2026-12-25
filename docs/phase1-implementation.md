@@ -1,6 +1,6 @@
 # Phase 1 Implementation Notes
 
-> Historical. Phase 1.2 changed much of this; see [phase-1.2-report.md](phase-1.2-report.md).
+> Historical. Phase 1.2 changed much of this; see [phase-1.2-report.md](phase-1.2-report.md). In particular, custom recurrence listed below is not implemented.
 
 ## Scope Implemented
 

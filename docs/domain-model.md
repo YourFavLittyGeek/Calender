@@ -4,12 +4,14 @@
 
 These are intentionally separate models:
 
-- **Ordinary recurring tasks (`TaskItem.recurrenceRule` with `recurrenceStart` and `exceptions`):** Repeat as actionable tasks in task lists or projects. Support priorities, deadlines, dependencies, attachments, and reminders.
+- **Ordinary recurring tasks (`TaskItem`, made to repeat with `startRepeating`):** Repeat as actionable tasks in task lists or projects. Support priorities, deadlines, dependencies, attachments, and reminders.
 - **Routines (`Routine`):** Dedicated habit/routine model with per-occurrence records in `exceptions`, streak calculation via `RecurrenceEngine.currentStreak(for:asOf:)`, optional duration, and independent tracking outside project progress.
 
 ## Local Time
 
-`LocalDay` (a date) and `LocalDateTime` (a date and wall-clock time) carry no time zone. They are used wherever travel must not change the meaning: all-day deadlines, recurrence starts, and occurrence identity. `Date` remains the type for real instants such as `completedAt`, timed deadlines and calendar events.
+`LocalDay` (a date) and `LocalDateTime` (a date and wall-clock time) carry no time zone. They are used wherever travel must not change the meaning: all-day deadlines, recurrence starts, and occurrence identity. They are also used for milestone days, all-day events, schedule versions and pauses. `Date` remains the type for real instants such as `completedAt`, timed deadlines and timed events.
+
+The core never asks the device which day it is. Operations that depend on it take `today`.
 
 ## Deadline Representation
 
@@ -26,16 +28,77 @@ Large binary files are **not** stored inside task or project records. `Attachmen
 
 `ActivityLogEntry` records lightweight audit metadata (`entityType`, `entityID`, `action`, `summary`, `actor`, `timestamp`). It is attached to source entities by ID rather than implementing full event sourcing. Operations that should generate entries in Phase 2+: task/project creation, status changes, completion/archiving, dependency edits, approved AI/automation changes, and calendar sync conflicts.
 
+## Schedule History
+
+A `Routine` and a repeating `TaskItem` follow the same rules, through the `RepeatingItem` protocol. Their `schedule` holds every version they have had, and their pauses.
+
+### Versions
+
+- A `ScheduleVersion` has an ID, an `effectiveFrom` day, and a plan: a rule and its start. No plan means that the item does not repeat from that day on.
+- A version applies until the day before the next one begins. So exactly one applies to any day, and versions cannot overlap. If two begin on the same day, the later one applies.
+- `changeSchedule` starts a new version on `effectiveFrom`, by default today. Old versions are never edited.
+- **A day before today is refused** (`scheduleChangeInPast`), because it would rewrite what happened.
+- The rule's start must be on or after `effectiveFrom`.
+- If another change is already planned for that day or later, the change is refused (`conflictingScheduleChange`) unless `replacingUpcoming` is true. Only versions that have not begun can be replaced.
+- `occurrenceLimit`, `end` and intervals count within one version.
+- `.custom` rules cannot be chosen, only kept from older data. History after such a version can still be read.
+
+### Which version an occurrence belongs to
+
+Every `RecurrenceOccurrence` of a routine or task has a `scheduleVersionID`. So does every record of a completed, skipped or moved occurrence. Records from older data get theirs before the first change.
+
+| Occurrence | Version |
+|---|---|
+| Untouched | The one in effect on its original day |
+| Completed | The one it was completed under, always. If a change takes effect on that day or earlier, it stays visible at its old time, and the new version adds no second one for that day |
+| Moved, not completed | The one in effect on its original day. If it was moved to before that version replaced the old one, it stays with the old one |
+| Skipped | Left out. The skip applies to its day, also under a new version |
+
+Older `completionHistory` has no occurrence to tie to a version. A change that could hide one of these completions is refused; choose a later day.
+
+### Pauses
+
+- A `PausePeriod` has a first and last day, **both included**. Without a last day it lasts until `resume`.
+- Open occurrences on paused days are left out. They are not missed, and do not count toward or break a streak.
+- For a moved occurrence, the day it was moved to is what counts.
+- An occurrence completed on a paused day stays visible with `isPaused`, and does not count toward the streak.
+- Overlapping pauses are refused, never combined. Pauses can directly follow each other.
+- A pause cannot begin before today, and `resume` cannot be backdated. Skip single past days instead.
+- `resume(on:)` makes that day active again and keeps the earlier part of the pause on record.
+- Paused days still count toward `occurrenceLimit`, like skipped ones.
+
+### Operations
+
+| Operation | Effect |
+|---|---|
+| `completeOccurrence` | Completes one occurrence. Repeating it keeps the first completion time |
+| `skipOccurrence` | Leaves one out |
+| `moveOccurrence` | Moves one to another day or time |
+| `undoOccurrence` | Undoes the last of these. A moved occurrence that was then completed or skipped is still moved; undoing again returns it to its original day |
+| `stopRepeating` | Ends the series. The given day, by default today, is the first without occurrences |
+| `TaskItem.complete` | Completes the whole task. Refused while it repeats |
+
+- A completed or skipped occurrence must be undone before another action, so that nothing is lost unnoticed.
+- After an undo, the schedule in effect on that day decides what is there.
+- An operation that is refused changes nothing.
+- These operations cannot tell whether the rule produces a given day. Use days from `RecurrenceEngine.occurrences`. A record for any other day has no effect.
+- A series whose `end` has passed must still be stopped before the task can be completed.
+- An occurrence moved from before the stop to after it stays open.
+
 ## Recurrence Semantics
 
 - **Schedule-based.** Occurrences come from the rule and start, never from when the last one was completed.
 - **Floating wall-clock time.** A 9:00 routine is at 9:00 wherever the user is, and across clock changes. Rules follow the Gregorian calendar.
 - **Identity.** An occurrence is `OccurrenceID(ownerID, originalDay)`. Moving it, moving it again, completing it or travelling never changes that.
 - **Moved occurrences** never replace another: two occurrences can share a day, and each is completed separately.
-- **`RecurrenceException`** records what happened to one occurrence. Use `recordCompletion`, `recordSkip` and `recordReschedule`, which keep one record per occurrence.
+- **`RecurrenceException`** records what happened to one occurrence. Only the operations above create them, one per occurrence.
 - **End.** `RecurrenceRule.end` is `.onDay(LocalDay)`: the last day that can have an occurrence, inclusive, and the same day in every time zone. For a moved occurrence, its original day is what counts.
 - **`completionHistory`** is older data without identity. Each timestamp completes one occurrence on its local day, an unmoved one first. New code should not add to it.
 - **`anchorDayOfMonth`** is validated to `1...31` for monthly, quarterly and yearly rules, and clamps to short months. If the anchor falls before the start in the first month, the first occurrence is one interval later.
+- **`monthlyPosition`** chooses a day by its place in the month, for monthly, quarterly and yearly rules, instead of `anchorDayOfMonth`:
+  - `.weekday(.first ... .fourth or .last, weekday)`, such as the last Friday.
+  - `.lastDay`, the 28th to 31st.
+  - `.lastBusinessDay`, the last Monday-to-Friday day. This differs from the last Friday, and ignores public holidays.
 - **`selectedWeekdays`** with an interval above 1 counts calendar weeks from `RecurrenceEngine.firstWeekday` (default Monday). At least one weekday is required.
 - **Skipped occurrences** still count toward `occurrenceLimit`, as `COUNT` does in RFC 5545.
 - **Limits are explicit.** Asking for more than `maximumOccurrences` (default 10,000) throws `recurrenceExpansionLimitExceeded`. A rule's age costs nothing.
@@ -43,15 +106,17 @@ Large binary files are **not** stored inside task or project records. `Attachmen
 
 ### Streaks
 
-A missed day ends a streak. Explicit skips are ignored. Today's occurrences are pending until the local day ends, and count as soon as they are done.
+A missed day ends a streak. Explicit skips and paused days are ignored. A schedule change or stop does not reset it. Today's occurrences are pending until the local day ends, and count as soon as they are done.
 
 ## Completion and Archiving
 
 These are independent. `status` says whether the work is done; `archivedAt` says whether the task is put away. Archiving never changes completion or project progress.
 
-- `complete(at:)` sets the status and keeps the first completion time.
+- `complete(at:today:)` sets the status and keeps the first completion time.
 - `reopen(at:)` clears completion and takes the task out of the archive.
 - `archive(at:)` and `unarchive(at:)` change only `archivedAt`.
+
+Projects work the same way: `Project.archivedAt` is separate from `status`. A `Milestone` has a `completedAt`.
 
 `TaskItem.init` does not require `completedAt` when the status is `.completed`, so incomplete older data still loads.
 
@@ -65,13 +130,20 @@ Archived tasks still count. In duration-weighted progress, a task without an est
 
 - Each type has `validate()`. Initializers and decoding both call it, so decoding throws `DomainError` for invalid data. `RecurrenceRule` and `RecurrenceException` initializers do not throw; they are validated on decoding and when added to a task or routine.
 - Properties are mutable, so callers must call `validate()` again before saving an edited value.
+- `validateForSaving()` is stricter, and is what must run before saving. Older data can break its rules, so it loads, but must be corrected first. It refuses:
+  - weekdays on a rule that does not use them, and a repeating task with no start
+  - records that belong to another item, repeat a day, or name an unknown schedule version
+  - a completion time on something not completed, and a completed task that still repeats
+  - a budget without a currency, and a color that is not `#RRGGBB`
+  - a reminder with neither or both of a time and an offset
+- `SchedulingEngine` throws for an event or work block with invalid times. It does not ignore it.
 - Rules between tasks need the full set: `DependencyValidator` finds dependency cycles. `TaskHierarchyValidator` finds parent cycles and dependencies between a task and its own ancestor or descendant. Use `validateAll` after an import.
 
 ## Codable Compatibility
 
-No released version or stored data exists, but payloads written by Phase 1 still decode. New payloads cannot be read by Phase 1 code.
+No released version or stored data exists, but payloads written by earlier phases still decode. New payloads may not be readable by earlier code.
 
-| Phase 1 payload | Now | Read as |
+| Older payload | Now | Read as |
 |---|---|---|
 | All-day `Deadline.dueDate` instant | `dueDay`, `YYYY-MM-DD` | Local day of the instant |
 | `Routine.startDate` instant | `start` local date and time | Wall-clock time of the instant |
@@ -79,6 +151,11 @@ No released version or stored data exists, but payloads written by Phase 1 still
 | `RecurrenceException.originalDate` / `overrideDate` | `originalDay` / `overrideStart` | Local day / wall-clock time |
 | `TaskItem.status` = `archived` | `archivedAt` plus real status | Completed if `completedAt` exists, otherwise to do; archived at `archivedAt` or `updatedAt` |
 | No `recurrenceStart` or `exceptions` on tasks | Added | No start; empty list |
+| `Routine.isActive` = false | An open pause | Paused from the local day of `updatedAt`. When it really began was never recorded. Occurrences before that count normally |
+| `Milestone.targetDate` instant | `targetDay` | Local day of the instant. `completedAt` stays unknown |
+| All-day event `startDate` and `endDate` instants | `firstDay` and `lastDay`, both included | Local days. An end at midnight excludes that day |
+| `Project.status` = `archived` | `archivedAt` plus status | Active, archived at `updatedAt`. Whether it was completed was never recorded |
+| One recurrence rule | Unchanged | The first schedule version, with the owner's ID |
 | Built-in categories with random IDs | Fixed IDs | Kept as they are, not merged with the fixed set |
 | `.custom` rules | Unchanged | Unchanged, but no longer expanded as "every N days" |
 | Invalid values, including `selectedWeekdays` with no weekdays and a move with no new date | Rejected | Throws |
@@ -97,7 +174,8 @@ Phase 1 and 1.2 stored `endDate` as an instant, which could add or drop a final 
 
 ### Other notes
 
-- Except for recurrence ends and completions, older instants are read in `decoder.userInfo[.legacyTimeZone]`, or the current time zone if absent. Set it if data moves between time zones.
+- **Older instants that stand for a local day need `decoder.userInfo[.legacyTimeZone]`**: the time zone in which the data was written. Without it, decoding throws `legacyTimeZoneRequired`. The device's time zone is never used. The result depends only on the data and that zone. Values that need none decode without it.
+- Data without schedule changes or pauses is written exactly as before. `isActive` is still written for routines, and ignored if `pauses` is present.
 - An old archived task with no `completedAt` loads as not completed. Phase 1 never recorded the difference.
 - To keep the old behavior of a `.custom` rule, change its frequency to `.everyXDays`. This should be the user's choice, because the rule never did what its key said.
 - One invalid record fails the decoding of an array containing it. Import in Phase 2 must decode record by record and report rejects.

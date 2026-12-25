@@ -12,7 +12,7 @@ struct Timeline {
     }
 
     let segments: [Segment]
-    private let pauses: [PausePeriod]
+    private let schedule: RecurrenceSchedule?
     private let firstWeekday: Weekday
 
     init(_ schedule: RecurrenceSchedule, firstWeekday: Weekday) {
@@ -26,14 +26,14 @@ struct Timeline {
                 plan: versions[index].plan
             )
         }
-        pauses = schedule.pauses
+        self.schedule = schedule
         self.firstWeekday = firstWeekday
     }
 
     /// A bare rule, without a history.
     init(plan: RecurrencePlan, firstWeekday: Weekday) {
         segments = [Segment(versionID: nil, effectiveFrom: plan.start.day, lastDay: Self.endOfTime, plan: plan)]
-        pauses = []
+        schedule = nil
         self.firstWeekday = firstWeekday
     }
 
@@ -41,7 +41,7 @@ struct Timeline {
     private static let endOfTime = LocalDay(daysSinceEpoch: 0)!.adding(days: .max)
 
     func isPaused(_ day: LocalDay) -> Bool {
-        pauses.contains { $0.contains(day) }
+        schedule?.isPaused(on: day) ?? false
     }
 
     func segment(on day: LocalDay) -> Segment? {
@@ -73,8 +73,7 @@ struct Timeline {
         let current = segment(on: record.originalDay)
         guard let id = record.scheduleVersionID, id != current?.versionID,
               let own = segments.first(where: { $0.versionID == id }), let plan = own.plan else { return current }
-        let wasMovedBack = record.kind == .rescheduled && record.overrideStart.map { $0.day <= own.lastDay } ?? false
-        guard record.isCompleted || wasMovedBack, try produces(record.originalDay, plan, in: timeZone) else { return current }
+        guard record.isCompleted || schedule?.isMovedWithinOwnVersion(record) ?? false, try produces(record.originalDay, plan, in: timeZone) else { return current }
         return own
     }
 

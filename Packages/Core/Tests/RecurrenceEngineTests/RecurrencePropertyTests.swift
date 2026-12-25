@@ -250,6 +250,9 @@ final class RecurrencePropertyTests: XCTestCase {
                         XCTAssertEqual(routine, before)
                     } else if version.days.contains(day) {
                         var action = actions[day] ?? Action(versionID: version.id)
+                        // A moved occurrence now belongs to the version in effect, unless it was moved to before its own ended.
+                        let next = versions.firstIndex { $0.id == action.versionID }.map { versions.dropFirst($0 + 1).first?.from }
+                        if let next, let target = action.target, next.map({ target.day < $0 }) ?? true {} else { action.versionID = version.id }
                         switch Int.random(in: 0..<12, using: &random) {
                         case 0:
                             try routine.skipOccurrence(on: day, at: now)

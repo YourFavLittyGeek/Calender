@@ -154,6 +154,45 @@ final class ScheduleHistoryTests: XCTestCase {
         XCTAssertEqual(try occurrences(item, 10, 10).map(\.isCompleted), [true])
     }
 
+    func testCompletingAMovedOccurrenceRecordsTheVersionThatNowProducesIt() throws {
+        var item = try routine()
+        try item.moveOccurrence(on: day(12), to: at(13, 15), at: now) // will belong to the new schedule
+        try item.moveOccurrence(on: day(11), to: at(8, 15), at: now)  // stays with the old one
+        try item.changeSchedule(to: daily, start: at(10, 18), today: day(10), at: now)
+        func versions() throws -> [LocalDay: UUID?] {
+            Dictionary(uniqueKeysWithValues: try occurrences(item, 1, 20).filter(\.isRescheduled).map { ($0.id.originalDay, $0.scheduleVersionID) })
+        }
+        let new = item.scheduleChanges[0].id
+        XCTAssertEqual(try versions(), [try day(11): item.id, try day(12): new])
+        try item.completeOccurrence(on: day(11), at: now)
+        try item.completeOccurrence(on: day(12), at: now)
+        XCTAssertEqual(try versions(), [try day(11): item.id, try day(12): new])
+    }
+
+    func testRecordsFromBeforeVersionsExistedKeepTheirSchedule() throws {
+        // Older data: completed today, but the record does not say under which version.
+        var item = try routine()
+        item.exceptions = try (8...10).map {
+            RecurrenceException(ownerID: item.id, originalDay: try day($0), kind: .completed, completedAt: now)
+        }
+        let before = try occurrences(item, 8, 10)
+        let sundays = RecurrenceRule(frequency: .selectedWeekdays, weekdays: [.sunday])
+        try item.changeSchedule(to: sundays, start: at(10, 18), today: day(10), at: now)
+        XCTAssertEqual(try occurrences(item, 8, 10), before)
+        XCTAssertEqual(item.exceptions.map(\.scheduleVersionID), [item.id, item.id, item.id])
+        XCTAssertEqual(try streak(item, on: 10), 3)
+    }
+
+    func testUndoRemovesEveryOlderRecordOfThatDay() throws {
+        var item = try routine()
+        item.exceptions = [
+            .init(ownerID: item.id, originalDay: try day(5), kind: .skipped),
+            .init(ownerID: item.id, originalDay: try day(5), kind: .completed, completedAt: now)
+        ]
+        try item.undoOccurrence(on: day(5), at: now)
+        XCTAssertEqual(item.exceptions, [], "the older skip must not come back")
+    }
+
     func testMovedOccurrenceAcrossAChange() throws {
         var item = try routine()
         try item.moveOccurrence(on: day(8), to: at(12, 15), at: now)  // from before the change to after it
@@ -306,6 +345,15 @@ final class ScheduleHistoryTests: XCTestCase {
         try item.pause(from: day(2), today: day(2), at: now)
         let century = DateInterval(start: try at(1, 0).date(in: .gmt), duration: 100 * 366 * 86_400)
         XCTAssertEqual(try engine.occurrences(for: item, within: century).count, 1)
+    }
+
+    func testOlderCompletionOnAPausedDayCompletesOnlyOne() throws {
+        var item = try routine()
+        item.completionHistory = [try at(5).date(in: .gmt)]
+        try item.moveOccurrence(on: day(4), to: at(5, 15), at: now)
+        try item.pause(from: day(5), today: day(5), at: now)
+        XCTAssertEqual(try occurrences(item, 5, 9).map(\.id.originalDay), [try day(5)], "the other one is not missed, but paused")
+        XCTAssertEqual(try streak(item, on: 9), 0)
     }
 
     // MARK: Single occurrences
