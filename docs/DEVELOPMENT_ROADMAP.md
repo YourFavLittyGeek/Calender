@@ -18,6 +18,7 @@
 | C3 task lifecycle, focus | **Merged** ([rules](c3-lifecycle.md)) |
 | C4 lists, search, typed entries | **Merged** ([rules](c4-lists-and-entry.md)) |
 | S1 database, with backups and export (C8) | Merged ([rules](s1-storage.md)). Speed on an iPhone is open |
+| C6 first half: which reminder comes next | Built ([rules](c6-reminders.md)). Merging awaits your approval |
 | App project | First version built ([app](app.md)). Merging awaits your approval |
 | Interface | **Three rooms,** decided on 25 December 2026: Areas, Today, Calendar. See [decisions](CORE_UI_BINDING_MATRIX.md#decisions-of-25-december-2026) |
 

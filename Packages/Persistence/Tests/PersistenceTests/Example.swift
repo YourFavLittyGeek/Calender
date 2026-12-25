@@ -99,7 +99,7 @@ struct Example {
         let zones = ["Pacific/Kiritimati", "Pacific/Niue", "America/New_York"].map { TimeZone(identifier: $0)! }
         let day = try LocalDay(year: 2027, month: 1, day: 15)
         var queries: [RecordQuery] = [
-            .allDependencies, .workingHours, .trash, .activeFocusSessions,
+            .allDependencies, .allReminders, .workingHours, .trash, .activeFocusSessions,
             .workBlocks(DateInterval(start: .distantPast, end: .distantFuture)), .tasks(TaskFilter(statuses: [])),
             .tasksWithIDs([]), .openTasks(mattersBefore: .distantPast), .openTasks(mattersBefore: .distantFuture)
         ]
