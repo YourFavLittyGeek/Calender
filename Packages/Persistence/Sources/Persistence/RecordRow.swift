@@ -105,7 +105,6 @@ struct RecordColumns {
             let interval = try value.interval(in: .gmt), margin: Double = value.isAllDay ? 86_400 : 0
             position = seconds(interval.start)
             (startsAt, endsAt) = (seconds(interval.start) - margin, seconds(interval.end) + margin)
-            if value.syncState == .deletedRemotely { place = .trash }
         case .workingHours(let value): position = Double(value.weekday.rawValue)
         case .reminder(let value):
             position = seconds(value.createdAt)
@@ -171,7 +170,7 @@ struct StoredQuery {
             (kind, conditions, arguments) = (.workBlock, ["place = 0", "projectID = ?"], [projectID.uuidString])
         case .events(let range, _):
             (kind, needsCheck) = (.event, true)
-            conditions = ["place = 0", "startsAt < ? AND endsAt > ?"]
+            conditions = ["startsAt < ? AND endsAt > ?"]
             arguments = [seconds(range.end), seconds(range.start)]
         case .workingHours: kind = .workingHours
         case .reminders(let targetID): (kind, conditions, arguments) = (.reminder, ["taskID = ?"], [targetID.uuidString])

@@ -42,6 +42,10 @@ One table for all kinds: the content as JSON, and beside it what lists filter an
 - **Every list compared with the simple store,** with random data of every kind.
 - **Full disk** at 20 different moments, damaged and newer files, a failed update of the tables.
 - **Kill check:** 200 kills while saving, 50 while restoring, and 20 times eight processes creating the database together. No confirmed change was lost, and nothing was half done.
+- **24 deliberate breaks** of the database code. The tests noticed 20 at first and all 24 after four tests were added or sharpened.
+
+77 tests, 56 of them shared with Core.
+
 ## Speed with 10,000 open tasks
 
 Measured on the Linux server, **not on an iPhone**. It shows only what is slow compared with the rest.

@@ -110,18 +110,17 @@ final class DatabaseStoreTests: XCTestCase {
     /// A version that was taken back is given out again. The cache must not mix the two up.
     func testAFailedChangeDoesNotReachTheCache() async throws {
         let store = try DatabaseStore(directory: directory)
-        let item = try task("Old")
-        try await create(item, in: store)
-        var changed = try await store.find(TaskItem.self, item.id)!
-        changed.value.title = "Failed"
+        var parent = try task("Failed")
+        // The check of the child reads the parent after it was written.
+        let child = try TaskItem(title: "C", parentTaskID: parent.id, createdAt: now, updatedAt: now)
         let orphan = try TaskItem(title: "O", projectID: UUID(), createdAt: now, updatedAt: now)
         do {
-            try await store.apply(ChangeSet(action: "test", edits: [.update(changed), .create(orphan)], at: now))
+            try await create(parent, child, orphan, in: store)
             XCTFail("Expected an error")
         } catch StoreError.missingReference {}
-        changed.value.title = "New"
-        try await store.apply(ChangeSet(action: "test", edits: [.update(changed)], at: now))
-        let title = try await store.find(TaskItem.self, item.id)?.value.title
+        parent.title = "New"
+        try await create(parent, in: store)
+        let title = try await store.find(TaskItem.self, parent.id)?.value.title
         XCTAssertEqual(title, "New")
     }
 

@@ -133,6 +133,42 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { !$0.hasPrefix("20") }, [])
     }
 
+    /// Both have the same task at the same version, with different content.
+    func testABackupOfAnotherDatabaseReplacesWhatWasReadBefore() async throws {
+        var task = try await add("Mine")
+        let other = try DatabaseStore(directory: makeTestDirectory())
+        task.title = "Theirs"
+        try await other.apply(ChangeSet(action: "test", edits: [.create(task)], at: now))
+        try await backups.make(of: other, on: day(0))
+        let before = try await titles(store)
+        XCTAssertEqual(before, ["Mine"])
+        try await backups.restore(backups.all()[0], into: store)
+        let after = try await titles(store)
+        XCTAssertEqual(after, ["Theirs"])
+    }
+
+    /// One wrong letter, which leaves a file that opens and reads without an error.
+    func testSmallDamageIsNoticedToo() async throws {
+        let task = try await add("Here")
+        try await backups.make(of: store, on: day(0))
+        let good = try Data(contentsOf: backups.all()[0].file), id = Data(task.id.uuidString.utf8)
+        var from = good.startIndex, refused = 0
+        while let place = good.range(of: id, in: from..<good.endIndex) {
+            from = place.upperBound
+            var data = good
+            data[place.upperBound - 1] = data[place.upperBound - 1] == 65 ? 66 : 65
+            let damaged = Backups.Backup(day: day(1), file: directory.appendingPathComponent("\(day(1)).sqlite"))
+            try data.write(to: damaged.file)
+            do {
+                try await backups.restore(damaged, into: store)
+            } catch StorageError.damagedDatabase {
+                refused += 1
+            }
+        }
+        // In the table or in one of its indexes.
+        XCTAssertGreaterThanOrEqual(refused, 3)
+    }
+
     func testABackupWhileWritingIsConsistent() async throws {
         let store = store, backups = backups, now = now
         let first = try await add("0")
@@ -163,6 +199,10 @@ final class BackupTests: XCTestCase {
         let example = try Example(now: now, copies: 5, using: &random)
         try await example.fill(store)
         let data = try await store.export()
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").filter { $0.hasPrefix("{\"kind") }
+        let kinds = lines.map { $0.split(separator: "\"")[2 + 1] }
+        XCTAssertEqual(kinds, kinds.sorted())
+        XCTAssertEqual(lines.count, example.ids.count + kinds.count { $0 == "trashEntry" })
         let copy = try DatabaseStore(directory: makeTestDirectory())
         let entry = try await copy.importRecords(from: data, at: now)
         let again = try await copy.export()
