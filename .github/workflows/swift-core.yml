@@ -1,4 +1,6 @@
 name: Swift Core CI
+# A run for a chosen commit carries that commit in its title, because GitHub shows the workflow's own commit.
+run-name: ${{ inputs.commit && format('Verify {0}', inputs.commit) || '' }}
 
 on:
   push:
@@ -10,24 +12,51 @@ on:
     paths:
       - 'Packages/Core/**'
       - '.github/workflows/swift-core.yml'
+      - '.github/scripts/**'
   pull_request:
+    branches:
+      - main
     paths:
       - 'Packages/Core/**'
       - '.github/workflows/swift-core.yml'
+      - '.github/scripts/**'
   workflow_dispatch:
+    inputs:
+      commit:
+        description: Full ID of the commit to test. Empty means the commit of the chosen branch.
+        type: string
+      expected_tests:
+        description: Number of tests that must run. Empty means as many as on Linux.
+        type: string
+      macos:
+        description: Also run the optional macOS job.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: swift-core-${{ inputs.commit || github.sha }}
+  cancel-in-progress: false
+
+env:
+  COMMIT: ${{ inputs.commit || github.sha }}
+
 jobs:
+  # Optional extra evidence for the core, started by hand only. No result here says anything about iOS.
   macos:
     name: Build & Test (macOS)
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15
     defaults:
       run:
         working-directory: Packages/Core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
       - run: swift --version
       - run: swift build --build-tests
       - run: swift test --skip-build
@@ -39,13 +68,114 @@ jobs:
     name: Build & Test (Linux)
     runs-on: ubuntu-24.04
     container: swift:6.2-noble
+    outputs:
+      evidence: ${{ steps.evidence.outputs.evidence }}
     defaults:
       run:
+        shell: bash
         working-directory: Packages/Core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
       - run: swift --version
+      # Each branch of an #if needs a job that compiles it. Today there is none.
+      - name: No conditional compilation
+        id: source
+        run: |
+          if grep -rnE '^[[:space:]]*#(if|elseif)\b' Sources Tests Package.swift; then
+            echo '::error title=configuration-error::Conditional compilation needs a job that compiles each branch.'; exit 1
+          fi
       - run: swift build --build-tests
-      - run: swift test --skip-build
+        id: build
+      - run: swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/utc.log"
+        id: utc
       - name: Test on a machine in another time zone
-        run: TZ=Asia/Tokyo swift test --skip-build
+        id: tokyo
+        run: TZ=Asia/Tokyo swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/tokyo.log"
+      - uses: actions/checkout@v5
+        if: always()
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          persist-credentials: false
+      - name: Evidence
+        id: evidence
+        if: always()
+        run: bash "$GITHUB_WORKSPACE/tools/.github/scripts/linux_evidence.sh" "$COMMIT" "${{ steps.source.outcome }}" "${{ steps.build.outcome }}" "${{ steps.utc.outcome }}" "${{ steps.tokyo.outcome }}"
+
+  ios18:
+    name: Build & Test (iOS 18)
+    if: github.run_attempt <= 3
+    runs-on: macos-15
+    timeout-minutes: 45
+    outputs:
+      evidence: ${{ steps.verify.outputs.evidence }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps: &ios-steps
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMMIT }}
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          persist-credentials: false
+      - name: Build for iPhone and test in the simulator
+        id: verify
+        env:
+          LEG: ${{ github.job }}
+        run: |
+          case "$LEG" in
+            ios18) set -- --xcode 16.4 --sdk 18.5 --runtime 18.5 --device 'iPhone 16' ;;
+            ios26) set -- --xcode 26.3 --sdk 26.2 --runtime 26.2 --device 'iPhone 17' ;;
+          esac
+          python3 tools/.github/scripts/ios_verify.py --source source --commit "$COMMIT" "$@" \
+            --zones UTC,America/New_York --results "$RUNNER_TEMP/results"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ github.job }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: warn
+          retention-days: 30
+
+  ios26:
+    name: Build & Test (iOS 26)
+    if: github.run_attempt <= 3
+    runs-on: macos-15
+    timeout-minutes: 45
+    outputs:
+      evidence: ${{ steps.verify.outputs.evidence }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps: *ios-steps
+
+  # The only result that counts. Red with INCOMPLETE means that something did not run.
+  verification:
+    name: Verification
+    needs: [linux, ios18, ios26]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Check the rules themselves
+        run: cd .github/scripts && python3 -m unittest
+      - name: Compare the evidence
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EXPECTED_TESTS: ${{ inputs.expected_tests }}
+          WORKFLOW_COMMIT: ${{ github.workflow_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/summary.py
