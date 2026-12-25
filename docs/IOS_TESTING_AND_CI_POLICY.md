@@ -42,7 +42,15 @@ The workflow for it was built in step I1: see the [report](I1_IMPLEMENTATION_REP
 
 GitHub shows a missing Mac as "cancelled", and the whole run then as "failure". Always look at the job. If no step has started, it is infrastructure. The **Verification** job does this for you. Its first line says VERIFIED, FAILED or INCOMPLETE, and only VERIFIED is green.
 
-**When a runner is unavailable:** run the failed jobs again, **three attempts in total**, with a pause. Jobs that passed are not repeated. The workflow never restarts itself, and refuses a fourth attempt. If it stays unavailable, a Mac with Xcode can run the same commands, and the report names the machine. Otherwise the check stays open. Work on category A may continue. A release may not.
+**When a runner is unavailable:** choose "Re-run failed jobs" after a pause, within the [limits](#limits-for-retries). Jobs that passed are then not repeated. If it stays unavailable, a Mac with Xcode can run the same commands, and the report names the machine. Otherwise the check stays open. Work on category A may continue. A release may not.
+
+### Limits for retries
+
+1. **Within one workflow run: three attempts, ensured by the workflow.** In a fourth, the iOS jobs do not start and the verdict cannot be VERIFIED.
+2. **Separate workflow runs start counting again.** The workflow does not know about earlier runs for the same commit, and does not prevent new ones.
+3. **Therefore a rule:** nobody starts further runs or attempts for the same commit beyond three in all without your authorization. Whoever starts runs counts them over all runs, and reports every one with its link.
+
+Runs that GitHub starts by itself after a push or for a pull request test their own commit. If one of them lacks a Mac, the same rule applies to repeating it. The workflow never restarts itself, and a test or build failure is not retried.
 
 ## Which checks are required
 

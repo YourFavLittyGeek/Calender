@@ -54,7 +54,17 @@ The three jobs run beside each other. Verification always runs, also when a job 
 
 **Failures** have their own names: build failure, test failure, infrastructure unavailable, simulator unavailable, configuration error, and stopped.
 
-**Retries:** three attempts in total. The workflow never restarts itself, and a fourth attempt is refused. Only jobs without success are repeated.
+**Retries:** the workflow never restarts itself. What limits the attempts:
+
+| | Limit | Who ensures it |
+|---|---|---|
+| Attempts **within one workflow run** | Three. In a fourth, the iOS jobs do not start and the verdict cannot be VERIFIED | The workflow, with `github.run_attempt` |
+| **Separate workflow runs** for the same commit | **None in the workflow.** Every new run starts counting at 1 again | Nobody technically |
+| All attempts to verify one commit, over all runs | Three, unless you authorize more | The people and assistants who start runs. It is a [rule](IOS_TESTING_AND_CI_POLICY.md#limits-for-retries), not a lock |
+
+"Re-run failed jobs" on GitHub repeats only jobs without success. "Re-run all jobs" and a new run repeat all of them.
+
+*Corrected after your review: an earlier version of this report read as if the workflow itself ensured three attempts in total.*
 
 ### What I checked in the existing workflow
 
@@ -142,7 +152,9 @@ No test or build failure was ever retried. Every retry below followed a missing 
 | | 3, iOS 18 only | [2](https://github.com/YourFavLittyGeek/Calender/actions/runs/51714803872/attempts/2) | Simulator caught |
 | macOS, optional | 1, 2 | [1](https://github.com/YourFavLittyGeek/Calender/actions/runs/51707485414/attempts/1), [2](https://github.com/YourFavLittyGeek/Calender/actions/runs/51707485414/attempts/2) | No Mac, then passed |
 
-I started new runs for some second attempts, because a retry on GitHub always uses the old workflow. They count towards the three. One more run, [51712929388](https://github.com/YourFavLittyGeek/Calender/actions/runs/51712929388), I cancelled after about a minute because a newer workflow replaced it.
+I started new runs for some second attempts, because a retry on GitHub always uses the old workflow. I counted them towards the three myself. The workflow did not: for it, each new run began at attempt 1.
+
+For C1.1 at `358f236` there were four separate runs of the new workflow in all, with five attempts: the complete run, the cancelled one below, and three attempts of the repeat. One more run, [51712929388](https://github.com/YourFavLittyGeek/Calender/actions/runs/51712929388), I cancelled after about a minute because a newer workflow replaced it.
 
 ## Limitations
 
@@ -152,6 +164,8 @@ I started new runs for some second attempts, because a retry on GitHub always us
 - **The repeat with the final workflow lacks iOS 26,** see above.
 - **`main` is not protected.** GitHub does not enforce the Verification result. After merging I1, it can be made a required check. That is a setting for you to decide.
 - **GitHub shows the workflow's commit beside a run started by hand.** The tested one is in its title and in the summary.
+- **The limit of three attempts holds only within one run.** Over several runs it is a rule, see [above](#how-it-works).
+- **The branch `i1-trial/faults` still exists,** because GitHub refused its deletion. It contains only the deliberate failures and must never be merged.
 - The Xcode result files are deleted after 30 days. The numbers stay in this report.
 - After any conditional compilation in the core, Linux stops until a job covers each branch of it.
 
@@ -172,4 +186,5 @@ I started new runs for some second attempts, because a retry on GitHub always us
 1. Do you approve merging I1?
 2. Do you approve merging C1.1? Its four technical requirements are met by the complete run.
 3. In which order? I recommend I1 first. `main` then has the workflow, and C1.1's merge is tested on iOS by itself.
-4. Do you want one more iOS 26 run with the final workflow first? It is not needed for the evidence about C1.1, and exceeds the limit of three, so I did not start it.
+
+You decided that the complete run is accepted, and that iOS 26 is not repeated only to get a second complete result.
