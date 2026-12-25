@@ -1,0 +1,57 @@
+name: App CI
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['App/**', 'Packages/*/Sources/**', '.github/workflows/app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  app:
+    name: Build and use the app (iOS 18)
+    # The same limit as for the packages: three attempts for a commit.
+    if: github.run_attempt <= 3
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+        working-directory: App
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # The build that goes on an iPhone, without the signature that only your own Apple account can give.
+      - name: Build for iPhone
+        run: >
+          xcodebuild build -project Calender.xcodeproj -scheme Calender -configuration Release
+          -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
+      - name: Minimum system and license
+        run: |
+          app="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/Calender.app"
+          xcrun vtool -show-build "$app/Calender" | tee /dev/stderr | grep -q 'minos 18.0'
+          test -s "$app/GRDB-license.txt"
+      - name: Use the app in the simulator
+        run: >
+          xcodebuild test -project Calender.xcodeproj -scheme Calender -derivedDataPath "$RUNNER_TEMP/derived"
+          -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' -parallel-testing-enabled NO
+          -resultBundlePath "$RUNNER_TEMP/app.xcresult"
+      - name: Pictures
+        if: always()
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/app.xcresult" --output-path "$RUNNER_TEMP/pictures"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pictures-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pictures
+          retention-days: 30
