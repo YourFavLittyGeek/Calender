@@ -9,9 +9,10 @@ import AppIntents
 // WidgetSnapshot as the home widgets (the app reloads controls
 // with timelines on every snapshot change) and act through the
 // same queues: Capture and Today open the app and leave a
-// PendingUIRequest RootView consumes; Focus pauses/resumes a
-// running session in place (the lamp widget's command) or, idle,
-// opens the app and queues the start — never a faked timer.
+// PendingUIRequest RootView consumes; Focus opens the app too and
+// pauses/resumes the running session or, idle, starts one on the
+// next task — never a faked timer. (A control has one intent, and
+// whether that opens the app is fixed, so pausing opens it as well.)
 // Stale/absent snapshot: Capture still opens capture; Today and
 // Focus say Calender needs opening rather than showing
 // yesterday's count. See docs/shortcuts-design.md.
@@ -115,23 +116,17 @@ struct FocusControl: ControlWidget {
             kind: Self.kind, provider: FocusControlValueProvider()
         ) { isActive in
             let snapshot = ShortcutCommands.currentSnapshot
-            if isActive {
-                // Running/paused: tap pauses or resumes in place,
-                // the lamp widget's command; app stays closed.
-                ControlWidgetButton(action: ToggleWidgetFocusIntent()) {
+            let isPaused = snapshot?.focus.isPaused == true
+            // One button with one intent: a control cannot switch
+            // between two. The intent decides when it is tapped.
+            ControlWidgetButton(action: FocusControlIntent()) {
+                if isActive {
                     Label(
-                        snapshot?.focus.isPaused == true
-                            ? "Resume Focus" : "Pause Focus",
-                        systemImage: snapshot?.focus.isPaused == true
+                        isPaused ? "Resume Focus" : "Pause Focus",
+                        systemImage: isPaused
                             ? "play.circle" : "pause.circle"
                     )
-                }
-            } else {
-                // Idle: tap opens the app and queues the start on
-                // the next task, exactly like the lamp's play.
-                ControlWidgetButton(action: StartWidgetFocusIntent(
-                    taskID: snapshot?.focus.nextTaskID
-                )) {
+                } else {
                     Label("Focus", systemImage: "scope")
                 }
             }

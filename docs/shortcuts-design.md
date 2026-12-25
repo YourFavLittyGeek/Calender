@@ -43,8 +43,9 @@ snapshot (the app reloads controls with timelines on change):
 - **Today** (sun + ring gauge + "N left") — tap opens the Today
   room. All-done and stale states say so; no stale number.
 - **Focus** (`scope`) — idle tap opens the app and queues the
-  start on the next task; running/paused tap pauses/resumes in
-  place, app stays closed.
+  start on the next task; running/paused tap opens the app and
+  pauses/resumes (a control has one intent, which always or never
+  opens the app), app stays closed.
 
 ## Share extension (`App/CalenderShare/`)
 

@@ -570,3 +570,25 @@ struct StartWidgetFocusIntent: AppIntent {
         return .result()
     }
 }
+
+/// The Control Center Focus tile: pause or resume the running
+/// session, or start one on the next task. It lives here and not
+/// beside the control, because an intent that opens the app has to
+/// be in the app as well.
+struct FocusControlIntent: AppIntent {
+    static let title: LocalizedStringResource = "Focus"
+    static var isDiscoverable: Bool { false }
+    static var openAppWhenRun: Bool { true }
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        let focus = ShortcutCommands.currentSnapshot?.focus
+        if let focus, focus.isActive {
+            _ = try await ToggleWidgetFocusIntent().perform()
+        } else {
+            _ = try await StartWidgetFocusIntent(taskID: focus?.nextTaskID).perform()
+        }
+        return .result()
+    }
+}
