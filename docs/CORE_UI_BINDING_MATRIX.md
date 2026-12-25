@@ -35,7 +35,7 @@ Everything is a `Sendable` value type and uses only Foundation. The app is outsi
 | `Routine` | `title`, `notes`, `categoryID`, `estimatedDuration` | *Read only:* `recurrenceRule`, `start`, `pauses`, `exceptions`, `completionHistory` |
 | `CalendarEventSnapshot` | `title`, `timing` (`.timed`, `.allDay`), `isBusy`, `provider`, `syncState` | Type only. Nothing reads a real calendar |
 | `WorkingHoursRule` | `weekday`, `isWorkingDay`, `startMinutes`, `endMinutes` | One period per weekday; `defaultMondayToFriday` is 9 to 17 |
-| `Reminder` | target, `triggerDate` or `relativeOffset`, `isEnabled` | Type only. Nothing delivers it |
+| `Reminder` | target, `triggerDate` or `relativeOffset`, `isEnabled` | Which comes next: `ReminderPlanner`, `remindLater`, `removeReminder` ([rules](c6-reminders.md)). Nothing delivers it yet |
 | `ActivityLogEntry` | `action`, `summary`, `actor`, `timestamp` | One line of text, no values before and after |
 | `LocalDay`, `LocalDateTime` | A day, or a day and time, without a time zone | Use for day cells and occurrences, not `Date` |
 

@@ -193,6 +193,7 @@ struct StoredQuery {
             arguments = [seconds(range.end), seconds(range.start)]
         case .workingHours: kind = .workingHours
         case .reminders(let targetID): (kind, conditions, arguments) = (.reminder, ["taskID = ?"], [targetID.uuidString])
+        case .allReminders: kind = .reminder
         case .trash: kind = .trashEntry
         case .focusSessions(let taskID): (kind, conditions, arguments) = (.focusSession, ["taskID = ?"], [taskID.uuidString])
         case .activeFocusSessions: (kind, conditions) = (.focusSession, ["status = 'active'"])

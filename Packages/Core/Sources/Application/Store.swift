@@ -201,6 +201,8 @@ public enum RecordQuery: Equatable, Sendable {
     /// Sunday to Saturday.
     case workingHours
     case reminders(targetID: UUID)
+    /// Also those that are switched off.
+    case allReminders
     /// Newest deletion first.
     case trash
     /// Oldest first.
@@ -267,6 +269,8 @@ public enum RecordQuery: Equatable, Sendable {
             return Double(rule.weekday.rawValue)
         case (.reminders(let targetID), .reminder(let reminder)):
             return reminder.targetID == targetID ? reminder.createdAt.timeIntervalSinceReferenceDate : nil
+        case (.allReminders, .reminder(let reminder)):
+            return reminder.createdAt.timeIntervalSinceReferenceDate
         default:
             return nil
         }
