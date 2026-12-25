@@ -5,6 +5,10 @@ on:
     branches: ['phase-2/storage-evaluation']
     paths: ['Experiments/**', '.github/workflows/storage-evaluation.yml']
 
+concurrency:
+  group: storage-evaluation
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

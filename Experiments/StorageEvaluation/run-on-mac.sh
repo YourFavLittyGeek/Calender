@@ -4,14 +4,14 @@
 set -u
 cd "$(dirname "$0")" || exit 1
 
-scale=heavy; label=local-mac; purge=0; parts="reliability variants bench"
+scale=heavy; label=local-mac; purge=0; parts="schema bench variants reliability"
 usage() {
     cat <<'T'
 Usage: ./run-on-mac.sh [--quick] [--purge] [--stress] [--only "PARTS"] [--label NAME]
   --quick   Small dataset, to check that everything works
   --purge   Also empty the disk cache before each cold start. Asks for your password
   --stress  Add the 100,000-task benchmark. SwiftData may take hours
-  --only    Any of: reliability variants bench
+  --only    Any of: schema bench variants reliability
 T
     exit "${1:-0}"
 }
@@ -38,7 +38,7 @@ has() { case " $parts " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 state() { echo "$1: $(pmset -g batt | head -1); $(pmset -g therm 2>/dev/null | grep -i 'CPU_Speed_Limit' | tr -s ' \t' ' ')" | tee -a "$out/power.txt"; }
 
 echo "== Building"
-swift build -c release > "$out/build.txt" 2>&1 || { tail -20 "$out/build.txt"; exit 1; }
+swift build -c release > out/build.txt 2>&1 || { tail -20 out/build.txt; exit 1; }
 {
     # No serial number, computer name or user name is recorded.
     echo "Run label: $label"
@@ -63,6 +63,11 @@ if [ $purge = 1 ]; then
 fi
 # Keeps the Mac awake for as long as this script runs.
 caffeinate -i -w $$ &
+
+if has schema; then
+    echo "== Proposed schema"
+    /usr/bin/python3 schema/test_schema.py 2>&1 | tee "$out/schema.txt"
+fi
 
 # Benchmarks go first, while the Mac is cool. The two candidates never run at the same time.
 if has bench; then
@@ -104,6 +109,7 @@ if has reliability; then
 fi
 
 echo "Finished: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$out/environment.txt"
-tar -czf "$out.tar.gz" -C out "$(basename "$out")"
+# tar would otherwise store the account name.
+tar --uid 0 --gid 0 --uname user --gname user -czf "$out.tar.gz" -C out "$(basename "$out")"
 echo
 echo "Done. Send this file: $(pwd)/$out.tar.gz"
