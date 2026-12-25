@@ -1,25 +1,84 @@
 import SwiftUI
+import Domain
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @AppStorage("theme") private var theme = Theme.system
 
     var body: some View {
-        NavigationStack {
+        PanelFrame(title: "Settings") {
             List {
+                Section {
+                    Picker("Theme", selection: $theme) { ForEach(Theme.allCases) { Text($0.rawValue).tag($0) } }
+                    NavigationLink("Working Hours") { WorkingHoursView(saved: model.workingHours) }
+                }
+                .listRowBackground(Color.card)
                 Section {
                     LabeledContent("Newest backup", value: model.newestBackup?.text ?? "None yet")
                 } footer: {
                     Text("Made once a day, when you use the app. Backups are on this iPhone only. Deleting the app deletes them too.")
                 }
+                .listRowBackground(Color.card)
                 Section {
                     NavigationLink("Speed Test") { SpeedTestView() }
                     NavigationLink("Acknowledgements") { AcknowledgementsView() }
                 }
+                .listRowBackground(Color.card)
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+/// One period for each weekday. Saved together.
+private struct WorkingHoursView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var rules: [WorkingHoursRule]
+    private let areNew: Bool
+
+    init(saved: [WorkingHoursRule]) {
+        areNew = saved.isEmpty
+        let first = Calendar.current.firstWeekday
+        _rules = State(initialValue: (saved.isEmpty ? WorkingHoursRule.defaultMondayToFriday : saved)
+            .sorted { ($0.weekday.rawValue - first + 7) % 7 < ($1.weekday.rawValue - first + 7) % 7 })
+    }
+
+    var body: some View {
+        List {
+            if areNew {
+                Text("You have not set working hours yet. This is a suggestion until you save it.")
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.card)
+            }
+            ForEach($rules) { $rule in
+                Section {
+                    Toggle(Calendar.current.weekdaySymbols[rule.weekday.rawValue - 1], isOn: $rule.isWorkingDay).tint(Color(Tone.sage))
+                    if rule.isWorkingDay {
+                        DatePicker("From", selection: time($rule.startMinutes, isEnd: false), displayedComponents: .hourAndMinute)
+                        DatePicker("Until", selection: time($rule.endMinutes, isEnd: true), displayedComponents: .hourAndMinute)
+                    }
+                }
+                .listRowBackground(Color.card)
+            }
+        }
+        // Minutes of a day are the same everywhere. Without this, a day on which the clocks change would shift them.
+        .environment(\.timeZone, .gmt)
+        .onPage()
+        .navigationTitle("Working Hours")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { Task { if await model.save(rules) { dismiss() } } }
+            }
+        }
+    }
+
+    /// Midnight at the end of the day is minute 1440.
+    private func time(_ minutes: Binding<Int>, isEnd: Bool) -> Binding<Date> {
+        Binding {
+            Date(timeIntervalSinceReferenceDate: Double(minutes.wrappedValue % 1_440) * 60)
+        } set: { date in
+            let chosen = Int(date.timeIntervalSinceReferenceDate / 60) % 1_440
+            minutes.wrappedValue = isEnd && chosen == 0 ? 1_440 : (chosen + 1_440) % 1_440
         }
     }
 }
@@ -57,6 +116,7 @@ private struct SpeedTestView: View {
                 }
             }
         }
+        .onPage()
         .navigationTitle("Speed Test")
     }
 
@@ -92,6 +152,7 @@ private struct AcknowledgementsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
+        .onPage()
         .navigationTitle("Acknowledgements")
     }
 

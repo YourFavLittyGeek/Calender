@@ -7,26 +7,35 @@ private struct RoomFrame<Content: View>: View {
     let title: String
     var plansToday = false
     @ViewBuilder let content: Content
-    @State private var isAdding = false
-    @State private var showsSettings = false
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPanel) private var open
 
     var body: some View {
         NavigationStack {
             content
-                .scrollContentBackground(.hidden)
-                .background(Color.page.ignoresSafeArea())
+                .onPage()
                 .navigationTitle(title)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Settings", systemImage: "gearshape") { showsSettings = true }
+                        Menu("Menu", systemImage: "line.3.horizontal") {
+                            Button(inboxTitle, systemImage: "tray") { open(.inbox) }
+                            Button("Search", systemImage: "magnifyingglass") { open(.search) }
+                            Button("Archive", systemImage: "archivebox") { open(.archive) }
+                            Button("Trash", systemImage: "trash") { open(.trash) }
+                            Divider()
+                            Button("Settings", systemImage: "gearshape") { open(.settings) }
+                        }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Add Task", systemImage: "plus") { isAdding = true }
+                        Button("Add Task", systemImage: "plus") { open(.add(plansToday: plansToday)) }
                     }
                 }
         }
-        .sheet(isPresented: $isAdding) { AddTaskSheet(plansToday: plansToday) }
-        .sheet(isPresented: $showsSettings) { SettingsView() }
+    }
+
+    private var inboxTitle: String {
+        let count = model.today?.inboxCount ?? 0
+        return count == 0 ? "Inbox" : "Inbox (\(count))"
     }
 }
 
@@ -39,7 +48,7 @@ struct AreasRoom: View {
         RoomFrame(title: "Areas") {
             List {
                 Section("All open tasks") {
-                    ForEach(model.openTasks) { TaskRowView(row: $0) }
+                    ForEach(model.openTasks) { TaskRowView(task: $0.task) }
                 }
                 .listRowBackground(Color.card)
             }
@@ -63,15 +72,15 @@ struct TodayRoom: View {
                 if let today = model.today {
                     group("Overdue", today.overdue.indices) { index in
                         switch today.overdue[index] {
-                        case .task(let row): TaskRowView(row: row)
+                        case .task(let row): TaskRowView(task: row.task)
                         case .occurrence(let row): EntryRow(entry: .occurrence(row))
                         }
                     }
                     group("Schedule", today.schedule.indices) { EntryRow(entry: today.schedule[$0]) }
-                    group("To do", today.toDo.indices) { TaskRowView(row: today.toDo[$0]) }
+                    group("To do", today.toDo.indices) { TaskRowView(task: today.toDo[$0].task) }
                     group("Tomorrow", today.tomorrow.indices) { EntryRow(entry: today.tomorrow[$0]) }
-                    group("Coming up", today.comingUp.indices) { TaskRowView(row: today.comingUp[$0]) }
-                    group("Done", today.done.indices) { TaskRowView(row: today.done[$0]) }
+                    group("Coming up", today.comingUp.indices) { TaskRowView(task: today.comingUp[$0].task) }
+                    group("Done", today.done.indices) { TaskRowView(task: today.done[$0].task) }
                     if !today.unreadable.isEmpty {
                         Text("\(today.unreadable.count) repeating items cannot be shown by this version.").foregroundStyle(.secondary)
                     }
@@ -155,49 +164,3 @@ struct CalendarRoom: View {
     }
 }
 
-// MARK: - Tasks
-
-struct TaskRowView: View {
-    @Environment(AppModel.self) private var model
-    let row: TaskRow
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                Task { await model.setCompleted(row, !row.task.isCompleted) }
-            } label: {
-                Image(systemName: row.task.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(row.task.isCompleted ? "Reopen \(row.task.title)" : "Complete \(row.task.title)")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.task.title)
-                    .strikethrough(row.task.isCompleted)
-                    .foregroundStyle(row.task.isCompleted ? .secondary : .primary)
-                if let deadline = row.task.deadline {
-                    let isOverdue = !row.task.isCompleted && deadline.isOverdue(asOf: Date(), in: .current)
-                    Text((isOverdue ? "Overdue: " : "Due ") + deadline.text)
-                        .font(.subheadline)
-                        .foregroundStyle(isOverdue ? AnyShapeStyle(Color.overdue) : AnyShapeStyle(.secondary))
-                }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-extension Deadline {
-    var text: String {
-        switch due {
-        case .moment(let date): date.formatted(date: .abbreviated, time: .shortened)
-        case .day(let day): day.text
-        }
-    }
-}
-
-extension LocalDay {
-    var text: String { start(in: .current).formatted(date: .abbreviated, time: .omitted) }
-}

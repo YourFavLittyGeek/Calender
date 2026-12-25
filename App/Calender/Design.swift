@@ -1,17 +1,38 @@
 import SwiftUI
 
-/// The surface colors of the handover: true black, or warm paper. Text and separators use the system's colors.
 extension Color {
-    static let page = adaptive(light: 0xF8F7F4, dark: 0x000000)
-    static let card = adaptive(light: 0xFFFFFF, dark: 0x0D0D0F)
-    /// Only for what is overdue or destructive.
-    static let overdue = adaptive(light: 0xB42318, dark: 0xFF8A80)
-
-    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in
-            let value = traits.userInterfaceStyle == .dark ? dark : light
-            func part(_ shift: UInt32) -> CGFloat { CGFloat((value >> shift) & 0xFF) / 255 }
-            return UIColor(red: part(16), green: part(8), blue: part(0), alpha: 1)
+    init(_ tone: Tone) {
+        self.init(uiColor: UIColor { traits in
+            let color = traits.userInterfaceStyle == .dark ? tone.dark : tone.light
+            return UIColor(red: color.red, green: color.green, blue: color.blue, alpha: 1)
         })
+    }
+
+    static let page = Color(Tone.page)
+    static let card = Color(Tone.card)
+    static let overdue = Color(Tone.crimson)
+}
+
+extension View {
+    /// The background of every screen. The accents are readable on it, but not on the gray that iOS uses for sheets.
+    func onPage() -> some View { scrollContentBackground(.hidden).background(Color.page.ignoresSafeArea()) }
+}
+
+enum Theme: String, CaseIterable, Identifiable {
+    case system = "System", light = "Light", dark = "Dark"
+
+    var id: Self { self }
+
+    /// For the whole window, so that open sheets change too.
+    @MainActor
+    func apply() {
+        let style: UIUserInterfaceStyle = switch self {
+        case .system: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = style }
+        }
     }
 }

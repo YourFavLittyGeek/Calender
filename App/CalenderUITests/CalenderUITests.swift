@@ -32,6 +32,70 @@ final class CalenderUITests: XCTestCase {
         app.buttons["Save"].tap()
     }
 
+    private func openFromMenu(_ name: String) {
+        let menu = app.buttons["Menu"].firstMatch
+        wait(menu)
+        menu.tap()
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        wait(item)
+        item.tap()
+        wait(app.navigationBars[name])
+    }
+
+    /// Creates a task, finds it, moves it to Trash, and brings it back, once with Undo and once from Trash.
+    func testMenuSearchTrashAndUndo() {
+        let title = "Pay rent \(Int.random(in: 1_000...9_999))"
+        addTask(title + " @household")
+        let actions = app.buttons["Actions for \(title)"].firstMatch
+        wait(actions)
+        openFromMenu("Search")
+        app.textFields["search-text"].tap()
+        app.textFields["search-text"].typeText(String(title.suffix(4)))
+        wait(actions)
+        XCTAssertTrue(app.staticTexts["Household"].firstMatch.exists)
+        keepPicture("Search")
+        app.buttons["Done"].firstMatch.tap()
+
+        actions.tap()
+        wait(app.buttons["Move to Trash"])
+        keepPicture("Task menu")
+        app.buttons["Move to Trash"].tap()
+        wait(app.staticTexts["Moved to Trash"])
+        keepPicture("Undo")
+        app.buttons["Undo"].tap()
+        wait(actions)
+
+        actions.tap()
+        wait(app.buttons["Move to Trash"])
+        app.buttons["Move to Trash"].tap()
+        openFromMenu("Trash")
+        let restore = app.buttons["Restore \(title)"]
+        wait(restore)
+        keepPicture("Trash")
+        restore.tap()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 10))
+        app.buttons["Done"].firstMatch.tap()
+        wait(actions)
+
+        for name in ["Inbox", "Archive"] {
+            openFromMenu(name)
+            keepPicture(name)
+            app.buttons["Done"].firstMatch.tap()
+        }
+    }
+
+    func testWorkingHoursAreKept() {
+        openFromMenu("Settings")
+        app.buttons["Working Hours"].tap()
+        wait(app.switches["Monday"])
+        keepPicture("Working hours")
+        app.buttons["Save"].tap()
+        wait(app.buttons["Speed Test"])
+        app.buttons["Working Hours"].tap()
+        wait(app.switches["Monday"])
+        XCTAssertFalse(app.staticTexts["You have not set working hours yet. This is a suggestion until you save it."].exists)
+    }
+
     func testRoomsBySwipeAndByBar() {
         wait(app.navigationBars["Today"])
         app.buttons["room-Calendar"].tap()
@@ -63,9 +127,7 @@ final class CalenderUITests: XCTestCase {
     }
 
     func testSpeedTestFinishesAndLeavesNoTasks() {
-        let settings = app.buttons["Settings"].firstMatch
-        wait(settings)
-        settings.tap()
+        openFromMenu("Settings")
         wait(app.buttons["Speed Test"])
         keepPicture("Settings")
         app.buttons["Speed Test"].tap()
@@ -89,6 +151,8 @@ final class CalenderUITests: XCTestCase {
         keepPicture("Dark, large text")
         XCTAssertLessThan(try pageBrightness(), 0.05, "Not dark. Was the simulator switched to dark?")
         for name in ["room-Areas", "room-Today", "room-Calendar"] { XCTAssertTrue(app.buttons[name].isHittable, name) }
+        openFromMenu("Settings")
+        keepPicture("Settings, dark, large text")
     }
 
     /// Of a point at the left edge, halfway down, where only the page is: 0 is black, 1 is white.

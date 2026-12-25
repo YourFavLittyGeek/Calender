@@ -22,18 +22,19 @@ struct AddTaskSheet: View {
                         .onSubmit { save(entry) }
                         .accessibilityIdentifier("task-text")
                 } footer: {
-                    Text("Days, times, “by Friday”, “for 30 min” and ! for priority are understood in English.")
+                    Text("Days, times, “by Friday”, “for 30 min”, ! for priority and @area are understood in English.")
                 }
                 if !entry.title.isEmpty {
                     Section("Will be saved as") {
                         LabeledContent("Title", value: entry.title)
                         ForEach(entry.parts.indices, id: \.self) { index in
-                            let (name, value) = entry.parts[index].value.description
+                            let (name, value) = describe(entry.parts[index].value)
                             LabeledContent(name, value: value)
                         }
                     }
                 }
             }
+            .onPage()
             .navigationTitle("Add Task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -50,16 +51,14 @@ struct AddTaskSheet: View {
         guard !entry.title.isEmpty, !isSaving else { return }
         isSaving = true
         Task {
-            // If it fails, the sheet closes so that the message can appear, and nothing was saved.
-            _ = await model.add(entry)
-            dismiss()
+            // If it fails, a message says why, and what you typed stays.
+            if await model.add(entry) { dismiss() }
+            isSaving = false
         }
     }
-}
 
-private extension TypedEntry.Value {
-    var description: (name: String, value: String) {
-        switch self {
+    private func describe(_ part: TypedEntry.Value) -> (name: String, value: String) {
+        switch part {
         case .when(let when):
             let name = switch when.meaning {
             case .plannedDay: "Planned for"
@@ -78,8 +77,10 @@ private extension TypedEntry.Value {
             case .urgent: "Urgent"
             }
             return ("Priority", value)
-        case .project: return ("Project", "")
-        case .category: return ("Category", "")
+        case .project(.known(let id)): return ("Project", model.projects.first { $0.id == id }?.title ?? "")
+        case .category(.known(let id)): return ("Area", model.categories.first { $0.id == id }?.name ?? "")
+        case .project(.unknown(let name)): return ("Project", name)
+        case .category(.unknown(let name)): return ("Area", name)
         }
     }
 }

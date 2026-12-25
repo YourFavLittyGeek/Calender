@@ -7,13 +7,21 @@
 ## What it does
 
 - Three rooms: Areas, Today and Calendar. Swipe, or use the labelled bar. It opens in Today.
-- Adds a task from typed text and shows what was understood before saving. A `#project` or `@category` that does not exist stays in the title.
-- Completes and reopens tasks. A task with open subtasks is not completed.
-- Makes a backup once a day. Backups are on the iPhone, so deleting the app deletes them.
+- Adds a task from typed text and shows what was understood before saving. A `#project` or `@area` that does not exist stays in the title.
+- Completes and reopens tasks, plans them for a day, puts them into an area, archives them, and moves them to Trash: all in the menu at the end of each row. A task with open subtasks is not completed.
+- **Undo** for the last change, for 8 seconds (30 with VoiceOver). It is refused if the same thing was changed again since.
+- **Menu:** Inbox, Search, Archive, Trash and Settings with theme and working hours.
+- The nine built-in areas are created once. What you change or delete stays that way.
+- Once a day, when you use it: makes a backup, then archives tasks completed 7 days ago, then removes for good what was in Trash for 30 days. Without a backup, nothing is removed.
+- Backups are on the iPhone, so deleting the app deletes them.
 - If the database cannot be opened, it says so and leaves the file alone. It never starts with an empty one instead.
 - Speed test, in Settings: 10,000 invented tasks in a separate place, removed afterwards.
 
-**Not built:** the calendar, projects, routines, editing, search, Trash, undo, focus, restoring a backup in the app.
+**Not built:** the calendar, creating projects, areas and routines, editing a task's text, focus, restoring a backup in the app, other times than 7 and 30 days.
+
+### Colors
+
+Each accent has a value for the light and one for the dark theme, all with at least 4.5 to 1 on the app's page and cards. Sheets use these surfaces too, because violet would be too dark on the gray of iOS (4.0). The stored color of an area is made darker or lighter only as far as needed. Tests check every built-in color and some extreme ones.
 
 "Calender" and `com.yourfavlittygeek.calender` are temporary. For the iPhone, an app with another bundle ID is another app, with its own empty database.
 
@@ -34,4 +42,4 @@ With a free account the app stops opening after 7 days. Press Run again to renew
 
 ## Checks
 
-`.github/workflows/app.yml` builds the app for iPhone without a signature, then uses it in the simulator (iOS 18.5) and keeps pictures: the rooms by swipe and by bar, a task that survives ending the app, the speed test, dark mode with large text. The speed there does not count.
+`.github/workflows/app.yml` builds the app for iPhone without a signature, then tests it in the simulator (iOS 18.5) and keeps pictures: the rooms by swipe and by bar, a task that survives ending the app, the menu with search, Trash and undo, working hours, the speed test, dark mode with large text. Ten more tests check the app without its screens. The speed there does not count.

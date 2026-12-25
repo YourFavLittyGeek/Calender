@@ -133,14 +133,14 @@ Three limits that matter on screen:
 | 2 | **Closed in C2.** Saving several things together, such as an item and its history entry | Corrections, undo | Application (C2) |
 | 3 | **Closed in C2.** Committing an approved slot as a work block | Prompt 4 | Application (C2) |
 | 4 | **Closed in C2.** An in-memory store, for previews and tests | Prompt 2 | Application (C2) |
-| 5 | A real store on the device | Any use of the app | Not decided (GRDB or SwiftData) |
+| 5 | **Closed in S1.** A real store on the device | Any use of the app | [GRDB](s1-storage.md) |
 | 6 | Defer date. The planned day came with C2 | Inspector | Domain |
 | 7 | **Closed in C3 and C4.** "Blocked" and "ready" as a query; `dependsOnTaskID` alone does not say it | Rooms 0 and 1 | Domain |
 | 8 | **Closed in C4.** Lists for Today, Inbox and Overdue as tested functions, not in views | Prompt 3 | Application |
 | 9 | **Closed in C4.** Parser for typed entries | Quick capture | Application |
 | 10 | **Closed in C3.** Focus sessions | Prompts 3 and 5 | Domain and Application |
-| 11 | A light and a dark color for each stored color | Both themes | Design system |
-| 12 | App project, and a CI job that builds it | Prompt 2 | Repository |
+| 11 | **Closed.** A light and a dark color for each stored color | Both themes | [App](app.md#colors) |
+| 12 | **Closed.** App project, and a CI job that builds it | Prompt 2 | [App](app.md) |
 
 Undo in the same session needs nothing new: these are values, so the store can keep the earlier copy. Restoring it must also handle the history entry (gap 2).
 

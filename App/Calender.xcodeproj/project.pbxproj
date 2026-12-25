@@ -15,12 +15,21 @@
 			remoteGlobalIDString = 2B07C1D59A819ACAC0E2F7E7;
 			remoteInfo = Calender;
 		};
+		D1B32DECCC2BFFE5CF8BBDBA = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = 2B07C1D59A819ACAC0E2F7E7;
+			remoteInfo = Calender;
+		};
 		330F37D51696AE7F27B89714 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Calender.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		77BC65AA8E41262509197A29 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CalenderUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CEAE78F99B874650BA6FEE1A = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CalenderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9C59FB2C642A68CB177DE608 = {isa = PBXFileSystemSynchronizedRootGroup; path = Calender; sourceTree = "<group>"; };
 		74B276E1B9097A6E9D5A38CF = {isa = PBXFileSystemSynchronizedRootGroup; path = CalenderUITests; sourceTree = "<group>"; };
-		86024CAD1E83101D97359D73 = {isa = PBXGroup; children = (330F37D51696AE7F27B89714, 77BC65AA8E41262509197A29); name = Products; sourceTree = "<group>"; };
-		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (9C59FB2C642A68CB177DE608, 74B276E1B9097A6E9D5A38CF, 86024CAD1E83101D97359D73); sourceTree = "<group>"; };
+		AF47F9BE87C5B7E2D883AB4D = {isa = PBXFileSystemSynchronizedRootGroup; path = CalenderTests; sourceTree = "<group>"; };
+		86024CAD1E83101D97359D73 = {isa = PBXGroup; children = (330F37D51696AE7F27B89714, 77BC65AA8E41262509197A29, CEAE78F99B874650BA6FEE1A); name = Products; sourceTree = "<group>"; };
+		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (9C59FB2C642A68CB177DE608, 74B276E1B9097A6E9D5A38CF, AF47F9BE87C5B7E2D883AB4D, 86024CAD1E83101D97359D73); sourceTree = "<group>"; };
 		566562E01DE4EFCB80438CE0 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -57,6 +66,24 @@
 			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		20981F2D68316FCA45408FDD = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CE0736F137DE737AD202455A = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DEB25367BBF74B929028D84B = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		2B07C1D59A819ACAC0E2F7E7 /* Calender */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = DA8FF160C69204A00A1B42A1;
@@ -83,7 +110,21 @@
 			productReference = 77BC65AA8E41262509197A29;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		2B78B5D89E98E170128D87E3 /* CalenderTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1DB4C7D0AA5151BBBC99B550;
+			buildPhases = (20981F2D68316FCA45408FDD, CE0736F137DE737AD202455A, DEB25367BBF74B929028D84B);
+			buildRules = ();
+			dependencies = (BCDB1725801F8BAA8736BDB6);
+			fileSystemSynchronizedGroups = (AF47F9BE87C5B7E2D883AB4D);
+			name = CalenderTests;
+			packageProductDependencies = ();
+			productName = CalenderTests;
+			productReference = CEAE78F99B874650BA6FEE1A;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		2254342BECCEAFBD04538E0A = {isa = PBXTargetDependency; target = 2B07C1D59A819ACAC0E2F7E7; targetProxy = 431387EB7262E1CFC79B125E; };
+		BCDB1725801F8BAA8736BDB6 = {isa = PBXTargetDependency; target = 2B07C1D59A819ACAC0E2F7E7; targetProxy = D1B32DECCC2BFFE5CF8BBDBA; };
 		46F86FAA6BBF9AC94A7E4595 = {
 			isa = PBXProject;
 			attributes = {
@@ -91,6 +132,9 @@
 				LastUpgradeCheck = 1640;
 				TargetAttributes = {
 					ECA344E93FDFB543D7E89DED = {
+						TestTargetID = 2B07C1D59A819ACAC0E2F7E7;
+					};
+					2B78B5D89E98E170128D87E3 = {
 						TestTargetID = 2B07C1D59A819ACAC0E2F7E7;
 					};
 				};
@@ -106,7 +150,7 @@
 			productRefGroup = 86024CAD1E83101D97359D73;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (2B07C1D59A819ACAC0E2F7E7, ECA344E93FDFB543D7E89DED);
+			targets = (2B07C1D59A819ACAC0E2F7E7, ECA344E93FDFB543D7E89DED, 2B78B5D89E98E170128D87E3);
 		};
 		4A2381B11E94060630713172 = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/Core; };
 		0F7AB000310D2BDDDF0B48F9 = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/Persistence; };
@@ -223,6 +267,44 @@
 			};
 			name = Release;
 		};
+		4A851ABC8CDD73FD0F1DEF28 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Calender.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Calender";
+			};
+			name = Debug;
+		};
+		AB68484EBAF966F4A9CB9FBD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Calender.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Calender";
+			};
+			name = Release;
+		};
 		B70BFAED9452B281FBE6DE10 = {
 			isa = XCConfigurationList;
 			buildConfigurations = (FA9139DD8B03E3F922556BF8, FFE2104CCFAB79205AC64460);
@@ -238,6 +320,12 @@
 		2EB102FEB5E944E486276E13 = {
 			isa = XCConfigurationList;
 			buildConfigurations = (0BA9781A3EDFC4109E1E72E5, A0C80D3F2F217E0AD3061E5E);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1DB4C7D0AA5151BBBC99B550 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (4A851ABC8CDD73FD0F1DEF28, AB68484EBAF966F4A9CB9FBD);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
