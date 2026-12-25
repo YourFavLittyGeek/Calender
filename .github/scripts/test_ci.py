@@ -40,8 +40,9 @@ class Summary(unittest.TestCase):
         self.assertEqual(verdict(good(), attempt=3, expected="3")[0], "VERIFIED")
 
     def test_no_runner(self):
-        v, rows = verdict({**good(), "ios18": None}, {"ios18": "cancelled"}, {"ios18": {"steps": []}})
-        self.assertEqual((v, rows["ios18"]), ("INCOMPLETE", "infrastructure-unavailable"))
+        for result in ("abandoned", "cancelled"):
+            v, rows = verdict({**good(), "ios18": None}, {"ios18": result}, {"ios18": {"steps": []}})
+            self.assertEqual((v, rows["ios18"]), ("INCOMPLETE", "infrastructure-unavailable"))
 
     def test_cancelled_after_start(self):
         v, rows = verdict({**good(), "ios26": None}, {"ios26": "cancelled"})
@@ -79,7 +80,7 @@ class Summary(unittest.TestCase):
 
     def test_results_other_than_success(self):
         for key in ("linux", "ios18", "ios26"):
-            for result in ("failure", "cancelled", "skipped", "missing"):
+            for result in ("failure", "cancelled", "abandoned", "skipped", "missing", "something new"):
                 self.assertNotEqual(verdict(good(), {key: result})[0], "VERIFIED")
 
     def test_limits(self):
