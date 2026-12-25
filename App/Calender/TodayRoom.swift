@@ -33,7 +33,7 @@ struct TodayRoom: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     header
-                        .padding(.top, 8)
+                        .padding(.top, Spacing.s)
                     if !model.categories.isEmpty {
                         filterPills
                     }
@@ -41,8 +41,8 @@ struct TodayRoom: View {
                         sections(today)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Spacing.screenInset)
+                .padding(.bottom, Spacing.xxl)
                 // A card a swipe removes leaves a gap that closes with a
                 // spring instead of snapping.
                 .animation(Motion.smooth(reduceMotion: reduceMotion), value: model.today)
@@ -93,11 +93,11 @@ struct TodayRoom: View {
     /// ratio. The page matches the Calendar pad: paper gradient,
     /// metallic rings, red weekday, huge Didot day number.
     private var header: some View {
-        VStack(alignment: .center, spacing: 16) {
+        VStack(alignment: .center, spacing: Spacing.l) {
             deskPage
             if let overdue = model.today?.overdue.count, overdue > 0 {
                 Text("\(overdue) overdue")
-                    .font(.subheadline.weight(.semibold))
+                    .font(TypeScale.callout.weight(.semibold))
                     .foregroundStyle(Color.overdue)
                     .monospacedDigit()
                     .accessibilityElement(children: .ignore)
@@ -120,7 +120,7 @@ struct TodayRoom: View {
         return ZStack(alignment: .top) {
             VStack(spacing: 2) {
                 Text(date.formatted(.dateTime.weekday(.wide)).uppercased())
-                    .font(.caption.weight(.bold))
+                    .font(TypeScale.caption.weight(.bold))
                     .tracking(2.2)
                     .foregroundStyle(Color.overdue)
                     .lineLimit(1)
@@ -130,32 +130,33 @@ struct TodayRoom: View {
                 // fixed centered frame keeps 1- and 2-digit days from
                 // shifting the page.
                 Text("\(day.day)")
-                    .font(.custom("Didot", size: 88, relativeTo: .largeTitle))
+                    .font(TypeScale.display(88))
+                    .foregroundStyle(Color.ink)
                     .tracking(-1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .frame(width: 160, height: 104, alignment: .center)
                 Text(date.formatted(.dateTime.month(.wide).year()))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(width: 188)
+            .frame(width: 212)
             .padding(.horizontal, 10)
             .padding(.top, 22)
             // Extra bottom room: the progress ring sits in the
             // bottom-right corner, clear of the month/year text.
             .padding(.bottom, 56)
             .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                     .fill(LinearGradient(
                         colors: [Color.paperTop, Color.paperBottom],
                         startPoint: .top, endPoint: .bottom
                     ))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                     .strokeBorder(Color.paperBorder, lineWidth: 1)
             }
             .overlay(alignment: .top) {
@@ -164,14 +165,17 @@ struct TodayRoom: View {
                     startPoint: .top, endPoint: .bottom
                 )
                 .frame(height: 12)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(0.08), radius: 14, y: 8)
-            .shadow(color: .black.opacity(0.05), radius: 3, y: 2)
+            .tokenShadow(.pad)
             .overlay(alignment: .bottomTrailing) { doneRing }
             deskRings
         }
+        // Fixed 232pt page, Didot hero: cap growth so AX sizes shrink
+        // into the page (minimumScaleFactor) instead of bursting it;
+        // the label below speaks the full date/percent.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())). \(donePercent) percent done, \(doneCount) of \(totalCount)")
     }
@@ -186,10 +190,10 @@ struct TodayRoom: View {
             color: selectedCategoryID == nil
                 ? Color(red: 0.18, green: 0.70, blue: 0.42)
                 : glowColor,
-            size: 34, lineWidth: 4,
+            size: 36, lineWidth: 4,
             label: totalCount > 0 && doneCount == totalCount
                 ? "\u{2713}" : "\(donePercent)%",
-            labelSize: 9
+            labelSize: 10
         )
         .padding(4)
         .background {
@@ -198,55 +202,21 @@ struct TodayRoom: View {
                 .overlay {
                     Circle().strokeBorder(Color.paperBorder, lineWidth: 1)
                 }
-                .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
+                .tokenShadow(.card)
         }
         .padding(.trailing, 10)
         .padding(.bottom, 10)
         .accessibilityHidden(true)
     }
 
-    /// Eight metallic rings with punch holes, same treatment as the pad.
+    /// Eight metallic clips with punch holes, same treatment as the
+    /// pad (shared `SpiralClips`; count and geometry unchanged).
     private var deskRings: some View {
-        ZStack(alignment: .top) {
-            HStack(spacing: 0) {
-                ForEach(0..<8, id: \.self) { _ in
-                    Circle()
-                        .fill(Color.punchHole)
-                        .frame(width: 5, height: 5)
-                        .overlay {
-                            Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
-                        }
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 14)
-            .offset(y: 7)
-            HStack(spacing: 0) {
-                ForEach(0..<8, id: \.self) { _ in
-                    Capsule()
-                        .fill(LinearGradient(
-                            colors: [
-                                Color(red: 0.32, green: 0.32, blue: 0.35),
-                                Color(red: 0.78, green: 0.78, blue: 0.82),
-                                Color.white,
-                                Color(red: 0.55, green: 0.55, blue: 0.59),
-                                Color(red: 0.28, green: 0.28, blue: 0.31),
-                            ],
-                            startPoint: .leading, endPoint: .trailing
-                        ))
-                        .overlay {
-                            Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
-                        }
-                        .frame(width: 6, height: 17)
-                        .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1.5)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 14)
-            .offset(y: -8)
-        }
-        .frame(width: 212)
-        .accessibilityHidden(true)
+        SpiralClips(
+            count: 8, horizontalPadding: 14,
+            clipWidth: 6, clipHeight: 17, clipOffsetY: -8
+        )
+        .frame(width: 232)
     }
 
 
@@ -254,7 +224,7 @@ struct TodayRoom: View {
 
     private var filterPills: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 FilterPill(
                     title: "All", isSelected: selectedCategoryID == nil,
                     namespace: pillNamespace
@@ -394,8 +364,8 @@ struct TodayRoom: View {
         }
         if !today.unreadable.isEmpty {
             Text("\(today.unreadable.count) repeating items cannot be shown by this version.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
         }
     }
 
@@ -481,16 +451,19 @@ struct TodayRoom: View {
                 showsDone.toggle()
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
+                    .font(TypeScale.caption.weight(.bold))
                     .rotationEffect(.degrees(showsDone ? 90 : 0))
+                    // Reduce Motion: the chevron snaps, it does not spin.
+                    .animation(reduceMotion ? nil : Motion.snappy(reduceMotion: reduceMotion), value: showsDone)
                 Text("COMPLETED (\(done.count))")
-                    .font(.caption.monospaced().weight(.semibold))
+                    .font(TypeScale.micro)
                     .tracking(1.4)
+                    .monospacedDigit()
                 Spacer()
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondaryText)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

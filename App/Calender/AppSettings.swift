@@ -8,10 +8,17 @@ import Domain
 // non-view code reads the static accessors. Swipe-action keys keep their
 // original names (see SwipeSettings) so existing choices survive.
 //
-// Components whose subsystem does not exist yet (notifications, EventKit,
-// Live Activity, import) have NO keys here on purpose: they are presented
-// in Settings as "Not built yet" and store nothing, rather than silently
-// remembering a preference that does nothing.
+// Every component in Settings is built, so every preference has a
+// real key here and changes real behavior. Notifications
+// (Notifications.swift), the
+// Focus Live Activity (FocusLiveActivity.swift), the end-of-focus
+// sound and read-only Apple Calendar access (AppleCalendar.swift)
+// are built, so their keys live below like any other's. Apple
+// Calendar write-back (CalendarWriteBack.swift) is built too; its
+// keys are below, except that Reset All Settings deliberately does
+// not touch them — resetting preferences must not silently orphan
+// or delete the mirror calendar. Turning write-back off in
+// Settings → Apple Calendar is the clean exit.
 
 enum AppSettings {
     // General
@@ -37,6 +44,54 @@ enum AppSettings {
     static let focusDefaultMinutesKey = "settings.focusDefaultMinutes"
     static let focusExtendMinutesKey = "settings.focusExtendMinutes"
     static let focusCompleteOnFinishKey = "settings.focusCompleteOnFinish"
+    /// Focus on the Lock Screen / Dynamic Island. Default on (the
+    /// planned default); iOS can still disable Live Activities for
+    /// Calender in its own Settings, which the app respects quietly.
+    static let focusLiveActivityKey = "settings.focusLiveActivity"
+    /// End-of-focus sound. Default none, as before it existed: the
+    /// timer ends silently unless the user asks for the sound.
+    static let focusEndSoundKey = "settings.focusEndSound"
+    // Notifications. The master switch defaults off: nothing is asked
+    // of iOS until the user turns it on in Settings (priming sheet
+    // first, then the system prompt). Sub-defaults are the planned
+    // ones from docs/settings-design.md: digests off, deadline 1 hour
+    // before, routines on, badge off.
+    static let notificationsEnabledKey = "settings.notifications.enabled"
+    static let morningPlanningKey = "settings.notifications.morningPlanning"
+    /// Minutes from local midnight.
+    static let morningPlanningMinutesKey = "settings.notifications.morningMinutes"
+    static let eveningReviewKey = "settings.notifications.eveningReview"
+    /// Minutes from local midnight.
+    static let eveningReviewMinutesKey = "settings.notifications.eveningMinutes"
+    /// Minutes before the deadline; -1 = off, 0 = at the deadline.
+    static let deadlineLeadMinutesKey = "settings.notifications.deadlineLeadMinutes"
+    static let routineRemindersKey = "settings.notifications.routineReminders"
+    static let badgeModeKey = "settings.notifications.badgeMode"
+    static let notificationSoundKey = "settings.notifications.sound"
+    /// Outside Working Hours, routine reminders wait for the working
+    /// day to start (or are dropped after it ends). Digests and
+    /// deadlines are exempt: their times were chosen explicitly.
+    static let quietHoursKey = "settings.notifications.quietHours"
+    /// Privacy: notification text never carries a task or routine title.
+    static let hideNotificationTitlesKey = "settings.notifications.hideTitles"
+    // Apple Calendar (read-only). Which calendars show, by EventKit
+    // calendar identifier, comma-joined. Empty (the planned
+    // default) shows none until the user picks some; permission
+    // itself is iOS's, asked only from Settings.
+    static let appleCalendarShownIDsKey = "settings.appleCalendar.shownIDs"
+    // Apple Calendar write-back: a one-way mirror into a dedicated
+    // "Calender" calendar. Off by default; permission is asked only
+    // in Settings when it is turned on. The link table (record ->
+    // EventKit event identifier + last-synced snapshot) is app-layer
+    // storage, not core data: identifiers mean nothing on another
+    // device, so they stay out of exports and backups.
+    static let writeBackEnabledKey = "settings.appleCalendar.writeBackEnabled"
+    static let writeBackScopeKey = "settings.appleCalendar.writeBackScope"
+    static let writeBackCompleteRemovesKey = "settings.appleCalendar.writeBackCompleteRemoves"
+    static let writeBackAskOnConflictKey = "settings.appleCalendar.writeBackAskOnConflict"
+    static let writeBackCalendarIDKey = "settings.appleCalendar.writeBackCalendarID"
+    static let writeBackLinksKey = "settings.appleCalendar.writeBackLinks"
+    static let writeBackLastSyncedKey = "settings.appleCalendar.writeBackLastSynced"
     // Areas and projects
     static let projectProgressMethodKey = "settings.projectProgressMethod"
     // Data and backup
@@ -56,6 +111,12 @@ enum AppSettings {
         calendarModeKey, lastCalendarModeKey, timelineHoursKey,
         suggestionsShownKey, bufferMinutesKey, conflictWarningsKey,
         focusDefaultMinutesKey, focusExtendMinutesKey, focusCompleteOnFinishKey,
+        focusLiveActivityKey, focusEndSoundKey,
+        appleCalendarShownIDsKey,
+        notificationsEnabledKey, morningPlanningKey, morningPlanningMinutesKey,
+        eveningReviewKey, eveningReviewMinutesKey, deadlineLeadMinutesKey,
+        routineRemindersKey, badgeModeKey, notificationSoundKey,
+        quietHoursKey, hideNotificationTitlesKey,
         projectProgressMethodKey, trashKeepDaysKey, hapticsKey, reduceAnimationKey
     ] + SwipeSettings.allKeys + SwipeSettings.legacyKeys
 
@@ -149,6 +210,65 @@ enum AppSettings {
     static var focusDefaultMinutes: Int { int(focusDefaultMinutesKey, default: 0) }
     static var focusExtendMinutes: Int { int(focusExtendMinutesKey, default: 5) }
     static var focusCompleteOnFinish: Bool { bool(focusCompleteOnFinishKey, default: false) }
+    static var focusLiveActivity: Bool { bool(focusLiveActivityKey, default: true) }
+
+    static var focusEndSound: FocusEndSoundSetting {
+        FocusEndSoundSetting(
+            rawValue: string(focusEndSoundKey, default: FocusEndSoundSetting.none.rawValue)
+        ) ?? .none
+    }
+
+    /// EventKit calendar identifiers the user chose to show.
+    static var appleCalendarShownIDs: Set<String> {
+        Set(string(appleCalendarShownIDsKey, default: "")
+            .split(separator: ",").map(String.init))
+    }
+
+    static func setAppleCalendarShown(_ shown: Bool, calendarID: String) {
+        var ids = appleCalendarShownIDs
+        if shown { ids.insert(calendarID) } else { ids.remove(calendarID) }
+        UserDefaults.standard.set(
+            ids.sorted().joined(separator: ","), forKey: appleCalendarShownIDsKey
+        )
+    }
+
+    // MARK: Apple Calendar write-back
+
+    static var writeBackEnabled: Bool { bool(writeBackEnabledKey, default: false) }
+
+    static func setWriteBackEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: writeBackEnabledKey)
+    }
+
+    static var writeBackScope: WriteBackScope {
+        WriteBackScope(
+            rawValue: string(writeBackScopeKey, default: WriteBackScope.timed.rawValue)
+        ) ?? .timed
+    }
+
+    /// Completing a task removes its mirrored event. Default on.
+    static var writeBackCompleteRemoves: Bool {
+        bool(writeBackCompleteRemovesKey, default: true)
+    }
+
+    /// Ask before overwriting an Apple-side edit. Default on; off
+    /// means Calender wins without asking, as the setting says.
+    static var writeBackAskOnConflict: Bool {
+        bool(writeBackAskOnConflictKey, default: true)
+    }
+
+    /// The dedicated mirror calendar's EventKit identifier.
+    static var writeBackCalendarID: String? {
+        UserDefaults.standard.string(forKey: writeBackCalendarIDKey)
+    }
+
+    static func setWriteBackCalendarID(_ id: String?) {
+        if let id {
+            UserDefaults.standard.set(id, forKey: writeBackCalendarIDKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: writeBackCalendarIDKey)
+        }
+    }
 
     /// Minutes a new focus session runs: the fixed setting, or the task's
     /// estimate (at least 5), or 25.
@@ -171,6 +291,84 @@ enum AppSettings {
 
     static var haptics: Bool { bool(hapticsKey, default: true) }
     static var reduceAnimation: Bool { bool(reduceAnimationKey, default: false) }
+
+    // MARK: Notifications (one snapshot for the scheduler)
+
+    static var notificationsEnabled: Bool { bool(notificationsEnabledKey, default: false) }
+
+    /// Every notification preference at once, so one recompute pass
+    /// reads a consistent set even if Settings changes mid-pass.
+    static var notificationPreferences: NotificationPreferences {
+        NotificationPreferences(
+            enabled: notificationsEnabled,
+            morningPlanning: bool(morningPlanningKey, default: false),
+            morningMinutes: int(morningPlanningMinutesKey, default: 8 * 60),
+            eveningReview: bool(eveningReviewKey, default: false),
+            eveningMinutes: int(eveningReviewMinutesKey, default: 20 * 60),
+            deadlineLeadMinutes: int(deadlineLeadMinutesKey, default: 60),
+            routineReminders: bool(routineRemindersKey, default: true),
+            badgeMode: BadgeModeSetting(
+                rawValue: string(badgeModeKey, default: BadgeModeSetting.off.rawValue)
+            ) ?? .off,
+            sound: NotificationSoundSetting(
+                rawValue: string(notificationSoundKey, default: NotificationSoundSetting.default.rawValue)
+            ) ?? .default,
+            quietHours: bool(quietHoursKey, default: false),
+            hideTitles: bool(hideNotificationTitlesKey, default: false)
+        )
+    }
+}
+
+/// The notification preferences, as values. Built by
+/// `AppSettings.notificationPreferences`; `Notifications.swift` is the
+/// only consumer besides Settings itself.
+struct NotificationPreferences: Equatable, Sendable {
+    var enabled: Bool
+    var morningPlanning: Bool
+    var morningMinutes: Int
+    var eveningReview: Bool
+    var eveningMinutes: Int
+    /// -1 = off, 0 = at the deadline, otherwise minutes before.
+    var deadlineLeadMinutes: Int
+    var routineReminders: Bool
+    var badgeMode: BadgeModeSetting
+    var sound: NotificationSoundSetting
+    var quietHours: Bool
+    var hideTitles: Bool
+}
+
+enum FocusEndSoundSetting: String, CaseIterable, Identifiable, Sendable {
+    case none, system
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .system: "System sound"
+        }
+    }
+}
+
+enum BadgeModeSetting: String, CaseIterable, Identifiable, Sendable {
+    case off, today, overdue
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .off: "Off"
+        case .today: "Today count"
+        case .overdue: "Overdue count"
+        }
+    }
+}
+
+enum NotificationSoundSetting: String, CaseIterable, Identifiable, Sendable {
+    case `default`, none
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .default: "Default"
+        case .none: "None"
+        }
+    }
 }
 
 // MARK: - Setting values

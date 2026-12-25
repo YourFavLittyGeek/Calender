@@ -11,12 +11,13 @@ import Application
 struct AreasRoom: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @Binding var selectedCategoryID: UUID?
     @State private var selectedProject: Project?
     @State private var showsNewProject = false
     @State private var showsNewArea = false
     @State private var showsManageAreas = false
+    @State private var showsNewRoutine = false
+    @State private var editingRoutine: Routine?
     /// Project groups the user folded in "All open tasks" (by group id);
     /// groups start expanded.
     @State private var collapsedGroups: Set<String> = []
@@ -41,16 +42,16 @@ struct AreasRoom: View {
     var body: some View {
         RoomFrame(title: "Areas") {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: Spacing.xxl) {
                     header
                     areaShelf
                     projectsSection
                     routinesSection
                     tasksSection
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 28)
+                .padding(.horizontal, Spacing.screenInset)
+                .padding(.top, Spacing.s)
+                .padding(.bottom, Spacing.section)
             }
             .scrollIndicators(.hidden)
         }
@@ -66,6 +67,18 @@ struct AreasRoom: View {
         .sheet(isPresented: $showsNewArea) {
             NewAreaSheet()
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsNewRoutine) {
+            RepetitionEditorSheet(
+                target: .newRoutine(categoryID: selectedCategoryID)
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $editingRoutine) { routine in
+            RepetitionEditorSheet(target: .routine(routine))
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsManageAreas) {
@@ -85,14 +98,14 @@ struct AreasRoom: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(model.categories.count) areas · \(model.projects.count) projects · \(model.openTasks.count) open tasks")
-                .font(.subheadline.monospaced())
-                .foregroundStyle(.secondary)
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .animation(Motion.number(reduceMotion: reduceMotion), value: model.openTasks.count)
             Text("Where your work lives.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
         }
     }
 
@@ -136,7 +149,7 @@ struct AreasRoom: View {
             HStack(alignment: .bottom, spacing: 7) {
                 let all = areaStats(nil)
                 AreaSpineView(
-                    name: "All", iconName: "square.stack.3d.up", color: .primary,
+                    name: "All", iconName: "square.stack.3d.up", color: Color.ink,
                     openCount: all.open, isSelected: selectedCategoryID == nil,
                     isOutline: true, fixedWidth: fixedWidth
                 ) { select(nil) }
@@ -146,6 +159,7 @@ struct AreasRoom: View {
                     AreaSpineView(
                         name: category.name, iconName: category.iconName,
                         color: Color.fill(hex: category.colorHex),
+                        colorHex: category.colorHex,
                         openCount: stats.open,
                         isSelected: selectedCategoryID == category.id,
                         isOutline: false, fixedWidth: fixedWidth
@@ -157,26 +171,26 @@ struct AreasRoom: View {
                 Button { showsNewArea = true } label: {
                     VStack(spacing: 8) {
                         Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .light))
+                            .font(TypeScale.icon(18))
                         Text("NEW")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(TypeScale.micro)
                             .tracking(1.6)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryText)
                     .frame(width: fixedWidth, height: 118)
                     .frame(minWidth: 44, maxWidth: fixedWidth == nil ? .infinity : nil)
                     .background(
                         Color.card.opacity(0.5),
                         in: UnevenRoundedRectangle(
-                            topLeadingRadius: 8, bottomLeadingRadius: 2,
-                            bottomTrailingRadius: 2, topTrailingRadius: 8,
+                            topLeadingRadius: 14, bottomLeadingRadius: 5,
+                            bottomTrailingRadius: 5, topTrailingRadius: 14,
                             style: .continuous
                         )
                     )
                     .overlay {
                         UnevenRoundedRectangle(
-                            topLeadingRadius: 8, bottomLeadingRadius: 2,
-                            bottomTrailingRadius: 2, topTrailingRadius: 8,
+                            topLeadingRadius: 14, bottomLeadingRadius: 5,
+                            bottomTrailingRadius: 5, topTrailingRadius: 14,
                             style: .continuous
                         )
                         .strokeBorder(
@@ -191,11 +205,11 @@ struct AreasRoom: View {
             }
             .padding(.horizontal, 10)
             .padding(.top, 20)
-            // One thin shelf line the spines stand on: black on
-            // paper, white on AMOLED. Spines sit exactly on it
+            // One thin shelf line the spines stand on: ink on
+            // paper and AMOLED alike. Spines sit exactly on it
             // (bottom-aligned stack, no gap).
             Capsule()
-                .fill(colorScheme == .dark ? Color.white : Color.black)
+                .fill(Color.ink)
                 .frame(height: 4)
                 .padding(.horizontal, 2)
         }
@@ -229,7 +243,7 @@ struct AreasRoom: View {
                 )
                 if selectedCategoryID != nil {
                     Button("Show all") { select(nil) }
-                        .font(.caption.weight(.semibold))
+                        .font(TypeScale.caption.weight(.semibold))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                         .buttonStyle(.plain)
@@ -240,14 +254,14 @@ struct AreasRoom: View {
             if visibleProjects.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "folder")
-                        .font(.largeTitle)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.icon(28))
+                        .foregroundStyle(Color.secondaryText)
                     Text(model.projects.isEmpty ? "No projects yet"
                          : "No projects in \(selectedCategory?.name ?? "this area")")
-                        .font(.headline)
+                        .font(TypeScale.headline)
                     Text("A project gathers tasks, milestones and progress in one place.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
                         .multilineTextAlignment(.center)
                     Button("Create Project") { showsNewProject = true }
                         .buttonStyle(.borderedProminent)
@@ -270,7 +284,8 @@ struct AreasRoom: View {
                             selectedProject = project
                         }
                         .staggeredAppear(index: index)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        .transition(reduceMotion ? AnyTransition.opacity
+                                    : .opacity.combined(with: .scale(scale: 0.96)))
                     }
                     // Creating a project lives in the grid, where the
                     // eye already is, not in a button row above it.
@@ -279,20 +294,20 @@ struct AreasRoom: View {
                     } label: {
                         VStack(spacing: 8) {
                             Image(systemName: "plus")
-                                .font(.system(size: 22, weight: .light))
+                                .font(TypeScale.icon(22))
                             Text(selectedCategory.map { "New Project in \($0.name)" } ?? "New Project")
-                                .font(.subheadline.weight(.medium))
+                                .font(TypeScale.subhead.weight(.medium))
                                 .multilineTextAlignment(.center)
                                 .lineLimit(2)
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                         .frame(maxWidth: .infinity, minHeight: 132)
                         .background(
                             Color.card.opacity(0.5),
-                            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                         )
                         .overlay {
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                                 .strokeBorder(
                                     Color.hairlineStrong,
                                     style: StrokeStyle(lineWidth: 1, dash: [5, 4])
@@ -316,16 +331,50 @@ struct AreasRoom: View {
 
     private var routinesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Routines", detail: "\(visibleRoutines.count)")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                SectionHeader(title: "Routines", detail: "\(visibleRoutines.count)")
+                Button {
+                    showsNewRoutine = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(TypeScale.caption.weight(.semibold))
+                        Text("New Routine")
+                            .font(TypeScale.caption.weight(.semibold))
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("new-routine")
+                .accessibilityLabel(
+                    selectedCategory.map { "New routine in \($0.name)" }
+                        ?? "New routine"
+                )
+            }
             if visibleRoutines.isEmpty {
                 Text("No routines\(selectedCategory.map { " in \($0.name)" } ?? "").")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
                     .padding(.vertical, 4)
+                Button("Create Routine") { showsNewRoutine = true }
+                    .buttonStyle(.borderedProminent)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("create-routine-empty")
             }
             ForEach(visibleRoutines) { routine in
-                RoutineCardView(routine: routine)
-                    .transition(.opacity)
+                RoutineCardView(routine: routine) {
+                    editingRoutine = routine
+                }
+                .contextMenu {
+                    Button("Edit Routine", systemImage: "repeat") {
+                        editingRoutine = routine
+                    }
+                    Button("New Routine", systemImage: "plus") {
+                        showsNewRoutine = true
+                    }
+                }
+                .transition(.opacity)
             }
         }
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: visibleRoutines.map(\.id))
@@ -365,8 +414,8 @@ struct AreasRoom: View {
             )
             if visibleTasks.isEmpty {
                 Text("No open tasks\(selectedCategoryID == nil ? "" : " in this area"). Tap + to add one.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
                     .padding(.vertical, 8)
             } else {
                 ForEach(taskGroups) { group in
@@ -391,18 +440,18 @@ struct AreasRoom: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.light))
+                    .font(TypeScale.caption.weight(.light))
                     .rotationEffect(.degrees(isCollapsed ? 0 : 90))
                 Text(group.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(TypeScale.subhead.weight(.semibold))
                     .lineLimit(1)
                 Text("\(group.rows.count)")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.ink)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -436,6 +485,8 @@ struct AreaSpineView: View {
     let name: String
     let iconName: String
     let color: Color
+    /// Stored hex behind `color`, for contrast-safe on-spine text.
+    var colorHex: String? = nil
     let openCount: Int
     let isSelected: Bool
     /// The All spine: outlined/dashed instead of filled.
@@ -444,6 +495,8 @@ struct AreaSpineView: View {
     let fixedWidth: CGFloat?
     let action: () -> Void
 
+    /// White failed 4.5:1 on most area fills; ink wins there.
+    private var onSpine: Color { colorHex.map(Color.onFill(hex:)) ?? .white }
     private var height: CGFloat { 118 + CGFloat(min(openCount, 12)) * 6 }
     private var shape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(
@@ -457,28 +510,28 @@ struct AreaSpineView: View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Text("\(openCount)")
-                    .font(.caption2.weight(.bold))
+                    .font(TypeScale.micro.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(isOutline ? Color.primary : .white)
+                    .foregroundStyle(isOutline ? Color.ink : onSpine)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        (isOutline ? Color.pill : Color.white.opacity(0.24)),
+                        (isOutline ? Color.pill : onSpine.opacity(0.18)),
                         in: Capsule()
                     )
                 Spacer(minLength: 0)
                 Text(name.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(TypeScale.micro)
                     .tracking(1.6)
                     .lineLimit(1)
-                    .foregroundStyle(isOutline ? Color.primary : .white)
+                    .foregroundStyle(isOutline ? Color.ink : onSpine)
                     .frame(width: max(30, height - 78))
                     .rotationEffect(.degrees(-90))
                     .frame(height: max(30, height - 78))
                 Spacer(minLength: 0)
                 Image(systemName: iconName)
-                    .font(.system(size: 15, weight: .light))
-                    .foregroundStyle(isOutline ? Color.primary : .white)
+                    .font(TypeScale.icon(15))
+                    .foregroundStyle(isOutline ? Color.ink : onSpine)
             }
             .padding(.vertical, 10)
             .frame(width: fixedWidth, height: height)
@@ -491,17 +544,20 @@ struct AreaSpineView: View {
                         style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
                     )
                 } else if isSelected && reduceMotion {
-                    shape.strokeBorder(Color.primary, lineWidth: 2)
+                    shape.strokeBorder(Color.ink, lineWidth: 2)
                 }
             }
             .shadow(
                 color: isSelected && !isOutline
-                    ? color.opacity(0.45) : .clear,
+                    ? color.opacity(0.35) : .clear,
                 radius: 14, y: 10
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(SpinePressStyle(isSelected: isSelected))
+        // Rotated name in a fixed-height spine: cap growth, VoiceOver
+        // label carries the full name/count at any size.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .offset(y: isSelected && !reduceMotion ? -14 : 0)
         .opacity(openCount == 0 && !isSelected ? 0.45 : 1)
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: isSelected)
@@ -536,7 +592,7 @@ private struct SpinePressStyle: ButtonStyle {
             .scaleEffect(reduceMotion ? 1
                 : configuration.isPressed ? 0.98
                 : isSelected ? 1.02 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.8),
+            .animation(Motion.snappy(reduceMotion: reduceMotion),
                        value: configuration.isPressed)
     }
 }
@@ -563,11 +619,11 @@ struct ProjectCardView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                             .fill(Color.fill(hex: project.colorHex).opacity(0.16))
                             .frame(width: 34, height: 34)
                         Image(systemName: "folder")
-                            .font(.system(size: 16, weight: .light))
+                            .font(TypeScale.icon(16))
                             .foregroundStyle(Color.text(hex: project.colorHex))
                     }
                     Spacer()
@@ -580,13 +636,13 @@ struct ProjectCardView: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(project.title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                        .font(TypeScale.headline)
+                        .foregroundStyle(Color.ink)
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
                     Text(subtitle)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.secondaryText)
                         .monospacedDigit()
                     // The next task leads: it is what the project needs
                     // from you. No next task on an unfinished project
@@ -594,11 +650,11 @@ struct ProjectCardView: View {
                     if let next = tasks.first(where: { !$0.task.isCompleted }) {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Image(systemName: "arrow.right")
-                                .font(.caption.weight(.light))
+                                .font(TypeScale.caption.weight(.light))
                                 .foregroundStyle(Color.text(hex: project.colorHex))
                             Text(next.task.title)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.primary)
+                                .font(TypeScale.body.weight(.medium))
+                                .foregroundStyle(Color.ink)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                         }
@@ -609,8 +665,8 @@ struct ProjectCardView: View {
                                 .fill(Color.milestone)
                                 .frame(width: 7, height: 7)
                             Text("No next task")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .font(TypeScale.subhead)
+                                .foregroundStyle(Color.secondaryText)
                         }
                         .padding(.top, 2)
                     }
@@ -622,13 +678,13 @@ struct ProjectCardView: View {
                     if let milestone = nextMilestone {
                         HStack(spacing: 4) {
                             Image(systemName: "diamond")
-                                .font(.caption2.weight(.light))
+                                .font(TypeScale.micro.weight(.light))
                             Text(milestone.title).lineLimit(1)
                             if let day = milestone.targetDay {
                                 Text("· \(day.shortText)").monospacedDigit()
                             }
                         }
-                        .font(.caption.weight(.medium))
+                        .font(TypeScale.caption.weight(.medium))
                         .foregroundStyle(Color.milestone)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -637,12 +693,12 @@ struct ProjectCardView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(14)
+            .padding(Spacing.cardPadding)
             .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .cardSurface(radius: 20)
+        .cardSurface(radius: Radius.card)
         .accessibilityLabel(accessibilityText)
     }
 
@@ -677,6 +733,8 @@ struct ProjectCardView: View {
 struct RoutineCardView: View {
     @Environment(AppModel.self) private var model
     let routine: Routine
+    /// Opens the repetition editor for this routine.
+    var action: (() -> Void)? = nil
 
     private var streak: Int { model.routineStreaks[routine.id] ?? 0 }
     private var nextOccurrence: CalendarOccurrence? {
@@ -712,22 +770,36 @@ struct RoutineCardView: View {
     }
 
     var body: some View {
+        Button {
+            action?()
+        } label: {
+            card
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            "\(routine.title), \(detail), completed \(weekDots.filter { $0 }.count) of the last 7 days"
+                + (streak > 0 ? ", \(streak) day streak" : "")
+                + ". Tap to edit."
+        )
+    }
+
+    private var card: some View {
         HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                     .fill(Color.pill)
                     .frame(width: 34, height: 34)
                 Image(systemName: "repeat")
-                    .font(.system(size: 15, weight: .light))
+                    .font(TypeScale.icon(15))
                     .foregroundStyle(
-                        model.category(routine.categoryID).map { Color.text(hex: $0.colorHex) } ?? .primary
+                        model.category(routine.categoryID).map { Color.text(hex: $0.colorHex) } ?? Color.ink
                     )
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(routine.title).font(.body.weight(.medium))
+                Text(routine.title).font(TypeScale.body.weight(.medium))
                 Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
             }
             Spacer(minLength: 8)
@@ -742,8 +814,8 @@ struct RoutineCardView: View {
                 .accessibilityHidden(true)
                 if streak > 0 {
                     Text("\(streak) day streak")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.secondaryText)
                         .monospacedDigit()
                 }
             }
@@ -751,9 +823,9 @@ struct RoutineCardView: View {
         // Extra leading room is the bookmark's margin: the ribbon
         // hangs there, clear of the icon and title.
         .padding(.leading, 40)
-        .padding(.trailing, 14)
-        .padding(.vertical, 14)
-        .cardSurface(radius: 18)
+        .padding(.trailing, Spacing.cardPadding)
+        .padding(.vertical, Spacing.cardPadding)
+        .cardSurface(radius: Radius.card)
         .overlay(alignment: .topLeading) {
             BookmarkRibbon()
                 .fill(ribbonColor)
@@ -762,11 +834,7 @@ struct RoutineCardView: View {
                 .padding(.leading, 13)
                 .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(routine.title), \(detail), completed \(weekDots.filter { $0 }.count) of the last 7 days"
-                + (streak > 0 ? ", \(streak) day streak" : "")
-        )
+        .accessibilityHidden(true)
     }
 
     private var detail: String {
@@ -784,35 +852,15 @@ struct RoutineCardView: View {
     }
 
     private var scheduleText: String {
-        let rule = routine.recurrenceRule
-        let every = rule.interval > 1 ? "every \(rule.interval) " : ""
-        switch rule.frequency {
-        case .daily: return rule.interval > 1 ? "Every \(rule.interval) days" : "Daily"
-        case .weekly: return rule.interval > 1 ? "Every \(rule.interval) weeks" : "Weekly"
-        case .selectedWeekdays:
-            let names = (rule.weekdays ?? [])
-                .sorted { ($0.rawValue + 5) % 7 < ($1.rawValue + 5) % 7 }
-                .map { dayName($0) }
-            return names.isEmpty ? "Selected days" : names.joined(separator: " ")
-        case .monthly: return "\(every)Monthly".capitalized
-        case .quarterly: return "Quarterly"
-        case .yearly: return "Yearly"
-        case .everyXDays: return "Every \(rule.interval) days"
-        case .custom: return "Custom repetition"
-        }
+        // The editor's own summary, so the card and the editor can
+        // never describe the same rule differently. The current
+        // version's rule is the one in effect.
+        let plan = routine.schedule?.version(on: model.todayDay)?.plan
+            ?? routine.schedule?.versions.last?.plan
+        guard let plan else { return "Stopped" }
+        return RepetitionDraft.summary(of: plan.rule, start: plan.start)
     }
 
-    private func dayName(_ weekday: Weekday) -> String {
-        switch weekday {
-        case .monday: "Mon"
-        case .tuesday: "Tue"
-        case .wednesday: "Wed"
-        case .thursday: "Thu"
-        case .friday: "Fri"
-        case .saturday: "Sat"
-        case .sunday: "Sun"
-        }
-    }
 }
 
 /// A bookmark ribbon: a strip hanging from the card's top edge,
@@ -870,8 +918,8 @@ struct ProjectDetailView: View {
                         milestonesSection
                         dependencyPanel
                     }
-                    .padding(20)
-                    .padding(.bottom, 20)
+                    .padding(Spacing.screenInset)
+                    .padding(.bottom, Spacing.screenInset)
                 } else {
                     ContentUnavailableView(
                         "Project not found", systemImage: "folder",
@@ -917,30 +965,30 @@ struct ProjectDetailView: View {
             // (when not active) at the trailing end.
             HStack(spacing: 7) {
                 Image(systemName: category?.iconName ?? "folder")
-                    .font(.caption.weight(.light))
+                    .font(TypeScale.caption.weight(.light))
                 Text((category?.name ?? "No area").uppercased())
-                    .font(.caption.weight(.semibold))
+                    .font(TypeScale.micro)
                     .tracking(1.8)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if project.status != .active {
                     Text((project.status == .onHold ? "On hold" : "Completed").uppercased())
-                        .font(.caption.weight(.semibold))
+                        .font(TypeScale.micro)
                         .tracking(1.8)
                         .lineLimit(1)
                 } else {
                     Image(systemName: "diamond")
-                        .font(.caption2.weight(.light))
+                        .font(TypeScale.micro.weight(.light))
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onFill(hex: spineHex))
             .padding(.horizontal, 18)
             .frame(minHeight: 36)
             .background(
                 spineColor,
                 in: UnevenRoundedRectangle(
-                    topLeadingRadius: 20, bottomLeadingRadius: 0,
-                    bottomTrailingRadius: 0, topTrailingRadius: 20,
+                    topLeadingRadius: Radius.card, bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 0, topTrailingRadius: Radius.card,
                     style: .continuous
                 )
             )
@@ -950,22 +998,22 @@ struct ProjectDetailView: View {
                 // Didot ships with iOS; if unavailable the system font
                 // substitutes (same convention as Today's desk page).
                 Text(project.title)
-                    .font(.custom("Didot", size: 34, relativeTo: .largeTitle))
+                    .font(TypeScale.roomTitle)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: true)
                 if !project.summary.isEmpty {
                     Text(project.summary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
                         .multilineTextAlignment(.center)
                 }
                 // Ornament rule: hairline, diamond, hairline.
                 HStack(spacing: 8) {
                     Capsule().fill(Color.hairlineStrong).frame(height: 1)
                     Image(systemName: "diamond.fill")
-                        .font(.system(size: 7, weight: .light))
+                        .font(TypeScale.icon(7))
                         .foregroundStyle(spineColor)
                     Capsule().fill(Color.hairlineStrong).frame(height: 1)
                 }
@@ -974,14 +1022,14 @@ struct ProjectDetailView: View {
 
                 if tasks.isEmpty {
                     Text("No tasks yet")
-                        .font(.caption.weight(.semibold))
+                        .font(TypeScale.micro)
                         .tracking(1.4)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                 } else {
                     Text("Page \(done) of \(tasks.count) · \(Int((progress * 100).rounded()))%")
-                        .font(.caption.monospaced().weight(.semibold))
+                        .font(TypeScale.caption.weight(.semibold))
                         .tracking(1.2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .animation(Motion.number(reduceMotion: reduceMotion), value: done)
@@ -1003,11 +1051,11 @@ struct ProjectDetailView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Spacing.screenInset)
             .padding(.top, 22)
             .padding(.bottom, 20)
         }
-        .cardSurface(radius: 20)
+        .cardSurface(radius: Radius.card)
     }
 
     private func tasksSection(_ project: Project) -> some View {
@@ -1018,7 +1066,7 @@ struct ProjectDetailView: View {
                     showsAddTask = true
                 } label: {
                     Label("Add Task", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold))
+                        .font(TypeScale.subhead.weight(.semibold))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -1026,8 +1074,8 @@ struct ProjectDetailView: View {
             }
             if tasks.isEmpty {
                 Text("No tasks in this project yet. Add the first one, or type #\(project.title) in quick capture.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
             } else {
                 ForEach(tasks) { row in
                     TaskCardView(row: row, showsProject: false)
@@ -1056,32 +1104,32 @@ struct ProjectDetailView: View {
                     // filled once the chapter is reached (completed).
                     VStack(spacing: 2) {
                         Image(systemName: milestone.isCompleted ? "diamond.fill" : "diamond")
-                            .font(.caption.weight(.light))
+                            .font(TypeScale.caption.weight(.light))
                             .foregroundStyle(Color.milestone)
                         Text(romanNumeral(index + 1))
-                            .font(.custom("Didot", size: 14, relativeTo: .subheadline))
+                            .font(TypeScale.display(14))
                             .tracking(1)
                             .foregroundStyle(
-                                milestone.isCompleted ? Color.secondary : Color.milestone
+                                milestone.isCompleted ? Color.secondaryText : Color.milestone
                             )
                     }
                     .frame(minWidth: 36)
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(milestone.title)
-                            .font(.body.weight(.medium))
+                            .font(TypeScale.body.weight(.medium))
                             .strikethrough(milestone.isCompleted)
-                            .foregroundStyle(milestone.isCompleted ? .secondary : .primary)
+                            .foregroundStyle(milestone.isCompleted ? Color.secondaryText : Color.ink)
                         if let day = milestone.targetDay {
                             Text(day.text)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .font(TypeScale.caption)
+                                .foregroundStyle(Color.secondaryText)
                         }
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 8)
-                .cardSurface(radius: 18)
+                .cardSurface(radius: Radius.card)
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
@@ -1105,15 +1153,15 @@ struct ProjectDetailView: View {
                     .frame(minHeight: 44)
                 }
                 Toggle("Target day", isOn: $milestoneHasDay)
-                    .font(.subheadline)
+                    .font(TypeScale.subhead)
                 if milestoneHasDay {
                     DatePicker("Target day", selection: $milestoneDay, displayedComponents: .date)
                         .datePickerStyle(.compact)
                         .labelsHidden()
                 }
             }
-            .padding(14)
-            .cardSurface(radius: 18)
+            .padding(Spacing.cardPadding)
+            .cardSurface(radius: Radius.card)
         }
     }
 
@@ -1141,13 +1189,13 @@ struct ProjectDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Dependencies")
             Text("Link a task to one it waits for. Circles, duplicates and links to its own subtasks are refused, with the reason shown here.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.callout)
+                .foregroundStyle(Color.secondaryText)
 
             if tasks.count < 2 {
                 Text("Add at least two tasks to this project to link them.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
             } else {
                 Picker("Task", selection: $sourceTaskID) {
                     Text("Choose a task").tag(UUID?.none)
@@ -1159,10 +1207,10 @@ struct ProjectDetailView: View {
                 .frame(minHeight: 44)
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                     Text("waits for")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
                 }
                 Picker("Waits for", selection: $targetTaskID) {
                     Text("Choose a task").tag(UUID?.none)
@@ -1179,7 +1227,7 @@ struct ProjectDetailView: View {
                     HStack {
                         if isLinking { ProgressView() }
                         Text("Validate and Link")
-                            .font(.body.weight(.semibold))
+                            .font(TypeScale.body.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .contentShape(Rectangle())
@@ -1191,24 +1239,25 @@ struct ProjectDetailView: View {
             if let linkMessage {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: linkIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(linkIsError ? Color.overdue : Color.primary)
-                    Text(linkMessage).font(.subheadline)
+                        .foregroundStyle(linkIsError ? Color.overdue : Color.ink)
+                    Text(linkMessage).font(TypeScale.callout)
                     Spacer(minLength: 0)
                 }
-                .padding(14)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(Spacing.cardPadding)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                         .strokeBorder(linkIsError ? Color.overdue.opacity(0.5) : Color.hairline, lineWidth: 1)
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(reduceMotion ? AnyTransition.opacity
+                                : .opacity.combined(with: .move(edge: .top)))
             }
 
             ForEach(projectDependencies) { dependency in
                 HStack(spacing: 8) {
-                    Image(systemName: "link").foregroundStyle(.secondary)
+                    Image(systemName: "link").foregroundStyle(Color.secondaryText)
                     Text("\(title(of: dependency.taskID)) waits for \(title(of: dependency.dependsOnTaskID))")
-                        .font(.subheadline)
+                        .font(TypeScale.subhead)
                     Spacer(minLength: 0)
                     Button {
                         Task { await model.removeDependency(dependency) }
@@ -1222,11 +1271,11 @@ struct ProjectDetailView: View {
                     .accessibilityLabel("Remove link from \(title(of: dependency.taskID))")
                 }
                 .padding(.horizontal, 12)
-                .cardSurface(radius: 16)
+                .cardSurface(radius: Radius.card)
             }
         }
-        .padding(16)
-        .cardSurface(radius: 20)
+        .padding(Spacing.cardPadding)
+        .cardSurface(radius: Radius.card)
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: linkMessage)
     }
 
@@ -1281,8 +1330,8 @@ struct ColorChoiceRow: View {
                             .frame(width: 30, height: 30)
                         if selectedHex == choice.hex {
                             Image(systemName: "checkmark")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
+                                .font(TypeScale.caption.weight(.bold))
+                                .foregroundStyle(Color.onFill(hex: choice.hex))
                         }
                     }
                     .frame(minWidth: 44, minHeight: 44)
@@ -1396,12 +1445,12 @@ struct NewAreaSheet: View {
                                     .frame(minWidth: 44, minHeight: 44)
                                     .background(
                                         Color.pill,
-                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                                     )
                                     .overlay {
                                         if iconName == icon {
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .strokeBorder(Color.primary, lineWidth: 1.5)
+                                            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                                                .strokeBorder(Color.ink, lineWidth: 1.5)
                                         }
                                     }
                                     .contentShape(Rectangle())

@@ -33,6 +33,10 @@ struct RootView: View {
     /// the paging. The bar therefore follows on a short delay (the
     /// page has settled), while a tap updates it immediately.
     @State private var barRoom = AppSettings.startRoom.room
+    /// Phase 3, device-tune: how long the bar capsule waits for a swipe
+    /// to settle before following. 220ms was eyeballed; try 160ms if the
+    /// capsule feels late on device.
+    private static let capsuleFollowDelay: Duration = Tuning.capsuleFollowDelay
     @State private var barTask: Task<Void, Never>?
     @State private var focusMinimized = false
     /// The surface (Search/Inbox/Archive/Trash) the menu opened.
@@ -40,6 +44,11 @@ struct RootView: View {
     @State private var showsMenu = false
     @State private var showsSettings = false
     @State private var showsWelcome = false
+    /// The write-back conflict being asked about, if any. Kept
+    /// separate from the manager's queue so swiping the sheet away
+    /// defers the question instead of re-presenting it instantly;
+    /// it returns on the next sync that still finds the conflict.
+    @State private var presentedConflict: WriteBackConflict?
     @Namespace private var barNamespace
 
     var body: some View {
@@ -82,16 +91,16 @@ struct RootView: View {
 
             if let whisper {
                 Text(whisper.rawValue.uppercased())
-                    .font(.caption.monospaced().weight(.semibold))
+                    .font(TypeScale.micro)
                     .tracking(2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryText)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
                     .background(.ultraThinMaterial, in: Capsule())
                     .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, 54)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -104,7 +113,7 @@ struct RootView: View {
                 // An open sheet shows it itself.
                 if model.feedbackHosts.count <= 1, let offer = model.undoOffer {
                     undoToast(offer)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
                 }
                 if let session = model.focusSession, focusMinimized {
                     FocusPill(session: session) {
@@ -112,12 +121,12 @@ struct RootView: View {
                             focusMinimized = false
                         }
                     }
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 122)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Spacing.screenInset)
 
             if let session = model.focusSession, !focusMinimized {
                 FocusOverlay(session: session) {
@@ -138,7 +147,7 @@ struct RootView: View {
             // A tap already set barRoom, so this is then a no-op.
             barTask?.cancel()
             barTask = Task {
-                try? await Task.sleep(for: .milliseconds(220))
+                try? await Task.sleep(for: Self.capsuleFollowDelay)
                 guard !Task.isCancelled else { return }
                 withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
                     barRoom = newRoom
@@ -195,6 +204,22 @@ struct RootView: View {
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsSettings) { SettingsView() }
+        .sheet(item: $presentedConflict) { conflict in
+            WriteBackConflictSheet(conflict: conflict) { choice in
+                Task { await model.resolveWriteBack(conflict, choice) }
+            }
+        }
+        .onChange(of: CalendarWriteBackManager.shared.pendingConflicts) { _, conflicts in
+            if presentedConflict == nil, !showsSettings, surface == nil {
+                presentedConflict = conflicts.first
+            }
+        }
+        .onChange(of: showsSettings) { _, showing in
+            if !showing, presentedConflict == nil {
+                presentedConflict =
+                    CalendarWriteBackManager.shared.pendingConflicts.first
+            }
+        }
         .sheet(isPresented: $showsWelcome, onDismiss: { WelcomeGate.markSeen() }) {
             WelcomeSheet()
         }
@@ -242,11 +267,11 @@ struct RootView: View {
             showsMenu = true
         } label: {
             Image(systemName: "gearshape")
-                .font(.system(size: 17, weight: .light))
+                .font(TypeScale.icon(17))
                 .foregroundStyle(Color.page)
                 .frame(width: 38, height: 38)
-                .background(Color.primary, in: Circle())
-                .shadow(color: .black.opacity(0.20), radius: 10, y: 4)
+                .background(Color.ink, in: Circle())
+                .tokenShadow(.lifted)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
@@ -254,7 +279,10 @@ struct RootView: View {
         .accessibilityLabel("Menu")
         .accessibilityIdentifier("Menu")
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-        .padding(.trailing, 12)
+        // 38pt circle in its 44pt target, optically on the Didot room
+        // title's line (RoomFrame header, Rooms.swift).
+        .padding(.trailing, Spacing.m)
+        .padding(.top, Spacing.xs)
     }
 
     /// Menu rows dismiss the menu first, then present their sheet
@@ -274,13 +302,13 @@ struct RootView: View {
     private var bottomBar: some View {
         VStack(spacing: 7) {
             spatialDots
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: Spacing.m) {
                 roomBar
                 addButton
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
+        .padding(.horizontal, Spacing.l)
+        .padding(.top, Spacing.xs)
         .padding(.bottom, 6)
     }
 
@@ -290,7 +318,7 @@ struct RootView: View {
         HStack(spacing: 5) {
             ForEach(Room.allCases) { item in
                 Capsule()
-                    .fill(item == barRoom ? Color.primary : Color.hairlineStrong)
+                    .fill(item == barRoom ? Color.ink : Color.hairlineStrong)
                     .frame(width: item == barRoom ? 16 : 6, height: 6)
             }
         }
@@ -317,13 +345,18 @@ struct RootView: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.symbol)
-                            .font(.system(size: 19, weight: .light))
+                            .font(TypeScale.icon(20))
                         Text(item.rawValue)
                             // Constant weight: changing it on selection
                             // resized the label during the slide.
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(TypeScale.micro)
                     }
-                    .foregroundStyle(isSelected ? Color.page : Color.secondary)
+                    // Unselected is ink at 68%, not system secondary
+                    // gray, so it stays warm on glass over the Shelf
+                    // spines. 55% measured 3.88:1 on warm paper
+                    // (below 4.5:1 for the 11pt label); 68% is 5.92:1
+                    // light, higher on AMOLED. Glass blur only helps.
+                    .foregroundStyle(isSelected ? Color.page : Color.ink.opacity(0.68))
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .background {
                         if isSelected {
@@ -334,7 +367,7 @@ struct RootView: View {
                                         Color.white.opacity(0.22), lineWidth: 1
                                     )
                                 }
-                                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                                .tokenShadow(.card)
                                 .matchedGeometryEffect(id: "room-selection", in: barNamespace)
                         }
                     }
@@ -356,8 +389,7 @@ struct RootView: View {
                 .padding(1)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.20), radius: 20, x: 0, y: 8)
-        .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
+        .tokenShadow(.lifted)
         // Larger text would not fit into three columns. A long press shows it large instead.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .animation(Motion.snappy(reduceMotion: reduceMotion), value: barRoom)
@@ -375,11 +407,11 @@ struct RootView: View {
             isAdding = true
         } label: {
             Image(systemName: "plus")
-                .font(.title3.weight(.semibold))
+                .font(TypeScale.icon(22))
                 .foregroundStyle(Color.page)
                 .frame(width: 56, height: 56)
-                .background(Color.primary, in: Circle())
-                .shadow(color: .black.opacity(0.22), radius: 14, x: 0, y: 6)
+                .background(Color.ink, in: Circle())
+                .tokenShadow(.lifted)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -407,18 +439,19 @@ private struct MenuSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Menu")
-                        .font(.custom("Didot", size: 34, relativeTo: .largeTitle))
+                        .font(TypeScale.roomTitle)
+                        .foregroundStyle(Color.ink)
 
                     VStack(spacing: 0) {
                         menuRow(
                             title: "Settings", systemImage: "gearshape",
-                            tint: .secondary, count: nil,
+                            tint: Color.secondaryText, count: nil,
                             identifier: "Settings", action: onSettings
                         )
                         Divider().padding(.leading, 56)
                         appearanceRow
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Spacing.l)
                     .cardSurface()
 
                     VStack(spacing: 0) {
@@ -435,10 +468,10 @@ private struct MenuSheet: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Spacing.l)
                     .cardSurface()
                 }
-                .padding(24)
+                .padding(Spacing.xxl)
             }
             .background(Color.page.ignoresSafeArea())
             .toolbar {
@@ -479,12 +512,13 @@ private struct MenuSheet: View {
                 Spacer(minLength: 0)
                 if let count {
                     Text("\(count)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
+                        .monospacedDigit()
                 }
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .font(TypeScale.caption.weight(.semibold))
+                    .foregroundStyle(Color.secondaryText)
                     .accessibilityHidden(true)
             }
             .frame(minHeight: 52)
@@ -527,43 +561,44 @@ struct UndoToastView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: Spacing.m) {
                 Text(offer.message)
-                    .font(.subheadline.weight(.medium))
+                    .font(TypeScale.callout.weight(.medium))
+                    .foregroundStyle(Color.ink)
                     .lineLimit(2)
                 Spacer(minLength: 0)
                 Button("Undo", action: undo)
-                    .font(.subheadline.weight(.semibold))
+                    .font(TypeScale.callout.weight(.semibold))
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 Button(action: dismiss) {
                     Image(systemName: "xmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.caption.weight(.bold))
+                        .foregroundStyle(Color.secondaryText)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
             }
-            .padding(.leading, 16)
+            .padding(.leading, Spacing.l)
             .padding(.trailing, 4)
             GeometryReader { geometry in
                 Capsule()
-                    .fill(Color.primary.opacity(0.55))
+                    .fill(Color.ink.opacity(0.55))
                     .frame(width: geometry.size.width * remaining, height: 3)
             }
             .frame(height: 3)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Spacing.l)
             .padding(.bottom, 7)
             .accessibilityHidden(true)
         }
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .strokeBorder(Color.hairline, lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.18), radius: 16, x: 0, y: 6)
+        .tokenShadow(.lifted)
         .appSensoryFeedback(feedback, trigger: offer.id)
         .onAppear {
             withAnimation(.linear(duration: AppModel.undoOfferSeconds)) {

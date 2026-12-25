@@ -1,1 +1,0 @@
-../../../Core/Tests/ApplicationTests/SeriesActionsTests.swift

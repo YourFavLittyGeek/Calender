@@ -38,6 +38,12 @@ final class AppModel {
     /// calendar can show (about a year either way).
     private(set) var workBlocks: [ScheduledWorkBlock] = []
     private(set) var events: [CalendarEventSnapshot] = []
+    /// Apple Calendar events the user chose to show (from EventKit;
+    /// see AppleCalendar.swift). Never stored in the database: they
+    /// are the iPhone calendars' own records, read fresh. The one
+    /// calendar Calender writes — its dedicated write-back mirror —
+    /// is excluded from this read (CalendarWriteBack.swift).
+    private(set) var appleEvents: [AppleCalendarEvent] = []
     /// Occurrences of routines and repeating tasks in the same window.
     private(set) var occurrenceRows: [CalendarOccurrence] = []
     /// Current streak per routine, counted from its occurrences.
@@ -112,6 +118,9 @@ final class AppModel {
     func open() async {
         guard store == nil else { return }
         state = .opening
+        // So Live Activity button commands can be applied through
+        // this model (and a tap can nudge a live process to drain).
+        FocusActivityController.shared.attach(self)
         do {
             let (store, backups, data, copies) = try await Self.openFiles()
             (self.store, self.backups) = (store, backups)
@@ -126,6 +135,14 @@ final class AppModel {
             await seedBuiltInAreasIfNeeded()
             await runHousekeeping()
             await makeBackup()
+            // Notification actions tapped while the app was closed
+            // were queued by the delegate; run them now the store is
+            // open, through the same commands as swipe.
+            await NotificationManager.shared.drainPendingActions()
+            // Likewise Live Activity buttons tapped while closed:
+            // applied at their tap times, then the activity is
+            // re-synced from the authoritative session.
+            await FocusActivityController.shared.drainCommands()
         } catch {
             store = nil
             state = .failed(Self.text(for: error))
@@ -163,6 +180,10 @@ final class AppModel {
         await refresh()
         await runHousekeeping()
         await makeBackup()
+        await NotificationManager.shared.refreshAuthorization()
+        refreshAppleEvents()
+        await NotificationManager.shared.drainPendingActions()
+        await FocusActivityController.shared.drainCommands()
     }
 
     /// Settings-driven housekeeping, on open and on return: auto-archive
@@ -268,6 +289,233 @@ final class AppModel {
         routineStreaks = Dictionary(uniqueKeysWithValues: routines.map { routine in
             (routine.id, Self.streak(of: routine.id, in: occurrenceRows, today: moment.today))
         })
+        // Every data change lands here (store changes, foreground,
+        // housekeeping), so the notification schedule and badge are
+        // rebuilt from exactly what the screens now show. A completed
+        // or skipped item simply stops being scheduled.
+        NotificationManager.shared.recompute(from: self)
+        // The Focus Live Activity follows the same read: started,
+        // updated or ended to match the session now on screen.
+        // No-op when the Settings toggle is off or iOS has Live
+        // Activities disabled for Calender.
+        FocusActivityController.shared.sync(from: self)
+        refreshAppleEvents()
+        // Write-back mirrors from the same read, so completing,
+        // trashing, editing and undoing all reconcile through one
+        // path. No-op when off or when nothing changed.
+        syncWriteBack()
+    }
+
+    // MARK: Apple Calendar write-back
+
+    func syncWriteBack(force: Bool = false) {
+        CalendarWriteBackManager.shared.sync(
+            desired: writeBackDesired(), force: force
+        )
+    }
+
+    /// What the mirror should contain, by scope. Precedence keeps
+    /// one event per task where possible: work blocks first, then
+    /// the deadline, then the planned day. Undated tasks never
+    /// sync. Archived and trashed records are absent from
+    /// `allTasks`, so they fall out of the mirror — which is how
+    /// trash deletes the event and undo re-creates it.
+    private func writeBackDesired() -> [WriteBackDesired] {
+        guard AppSettings.writeBackEnabled else { return [] }
+        let scope = AppSettings.writeBackScope
+        let completeRemoves = AppSettings.writeBackCompleteRemoves
+        let todayStart = todayDay.start(in: .current)
+        let windowStart = todayStart.addingTimeInterval(-7 * 86_400)
+        let archivedOrTrashed = Set(archivedTasks.map(\.id))
+            .union(trashedTasks.map(\.id))
+        let deadProjects = Set(archivedProjects.map(\.id))
+            .union(trashedProjects.map(\.id))
+        let taskByID = Dictionary(
+            allTasks.map { ($0.id, $0.task) }, uniquingKeysWith: { first, _ in first }
+        )
+
+        var desired: [WriteBackDesired] = []
+        var tasksWithBlocks: Set<UUID> = []
+        for block in workBlocks {
+            if let taskID = block.taskID {
+                if archivedOrTrashed.contains(taskID) { continue }
+                if completeRemoves, taskByID[taskID]?.isCompleted == true { continue }
+            }
+            if let projectID = block.projectID, deadProjects.contains(projectID) {
+                continue
+            }
+            guard block.endDate >= windowStart else { continue }
+            if let taskID = block.taskID { tasksWithBlocks.insert(taskID) }
+            desired.append(WriteBackDesired(
+                key: "block:\(block.id.uuidString)", kind: .block,
+                ownerID: block.id, originalDay: nil, title: block.title,
+                start: block.startDate, end: block.endDate, isAllDay: false
+            ))
+        }
+
+        for row in allTasks {
+            let task = row.task
+            if completeRemoves && task.isCompleted { continue }
+            // A repeating task syncs by occurrence (Everything
+            // scope), not by a single deadline/planned event.
+            if task.schedule != nil { continue }
+            if tasksWithBlocks.contains(task.id) { continue }
+            if let deadline = task.deadline {
+                switch deadline.due {
+                case .moment(let moment):
+                    let length = task.estimatedDuration ?? 30 * 60
+                    desired.append(WriteBackDesired(
+                        key: "deadline:\(task.id.uuidString)", kind: .deadline,
+                        ownerID: task.id, originalDay: nil, title: task.title,
+                        start: moment.addingTimeInterval(-length),
+                        end: moment, isAllDay: false
+                    ))
+                case .day(let day):
+                    desired.append(allDayDesired(
+                        key: "deadline:\(task.id.uuidString)", kind: .deadline,
+                        ownerID: task.id, title: task.title, day: day
+                    ))
+                }
+            } else if scope != .timed, let planned = task.plannedDay {
+                desired.append(allDayDesired(
+                    key: "planned:\(task.id.uuidString)", kind: .planned,
+                    ownerID: task.id, title: task.title, day: planned
+                ))
+            }
+        }
+
+        if scope == .everything {
+            // Routines and repeating tasks: the next 90 days of
+            // occurrences. Completed/paused occurrences stay out,
+            // which removes their events when complete-removes is
+            // on; with it off, completed occurrences remain.
+            let horizon = todayStart.addingTimeInterval(90 * 86_400)
+            for row in occurrenceRows {
+                if row.isPaused { continue }
+                if completeRemoves && row.isCompleted { continue }
+                guard row.effectiveDate >= windowStart,
+                      row.effectiveDate <= horizon else { continue }
+                let kind: WriteBackDesired.Kind =
+                    row.owner.kind == .routine ? .routineOccurrence : .taskOccurrence
+                let length = row.estimatedDuration ?? 30 * 60
+                desired.append(WriteBackDesired(
+                    key: "\(kind.rawValue):\(row.owner.id.uuidString):\(row.originalDay)",
+                    kind: kind, ownerID: row.owner.id,
+                    originalDay: row.originalDay, title: row.title,
+                    start: row.effectiveDate,
+                    end: row.effectiveDate.addingTimeInterval(length),
+                    isAllDay: false
+                ))
+            }
+        }
+        return desired.sorted { $0.key < $1.key }
+    }
+
+    private func allDayDesired(
+        key: String, kind: WriteBackDesired.Kind,
+        ownerID: UUID, title: String, day: LocalDay
+    ) -> WriteBackDesired {
+        WriteBackDesired(
+            key: key, kind: kind, ownerID: ownerID, originalDay: nil,
+            title: title, start: day.start(in: .current),
+            end: day.adding(days: 1).start(in: .current), isAllDay: true
+        )
+    }
+
+    /// The conflict sheet's pick. "Keep Apple" moves the Calender
+    /// record itself (through the same core actions as everywhere
+    /// else); the other two only touch the mirror.
+    func resolveWriteBack(_ conflict: WriteBackConflict, _ choice: WriteBackChoice) async {
+        let manager = CalendarWriteBackManager.shared
+        switch choice {
+        case .keepCalender:
+            manager.resolveKeepCalender(conflict)
+        case .keepBoth:
+            manager.resolveSuppress(conflict)
+        case .keepApple:
+            if conflict.reason == .edited {
+                await applyAppleSide(conflict)
+                manager.finishKeepApple(conflict)
+            } else {
+                // Deleted there, or edited after Calender let go:
+                // keeping Apple means the mirror lets go too.
+                manager.resolveSuppress(conflict)
+            }
+        }
+        syncWriteBack(force: true)
+        refreshAppleEvents()
+    }
+
+    /// Move the Calender record to where Apple Calendar put it.
+    /// Occurrence titles are not applied: renaming one mirrored
+    /// occurrence must not rename the whole series.
+    private func applyAppleSide(_ conflict: WriteBackConflict) async {
+        guard let store,
+              let appleTitle = conflict.appleTitle,
+              let appleStart = conflict.appleStart,
+              let appleEnd = conflict.appleEnd else { return }
+        let item = conflict.desired
+        await reportingProblems {
+            let actions = PlanningActions(store)
+            switch item.kind {
+            case .block:
+                _ = try await actions.edit(
+                    ScheduledWorkBlock.self, [item.ownerID],
+                    action: "writeBackKeepApple", at: now
+                ) { block in
+                    block.title = appleTitle
+                    block.startDate = appleStart
+                    block.endDate = max(appleEnd, appleStart.addingTimeInterval(60))
+                }
+            case .deadline:
+                _ = try await actions.edit(
+                    TaskItem.self, [item.ownerID],
+                    action: "writeBackKeepApple", at: now
+                ) { task in
+                    task.title = appleTitle
+                    task.deadline = conflict.appleIsAllDay
+                        ? Deadline(due: .day(LocalDay(containing: appleStart, in: .current)))
+                        : Deadline(due: .moment(appleEnd))
+                }
+            case .planned:
+                _ = try await actions.edit(
+                    TaskItem.self, [item.ownerID],
+                    action: "writeBackKeepApple", at: now
+                ) { task in
+                    task.title = appleTitle
+                    task.plannedDay = LocalDay(containing: appleStart, in: .current)
+                }
+            case .routineOccurrence:
+                if let day = item.originalDay {
+                    _ = try await actions.occurrence(
+                        .move(LocalDateTime(appleStart, in: .current)),
+                        of: Routine.self, item.ownerID, on: day, at: now
+                    )
+                }
+            case .taskOccurrence:
+                if let day = item.originalDay {
+                    _ = try await actions.occurrence(
+                        .move(LocalDateTime(appleStart, in: .current)),
+                        of: TaskItem.self, item.ownerID, on: day, at: now
+                    )
+                }
+            }
+        }
+        // Re-read before the snapshot is updated, so the reconcile
+        // that follows compares the moved record — not the stale
+        // one — against the Apple side and cannot undo the move.
+        await refresh()
+    }
+
+    /// Apple Calendar: re-read the shown calendars (never the
+    /// write-back mirror) for the same window the calendar can
+    /// show. No-op without permission or with none chosen.
+    func refreshAppleEvents() {
+        let today = now.today
+        appleEvents = AppleCalendarManager.shared.events(
+            from: today.adding(days: -400).start(in: .current),
+            to: today.adding(days: 400).start(in: .current)
+        )
     }
 
     /// Consecutive completed occurrences ending today or yesterday. A missed
@@ -432,9 +680,11 @@ final class AppModel {
         return warnings
     }
 
-    /// - Returns: Whether it was saved.
-    func add(_ entry: TypedEntry) async -> Bool {
-        guard let store else { return false }
+    /// - Returns: The created task's ID, or nil if it was not saved.
+    ///   Capture's Repeat button needs the ID to apply the chosen
+    ///   repetition to exactly the task it just saved.
+    func add(_ entry: TypedEntry) async -> UUID? {
+        guard let store else { return nil }
         var entry = entry
         // Unknown names go back into the title; nothing is created silently.
         for index in entry.parts.indices.reversed() {
@@ -471,7 +721,7 @@ final class AppModel {
                 ) { $0.estimatedDuration = seconds }
             }
         }
-        return isSaved
+        return isSaved ? created : nil
     }
 
     // MARK: Undo toast
@@ -653,6 +903,13 @@ final class AppModel {
     }
 
     /// Nil if the user said no.
+    ///
+    /// A past day is never changed silently: the effect on the
+    /// streak is worked out first, the user is asked, and only then
+    /// is the core's past correction (`confirmPast…`) saved. The
+    /// app target does not link RecurrenceEngine, so the streak
+    /// preview is counted from the same loaded occurrences the
+    /// screens show, with this one occurrence changed in the copy.
     private func change(
         _ action: PlanningActions.OccurrenceAction, of row: CalendarOccurrence, in actions: PlanningActions
     ) async throws -> HistoryEntry? {
@@ -666,9 +923,117 @@ final class AppModel {
                 throw ActionError.notRepeating(row.owner)
             }
         } catch DomainError.occurrenceInPast {
-            let change = try await actions.proposePastChange(action, of: row.owner, on: row.originalDay, at: now)
+            let change = PastChange(
+                action: action, row: row,
+                streakBefore: streak(of: row, changing: nil),
+                streakAfter: streak(of: row, changing: action)
+            )
             guard await confirm(Self.question(action, row, change)) else { return nil }
-            return try await actions.save(change)
+            return try await savePastChange(change, in: actions)
+        }
+    }
+
+    /// A past correction waiting for the user's answer.
+    struct PastChange {
+        let action: PlanningActions.OccurrenceAction
+        let row: CalendarOccurrence
+        let streakBefore: Int?
+        let streakAfter: Int?
+    }
+
+    /// The routine's streak as the screens count it, optionally with
+    /// `action` applied to `row` in a copy. Nil for a task (no streak).
+    private func streak(
+        of row: CalendarOccurrence,
+        changing action: PlanningActions.OccurrenceAction?
+    ) -> Int? {
+        guard row.owner.kind == .routine else { return nil }
+        var rows = occurrenceRows
+        if let action {
+            switch action {
+            case .complete:
+                rows = rows.map { $0.id == row.id ? $0.with(isCompleted: true) : $0 }
+            case .undo:
+                rows = rows.map { $0.id == row.id ? $0.with(isCompleted: false) : $0 }
+            case .skip:
+                rows.removeAll { $0.id == row.id }
+            case .move(let start):
+                rows = rows.map {
+                    $0.id == row.id
+                        ? $0.with(effectiveDate: start.date(in: .current)) : $0
+                }
+            }
+        }
+        return Self.streak(of: row.owner.id, in: rows, today: todayDay)
+    }
+
+    private func savePastChange(
+        _ change: PastChange, in actions: PlanningActions
+    ) async throws -> HistoryEntry {
+        let edit = PastEdit(
+            action: change.action, day: change.row.originalDay,
+            today: todayDay, date: now.date,
+            completedAt: change.row.effectiveDate
+        )
+        switch change.row.owner.kind {
+        case .routine:
+            return try await actions.edit(
+                Routine.self, [change.row.owner.id],
+                action: "occurrenceCorrectedInPast", at: now
+            ) { try edit.apply(to: &$0) }
+        case .task:
+            return try await actions.edit(
+                TaskItem.self, [change.row.owner.id],
+                action: "occurrenceCorrectedInPast", at: now
+            ) { try edit.apply(to: &$0) }
+        default:
+            throw ActionError.notRepeating(change.row.owner)
+        }
+    }
+
+    /// One past correction, as Sendable values for the edit closure.
+    private struct PastEdit: Sendable {
+        enum Kind: Sendable { case complete, skip, undo, move }
+        let kind: Kind
+        let moveStart: LocalDateTime?
+        let day: LocalDay
+        let today: LocalDay
+        let date: Date
+        let completedAt: Date
+
+        init(
+            action: PlanningActions.OccurrenceAction, day: LocalDay,
+            today: LocalDay, date: Date, completedAt: Date
+        ) {
+            switch action {
+            case .complete: (kind, moveStart) = (.complete, nil)
+            case .skip: (kind, moveStart) = (.skip, nil)
+            case .undo: (kind, moveStart) = (.undo, nil)
+            case .move(let start): (kind, moveStart) = (.move, start)
+            }
+            self.day = day
+            self.today = today
+            self.date = date
+            self.completedAt = completedAt
+        }
+
+        func apply<Item: RepeatingItem>(to item: inout Item) throws {
+            switch kind {
+            case .complete:
+                _ = try item.confirmPastCompletion(
+                    on: day, completedAt: completedAt, today: today, at: date
+                )
+            case .skip:
+                _ = try item.confirmPastSkip(on: day, today: today, at: date)
+            case .undo:
+                _ = try item.confirmPastUndo(on: day, today: today, at: date)
+            case .move:
+                if let moveStart {
+                    _ = try item.confirmPastMove(
+                        on: day, to: moveStart, today: today, at: date
+                    )
+                }
+            }
         }
     }
 
@@ -679,9 +1044,6 @@ final class AppModel {
         var lines = ["“\(row.title)” was on \(day)."]
         if let before = change.streakBefore, let after = change.streakAfter {
             lines.append(before == after ? "Your streak stays at \(after)." : "Your streak changes from \(before) to \(after).")
-        }
-        if let before = change.remainingBefore, let after = change.remainingAfter, before != after {
-            lines.append("Occurrences left change from \(before) to \(after).")
         }
         let confirmTitle = switch action {
         case .complete: "Complete"
@@ -718,12 +1080,90 @@ final class AppModel {
     }
 
     /// Shifts this and every later occurrence one day later, or from the
-    /// next one on if this one is past. Only for rules where one day later
-    /// is unambiguous; the core refuses the others.
+    /// next one on if this one is past or already completed. Only for
+    /// rules where one day later is unambiguous (daily, weekly,
+    /// selected weekdays, every-X-days); monthly, quarterly, yearly
+    /// and custom series are refused and pointed at the repetition
+    /// editor. Implemented as a core schedule change from the next
+    /// open occurrence, so the past, completions, skips and moves
+    /// keep exactly what they had, and the series' count goes on.
     func moveFutureOccurrencesOneDayLater(_ row: CalendarOccurrence) async -> OccurrenceOutcome {
         guard let store else { return .failed("Your data is not open.") }
         do {
-            try await PlanningActions(store).shiftSeriesOneDayLater(of: row.owner, from: row.originalDay, at: now)
+            let schedule: RecurrenceSchedule?
+            switch row.owner.kind {
+            case .routine:
+                schedule = routines.first { $0.id == row.owner.id }?.schedule
+            case .task:
+                schedule = taskRow(row.owner.id)?.task.schedule
+            default:
+                schedule = nil
+            }
+            let floor = max(row.originalDay, todayDay)
+            guard let plan = schedule?.version(on: floor)?.plan
+                    ?? schedule?.versions.last?.plan else {
+                throw SeriesError.nothingAhead
+            }
+            var rule = plan.rule
+            switch rule.frequency {
+            case .daily, .weekly, .everyXDays:
+                break
+            case .selectedWeekdays:
+                let weekdays = rule.weekdays ?? []
+                if rule.interval > 1, weekdays.contains(.sunday) {
+                    throw SeriesError.shiftWouldSplitWeek
+                }
+                rule.weekdays = Set(weekdays.map {
+                    Weekday(rawValue: $0.rawValue % 7 + 1) ?? $0
+                })
+            case .monthly, .quarterly, .yearly, .custom:
+                throw SeriesError.cannotShift
+            }
+            // The count belongs to the series; nil keeps it.
+            rule.occurrenceLimit = nil
+            rule.anchorDayOfMonth = nil
+            rule.monthlyPosition = nil
+            if case .onDay(let end) = rule.end {
+                rule.end = .onDay(end.adding(days: 1))
+            }
+            guard let next = occurrenceRows
+                .filter({
+                    $0.owner == row.owner && $0.originalDay >= floor
+                        && !$0.isCompleted
+                })
+                .min(by: { $0.originalDay < $1.originalDay }) else {
+                throw SeriesError.nothingAhead
+            }
+            let start = LocalDateTime(next.originalDate, in: .current)
+                .on(next.originalDay.adding(days: 1))
+            let effectiveFrom = next.originalDay
+            let today = todayDay
+            let date = now.date
+            let actions = PlanningActions(store)
+            switch row.owner.kind {
+            case .routine:
+                try await actions.edit(
+                    Routine.self, [row.owner.id],
+                    action: "seriesShiftedOneDayLater", at: now
+                ) {
+                    try $0.changeSchedule(
+                        to: rule, start: start, effectiveFrom: effectiveFrom,
+                        today: today, replacingUpcoming: true, at: date
+                    )
+                }
+            case .task:
+                try await actions.edit(
+                    TaskItem.self, [row.owner.id],
+                    action: "seriesShiftedOneDayLater", at: now
+                ) {
+                    try $0.changeSchedule(
+                        to: rule, start: start, effectiveFrom: effectiveFrom,
+                        today: today, replacingUpcoming: true, at: date
+                    )
+                }
+            default:
+                throw ActionError.notRepeating(row.owner)
+            }
             return .done
         } catch {
             return .failed(Self.text(for: error))
@@ -945,11 +1385,15 @@ final class AppModel {
         }
     }
 
-    func focus(_ action: PlanningActions.FocusAction) async {
+    /// `date` is when the action happened. In-app buttons use now;
+    /// a Live Activity button queued while the app was closed is
+    /// applied at its tap time, so focused time stays honest.
+    func focus(_ action: PlanningActions.FocusAction, at date: Date? = nil) async {
         guard let store, let session = focusSession else { return }
         let finishedTaskID = action == .finish ? session.taskID : nil
+        let moment = date.map { Moment($0, in: .current) } ?? now
         let done = await reportingProblems {
-            try await PlanningActions(store).focus(action, session.id, at: now)
+            try await PlanningActions(store).focus(action, session.id, at: moment)
         }
         // Settings → Complete task when focus finishes.
         if done, AppSettings.focusCompleteOnFinish,
@@ -1198,6 +1642,431 @@ final class AppModel {
         """
     }
 
+    // MARK: Repetition editor
+
+    /// Areas → New Routine. Returns a readable problem, or nil.
+    func createRoutine(
+        title: String, notes: String, categoryID: UUID?,
+        durationMinutes: Int, draft: RepetitionDraft
+    ) async -> String? {
+        guard let store else { return "Your data is not open." }
+        do {
+            let routine = try Routine(
+                title: title, notes: notes, categoryID: categoryID,
+                recurrenceRule: draft.rule,
+                estimatedDuration: durationMinutes > 0
+                    ? TimeInterval(durationMinutes * 60) : nil,
+                start: draft.startDateTime,
+                createdAt: now.date, updatedAt: now.date
+            )
+            try draft.rule.validateForSaving()
+            if draft.rule.frequency == .custom {
+                throw DomainError.unsupportedCustomRecurrence(
+                    key: draft.rule.customRuleKey
+                )
+            }
+            try await PlanningActions(store).create(routine, at: now)
+            return nil
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
+    /// Areas → tapping a routine. The schedule change and the field
+    /// edits are one change: if the core refuses the new schedule,
+    /// the title does not change either.
+    func updateRoutine(
+        _ routine: Routine, title: String, notes: String,
+        categoryID: UUID?, durationMinutes: Int, draft: RepetitionDraft
+    ) async -> String? {
+        guard let store else { return "Your data is not open." }
+        let rule = draft.rule
+        let start = draft.startDateTime
+        let today = todayDay
+        let date = now.date
+        let startsNewSeries = draft.startsNewSeries
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let duration: TimeInterval? = durationMinutes > 0
+            ? TimeInterval(durationMinutes * 60) : nil
+        do {
+            try await PlanningActions(store).edit(
+                Routine.self, [routine.id], action: "routineChanged", at: now
+            ) { item in
+                item.title = trimmedTitle
+                item.notes = notes
+                item.categoryID = categoryID
+                item.estimatedDuration = duration
+                if startsNewSeries {
+                    try item.startNewSeries(
+                        with: rule, start: start, today: today,
+                        replacingUpcoming: true, at: date
+                    )
+                } else {
+                    try item.changeSchedule(
+                        to: rule, start: start, today: today,
+                        replacingUpcoming: true, at: date
+                    )
+                }
+            }
+            return nil
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
+    /// Make a task repeat, or change how it repeats. A task that
+    /// already repeats keeps its past; a stopped one starts again.
+    func setTaskRepetition(
+        _ taskID: UUID, draft: RepetitionDraft
+    ) async -> String? {
+        guard let store else { return "Your data is not open." }
+        let rule = draft.rule
+        let start = draft.startDateTime
+        let today = todayDay
+        let date = now.date
+        let startsNewSeries = draft.startsNewSeries
+        do {
+            try await PlanningActions(store).edit(
+                TaskItem.self, [taskID], action: "taskRepetitionChanged", at: now
+            ) { item in
+                if item.schedule == nil {
+                    try item.startRepeating(rule, start: start, at: date)
+                } else if startsNewSeries {
+                    try item.startNewSeries(
+                        with: rule, start: start, today: today,
+                        replacingUpcoming: true, at: date
+                    )
+                } else {
+                    try item.changeSchedule(
+                        to: rule, start: start, today: today,
+                        replacingUpcoming: true, at: date
+                    )
+                }
+            }
+            return nil
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
+    /// Ends a series from today. The past is kept.
+    func stopRepeating(_ owner: RecordID) async -> String? {
+        await editRepeating(owner, edit: .stop)
+    }
+
+    /// Pauses from today until resumed.
+    func pauseRepeating(_ owner: RecordID) async -> String? {
+        await editRepeating(owner, edit: .pause)
+    }
+
+    /// Resumes from today; the paused days stay paused.
+    func resumeRepeating(_ owner: RecordID) async -> String? {
+        await editRepeating(owner, edit: .resume)
+    }
+
+    private enum RepetitionEdit {
+        case stop, pause, resume
+        var action: String {
+            switch self {
+            case .stop: "repetitionStopped"
+            case .pause: "repetitionPaused"
+            case .resume: "repetitionResumed"
+            }
+        }
+        func apply<Item: RepeatingItem>(
+            to item: inout Item, today: LocalDay, at date: Date
+        ) throws {
+            switch self {
+            case .stop: try item.stopRepeating(today: today, at: date)
+            case .pause: try item.pause(from: today, today: today, at: date)
+            case .resume: try item.resume(on: today, today: today, at: date)
+            }
+        }
+    }
+
+    private func editRepeating(
+        _ owner: RecordID, edit: RepetitionEdit
+    ) async -> String? {
+        guard let store else { return "Your data is not open." }
+        let today = todayDay
+        let date = now.date
+        do {
+            switch owner.kind {
+            case .routine:
+                try await PlanningActions(store).edit(
+                    Routine.self, [owner.id], action: edit.action, at: now
+                ) { try edit.apply(to: &$0, today: today, at: date) }
+            case .task:
+                try await PlanningActions(store).edit(
+                    TaskItem.self, [owner.id], action: edit.action, at: now
+                ) { try edit.apply(to: &$0, today: today, at: date) }
+            default:
+                return "That repeating item cannot be changed here."
+            }
+            return nil
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
+    /// Deletes a routine to Trash, with Undo.
+    func trashRoutine(_ routine: Routine) async {
+        guard let store else { return }
+        await reportingProblems {
+            let entry = try await PlanningActions(store).trash(
+                [routine.recordID], keepDays: AppSettings.trashKeepDays, at: now
+            )
+            offerUndo(
+                entry, message: "Deleted routine “\(routine.title)” to Trash",
+                feedback: .warning
+            )
+        }
+    }
+
+    // MARK: Import
+
+    /// What an export file holds, checked record by record with the
+    /// same validating decoders the core import uses, before
+    /// anything is confirmed. `conflicting` counts records whose ID
+    /// is already here with different content: the core import is
+    /// merge-only and refuses the whole file if any exist, so the
+    /// preview says so up front instead of after the tap.
+    struct ImportPreview: Equatable {
+        var counts: [(label: String, count: Int)] = []
+        var total: Int = 0
+        var alreadyHere: Int = 0
+        var conflicting: Int = 0
+        var newRecords: Int { total - alreadyHere - conflicting }
+
+        static func == (lhs: ImportPreview, rhs: ImportPreview) -> Bool {
+            lhs.total == rhs.total && lhs.alreadyHere == rhs.alreadyHere
+                && lhs.conflicting == rhs.conflicting
+                && lhs.counts.map(\.label) == rhs.counts.map(\.label)
+                && lhs.counts.map(\.count) == rhs.counts.map(\.count)
+        }
+    }
+
+    /// Validates an export file and counts it. Throws a readable
+    /// problem for anything that is not a readable export.
+    func importPreview(of data: Data) async throws -> ImportPreview {
+        guard let store else { throw ImportProblem.notOpen }
+        let records = try Self.decodeExport(data)
+        var preview = ImportPreview(total: records.count)
+        var byKind: [Record.Kind: Int] = [:]
+        for (kind, id, record) in records {
+            byKind[kind, default: 0] += 1
+            if let present = try await store.record(RecordID(kind, id)) {
+                if present.value == record {
+                    preview.alreadyHere += 1
+                } else {
+                    preview.conflicting += 1
+                }
+            }
+        }
+        preview.counts = Record.Kind.allCases.compactMap { kind in
+            byKind[kind].map { (label: Self.importLabel(kind), count: $0) }
+        }
+        return preview
+    }
+
+    /// Merges an export in, all or nothing, as one undoable change
+    /// (the core's import). Records already here unchanged are
+    /// skipped; a record already here with different content
+    /// refuses the whole import and nothing changes. Replace is
+    /// not offered: the core has no replace import, and deleting
+    /// everything first would lose the data if the file then
+    /// failed. Returns what happened, or a problem.
+    func importData(_ data: Data) async -> String {
+        guard let store else { return "Your data is not open." }
+        do {
+            let entry = try await store.importRecords(from: data, at: now.date)
+            if let entry {
+                offerUndo(entry, message: "Imported data", feedback: .success)
+                return "Imported. Undo is offered for a few seconds; "
+                    + "records that were already here unchanged were skipped."
+            }
+            return "Nothing new to import: everything in that file is "
+                + "already here, unchanged."
+        } catch {
+            return Self.text(for: error)
+        }
+    }
+
+    enum ImportProblem: Error {
+        case notOpen
+        case notAnExport
+        case newerVersion
+        case unreadableRecord(Int)
+    }
+
+    /// The export format (Persistence `Exchange`): format, version,
+    /// and records of kind + content, each content decoded through
+    /// its validating initializer exactly as the core does.
+    private static func decodeExport(
+        _ data: Data
+    ) throws -> [(kind: Record.Kind, id: UUID, record: Record)] {
+        struct Envelope: Decodable {
+            let format: String
+            let version: Int
+            let records: [Item]
+            struct Item: Decodable {
+                let kind: String
+                let content: Content
+                struct Content: Decodable {
+                    let id: UUID
+                }
+            }
+        }
+        // First the envelope, for format and version; then each
+        // record's content in full, from the raw JSON, so a record
+        // the core would refuse is refused here with its number.
+        let envelope: Envelope
+        do {
+            envelope = try JSONDecoder().decode(Envelope.self, from: data)
+        } catch {
+            throw ImportProblem.notAnExport
+        }
+        guard envelope.format == "calender-export" else {
+            throw ImportProblem.notAnExport
+        }
+        guard envelope.version <= 1 else { throw ImportProblem.newerVersion }
+        guard let raw = try? JSONSerialization.jsonObject(with: data)
+                as? [String: Any],
+              let rawRecords = raw["records"] as? [[String: Any]],
+              rawRecords.count == envelope.records.count else {
+            throw ImportProblem.notAnExport
+        }
+        var decoded: [(Record.Kind, UUID, Record)] = []
+        for (index, item) in envelope.records.enumerated() {
+            guard let kind = Record.Kind(rawValue: item.kind),
+                  let content = rawRecords[index]["content"],
+                  let contentData = try? JSONSerialization.data(
+                      withJSONObject: content
+                  ) else {
+                throw ImportProblem.unreadableRecord(index + 1)
+            }
+            do {
+                let record = try decodeRecord(kind, from: contentData)
+                decoded.append((kind, item.content.id, record))
+            } catch {
+                throw ImportProblem.unreadableRecord(index + 1)
+            }
+        }
+        return decoded
+    }
+
+    private static func decodeRecord(
+        _ kind: Record.Kind, from data: Data
+    ) throws -> Record {
+        let decoder = JSONDecoder()
+        switch kind {
+        case .category:
+            return try decoder.decode(Domain.Category.self, from: data).record
+        case .task:
+            return try decoder.decode(TaskItem.self, from: data).record
+        case .dependency:
+            return try decoder.decode(TaskDependency.self, from: data).record
+        case .project:
+            return try decoder.decode(Project.self, from: data).record
+        case .milestone:
+            return try decoder.decode(Milestone.self, from: data).record
+        case .routine:
+            return try decoder.decode(Routine.self, from: data).record
+        case .workBlock:
+            return try decoder.decode(ScheduledWorkBlock.self, from: data).record
+        case .event:
+            return try decoder.decode(CalendarEventSnapshot.self, from: data).record
+        case .workingHours:
+            return try decoder.decode(WorkingHoursRule.self, from: data).record
+        case .reminder:
+            return try decoder.decode(Reminder.self, from: data).record
+        case .focusSession:
+            return try decoder.decode(FocusSession.self, from: data).record
+        case .trashEntry:
+            return try decoder.decode(TrashEntry.self, from: data).record
+        }
+    }
+
+    private static func importLabel(_ kind: Record.Kind) -> String {
+        switch kind {
+        case .category: "Areas"
+        case .task: "Tasks"
+        case .dependency: "Dependencies"
+        case .project: "Projects"
+        case .milestone: "Milestones"
+        case .routine: "Routines"
+        case .workBlock: "Work blocks"
+        case .event: "Events"
+        case .workingHours: "Working hours"
+        case .reminder: "Reminders"
+        case .focusSession: "Focus sessions"
+        case .trashEntry: "Trash entries"
+        }
+    }
+
+    // MARK: Delete all data
+
+    /// Deletes everything: the database (records, history and
+    /// proposals), every backup, and the export file if one is
+    /// waiting to be shared. Then the app starts as it did on first
+    /// launch — the built-in areas are seeded again (the seeding
+    /// flag is reset), and a default area pointing at a deleted
+    /// custom area is cleared. Settings themselves are kept; this
+    /// deletes data, not preferences. Notifications are rebuilt
+    /// from the empty data (so pending reminders and the badge
+    /// clear) and any Live Activity ends with its session gone.
+    ///
+    /// The wipe is at the file level, not record by record: history
+    /// and proposals hold copies of record values, and only
+    /// removing the files removes those too. Returns a problem, or
+    /// nil. If reopening the fresh database fails, the app shows
+    /// its failed state rather than pretending — the data is gone
+    /// either way, which is what was asked for.
+    func deleteAllData() async -> String? {
+        guard let dataDirectory, let backupDirectory else {
+            return "Your data is not open."
+        }
+        dismissUndo()
+        listening?.cancel()
+        listening = nil
+        // Release the store before removing its files, so no open
+        // pool is left writing to a deleted database.
+        store = nil
+        backups = nil
+        do {
+            for directory in [dataDirectory, backupDirectory] {
+                let files = try FileManager.default.contentsOfDirectory(
+                    at: directory, includingPropertiesForKeys: nil
+                )
+                for file in files {
+                    try FileManager.default.removeItem(at: file)
+                }
+            }
+            removeExportFile()
+        } catch {
+            // Whatever was removed stays removed; reopen below
+            // shows the true state instead of guessing.
+        }
+        UserDefaults.standard.removeObject(forKey: "seededBuiltInAreas")
+        UserDefaults.standard.removeObject(
+            forKey: AppSettings.defaultAreaIDKey
+        )
+        backupList = []
+        newestBackup = nil
+        backupStatus = nil
+        await open()
+        // The fresh, empty data mirrors to an empty Calender
+        // calendar; write-back itself stays as the user left it.
+        syncWriteBack(force: true)
+        refreshNotifications()
+        refreshLiveActivity()
+        if case .failed(let message) = state {
+            return "Your data was deleted, but the fresh database "
+                + "could not be opened: \(message)"
+        }
+        return nil
+    }
+
     // MARK: Problems
 
     @discardableResult
@@ -1216,6 +2085,20 @@ final class AppModel {
         switch error {
         case StorageError.newerVersion:
             return "Your data was saved by a newer version of the app. Install that version to open it. Nothing was changed."
+        case StorageError.unreadableExport(let record):
+            return record.map {
+                "That file cannot be imported: record \($0) in it cannot be read. Nothing was imported."
+            } ?? "That is not a Calender export file. Nothing was imported."
+        case StorageError.alreadyExists:
+            return "Something in that file is already here with different content, so the whole import was refused. Nothing was changed. Importing merges; it never overwrites."
+        case ImportProblem.notAnExport:
+            return "That is not a Calender export file. Nothing was imported."
+        case ImportProblem.newerVersion:
+            return "That export was made by a newer version of the app. Nothing was imported."
+        case ImportProblem.unreadableRecord(let record):
+            return "That file cannot be imported: record \(record) in it cannot be read. Nothing was imported."
+        case ImportProblem.notOpen:
+            return "Your data is not open."
         case StorageError.damagedDatabase:
             return "The file with your data is damaged. It was left as it is, and your backups are still there."
         case StoreError.changedMeanwhile:
@@ -1231,7 +2114,7 @@ final class AppModel {
         case ActionError.notRepeating:
             return "That repeating item cannot be changed here."
         case SeriesError.cannotShift:
-            return "Shifting a monthly or yearly series needs the repetition editor, which is not built yet. Moving only this occurrence works."
+            return "Shifting a monthly, quarterly or yearly series one day later is not supported. Edit its repetition instead, or move only this occurrence."
         case SeriesError.shiftWouldSplitWeek:
             return "This repeats every few weeks on several days, and Sunday would move into another week. Nothing was changed. Moving only this occurrence works."
         case SeriesError.nothingAhead:
@@ -1269,6 +2152,16 @@ final class AppModel {
         case .focusNotPaused: "That focus session is not paused."
         case .focusFinished: "That focus session is already finished."
         case .unsupportedCustomRecurrence: "This version cannot show that kind of repetition."
+        case .emptyWeekdaySelection: "Choose at least one weekday."
+        case .invalidRecurrenceInterval: "The interval must be at least 1."
+        case .invalidOccurrenceLimit: "It must happen at least once."
+        case .occurrenceLimitBelongsToSeries: "The number of times belongs to the whole series. Start counting again to change it."
+        case .alreadyRepeating: "That already repeats."
+        case .notRepeating: "That does not repeat."
+        case .alreadyStopped: "That series has already stopped."
+        case .notPaused: "That is not paused."
+        case .overlappingPause: "That overlaps a pause that is already there."
+        case .pauseInPast: "A pause cannot begin before today here."
         default: "That did not work, and nothing was changed. (\(error))"
         }
     }
@@ -1309,6 +2202,24 @@ struct CalendarOccurrence: Identifiable, Equatable, Sendable {
         self.isPaused = isPaused
     }
 
+    func with(isCompleted: Bool) -> CalendarOccurrence {
+        CalendarOccurrence(
+            owner: owner, title: title, estimatedDuration: estimatedDuration,
+            originalDay: originalDay, originalDate: originalDate,
+            effectiveDate: effectiveDate, isRescheduled: isRescheduled,
+            isCompleted: isCompleted, isPaused: isPaused
+        )
+    }
+
+    func with(effectiveDate: Date) -> CalendarOccurrence {
+        CalendarOccurrence(
+            owner: owner, title: title, estimatedDuration: estimatedDuration,
+            originalDay: originalDay, originalDate: originalDate,
+            effectiveDate: effectiveDate, isRescheduled: isRescheduled,
+            isCompleted: isCompleted, isPaused: isPaused
+        )
+    }
+
     /// From a row of the Today lists.
     init(_ row: OccurrenceRow) {
         self.init(
@@ -1321,6 +2232,13 @@ struct CalendarOccurrence: Identifiable, Equatable, Sendable {
             isPaused: row.occurrence.isPaused
         )
     }
+}
+
+/// Why a series cannot be shifted one day later.
+enum SeriesError: Error, Equatable {
+    case cannotShift
+    case shiftWouldSplitWeek
+    case nothingAhead
 }
 
 /// One weekday in the Working Hours editor, before it is saved as a

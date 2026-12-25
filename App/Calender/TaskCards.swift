@@ -21,6 +21,7 @@ struct TaskCardView: View {
     /// one-time swipe peek.
     var peekActive = false
     @State private var showsReschedule = false
+    @State private var showsRepetition = false
     /// Chosen in the reschedule sheet, and used once it has closed, so
     /// that a question or a problem can appear.
     @State private var pickedDay: LocalDay?
@@ -33,11 +34,22 @@ struct TaskCardView: View {
     var body: some View {
         Group {
             if swipeEnabled {
-                TodaySwipeCard(resolve: resolveSwipeAction, menuKinds: Self.menuKinds, peekActive: peekActive) {
+                TodaySwipeCard(
+                    resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
+                    peekActive: peekActive,
+                    extraMenuItems: repetitionMenuItems
+                ) {
                     card
                 }
             } else {
                 card
+                    .contextMenu {
+                        ForEach(repetitionMenuItems) { item in
+                            Button(item.title, systemImage: item.symbol) {
+                                item.perform()
+                            }
+                        }
+                    }
             }
         }
         .sheet(isPresented: $showsReschedule, onDismiss: {
@@ -49,6 +61,24 @@ struct TaskCardView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showsRepetition) {
+            RepetitionEditorSheet(target: .task(task))
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// Long-press (and VoiceOver) entry to the repetition editor.
+    /// A completed task cannot start repeating — the core refuses —
+    /// so it is not offered there.
+    private var repetitionMenuItems: [SwipeExtraMenuItem] {
+        guard !task.isCompleted else { return [] }
+        return [SwipeExtraMenuItem(
+            title: task.schedule == nil ? "Make Repeating…" : "Repetition…",
+            symbol: "repeat"
+        ) {
+            showsRepetition = true
+        }]
     }
 
     private static let menuKinds: [SwipeActionKind] = [
@@ -129,13 +159,13 @@ struct TaskCardView: View {
     }
 
     private var card: some View {
-        HStack(alignment: .top, spacing: 4) {
+        HStack(alignment: .top, spacing: Spacing.xs) {
             Button {
                 Task { await model.setCompleted(row, !task.isCompleted) }
             } label: {
                 AnimatedCheckbox(
                     isDone: task.isCompleted,
-                    color: accentHex.map(Color.text(hex:)) ?? .primary
+                    color: accentHex.map(Color.text(hex:)) ?? Color.ink
                 )
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -151,15 +181,15 @@ struct TaskCardView: View {
             // one quiet context line below.
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
-                    .font(.body.weight(.medium))
+                    .font(TypeScale.body.weight(.medium))
                     .lineSpacing(1)
                     .strikethrough(task.isCompleted)
-                    .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                    .foregroundStyle(task.isCompleted ? Color.secondaryText : Color.ink)
                     .animation(Motion.smooth(reduceMotion: reduceMotion), value: task.isCompleted)
                 if let meta {
                     Text(meta)
-                        .font(.subheadline)
-                        .foregroundStyle(isOverdue ? AnyShapeStyle(Color.overdue) : AnyShapeStyle(.secondary))
+                        .font(TypeScale.caption)
+                        .foregroundStyle(isOverdue ? AnyShapeStyle(Color.overdue) : AnyShapeStyle(Color.secondaryText))
                         .monospacedDigit()
                         .lineLimit(2)
                 }
@@ -183,17 +213,17 @@ struct TaskCardView: View {
                     Task { await model.startFocus(on: task.id, minutes: minutes) }
                 } label: {
                     Image(systemName: "timer")
-                        .font(.body.weight(.light))
+                        .font(TypeScale.icon(20))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .accessibilityLabel("Focus on \(task.title)")
             }
         }
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
-        .cardSurface(radius: 18)
+        .cardSurface()
     }
 
     private var isOverdue: Bool {
@@ -239,33 +269,33 @@ struct TaskCardView: View {
                     .fill(
                         category.map { Color.fill(hex: $0.colorHex) }
                             ?? project.map { Color.fill(hex: $0.colorHex) }
-                            ?? Color.secondary
+                            ?? Color.secondaryText
                     )
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
                 if let category {
                     Text(category.name)
-                        .font(.caption.weight(.semibold))
+                        .font(TypeScale.caption.weight(.semibold))
                         .foregroundStyle(Color.text(hex: category.colorHex))
                         .lineLimit(1)
                         .layoutPriority(1)
                 }
                 if category != nil, project != nil {
                     Text("›")
-                        .font(.caption.weight(.light))
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.caption.weight(.light))
+                        .foregroundStyle(Color.secondaryText)
                         .accessibilityHidden(true)
                 }
                 if let project {
                     HStack(spacing: 3) {
                         Image(systemName: "folder")
-                            .font(.caption2.weight(.light))
+                            .font(TypeScale.micro.weight(.light))
                             .accessibilityHidden(true)
                         Text(project.title)
-                            .font(.caption.weight(.medium))
+                            .font(TypeScale.caption)
                             .lineLimit(1)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryText)
                 }
             }
             .padding(.top, 3)
@@ -279,12 +309,12 @@ struct TaskCardView: View {
         if task.priority == .high || task.priority == .urgent {
             tags.append(Tag(
                 text: task.priority.label, symbol: "exclamationmark",
-                color: task.priority == .urgent ? Color.overdue : .secondary
+                color: task.priority == .urgent ? Color.overdue : Color.secondaryText
             ))
         }
         if let waiting = row.waitingFor.first {
             let extra = row.waitingFor.count > 1 ? " +\(row.waitingFor.count - 1)" : ""
-            tags.append(Tag(text: "Waiting for \(waiting.title)\(extra)", symbol: "hourglass", color: .secondary))
+            tags.append(Tag(text: "Waiting for \(waiting.title)\(extra)", symbol: "hourglass", color: Color.secondaryText))
         }
         return tags
     }
@@ -319,7 +349,15 @@ struct OccurrenceCardView: View {
     var body: some View {
         Group {
             if swipeEnabled {
-                TodaySwipeCard(resolve: resolveSwipeAction, menuKinds: Self.menuKinds, peekActive: peekActive) {
+                TodaySwipeCard(
+                    resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
+                    peekActive: peekActive,
+                    extraMenuItems: [SwipeExtraMenuItem(
+                        title: "Repetition Options…", symbol: "repeat"
+                    ) {
+                        showsRecurrence = true
+                    }]
+                ) {
                     card
                 }
             } else {
@@ -429,14 +467,14 @@ struct OccurrenceCardView: View {
     }
 
     private var card: some View {
-        HStack(alignment: .top, spacing: 4) {
+        HStack(alignment: .top, spacing: Spacing.xs) {
             Button {
                 Task {
                     let action: PlanningActions.OccurrenceAction = occurrence.isCompleted ? .undo : .complete
                     model.report(await model.occurrence(action, of: occurrence))
                 }
             } label: {
-                AnimatedCheckbox(isDone: occurrence.isCompleted)
+                AnimatedCheckbox(isDone: occurrence.isCompleted, color: Color.ink)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -448,14 +486,14 @@ struct OccurrenceCardView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(occurrence.title)
-                    .font(.body.weight(.medium))
+                    .font(TypeScale.body.weight(.medium))
                     .lineSpacing(1)
                     .strikethrough(occurrence.isCompleted)
-                    .foregroundStyle(occurrence.isCompleted ? .secondary : .primary)
+                    .foregroundStyle(occurrence.isCompleted ? Color.secondaryText : Color.ink)
                     .animation(Motion.smooth(reduceMotion: reduceMotion), value: occurrence.isCompleted)
                 Text(timeText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
                     .lineLimit(2)
                 HStack(spacing: 6) {
@@ -480,16 +518,16 @@ struct OccurrenceCardView: View {
                 showsRecurrence = true
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .font(.body.weight(.light))
+                    .font(TypeScale.icon(20))
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondaryText)
             .accessibilityLabel("Repetition options for \(occurrence.title)")
         }
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
-        .cardSurface(radius: 18)
+        .cardSurface()
         .sheet(isPresented: $showsRecurrence) {
             RecurrenceSheet(occurrence: occurrence)
                 .presentationDetents([.medium, .large])
@@ -548,26 +586,27 @@ struct EntryCardView: View {
     }
 
     private func plainCard(title: String, time: String, symbol: String, isDone: Bool) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Spacing.m) {
             Image(systemName: symbol)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.icon(20))
+                .foregroundStyle(Color.secondaryText)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.body.weight(.medium))
+                    .font(TypeScale.body.weight(.medium))
                     .lineSpacing(1)
                     .strikethrough(isDone)
-                    .foregroundStyle(isDone ? .secondary : .primary)
+                    .foregroundStyle(isDone ? Color.secondaryText : Color.ink)
                 Text(time)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .cardSurface(radius: 18)
+        .padding(.horizontal, Spacing.l)
+        .padding(.vertical, Spacing.m)
+        .cardSurface()
         .accessibilityElement(children: .combine)
     }
 }
@@ -585,32 +624,37 @@ struct RecurrenceSheet: View {
     @State private var message: String?
     @State private var isError = false
     @State private var isWorking = false
+    @State private var showsEditor = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(occurrence.title).font(.title3.weight(.semibold))
+                VStack(alignment: .leading, spacing: Spacing.l) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Text(occurrence.title)
+                            .font(TypeScale.title)
+                            .tracking(-0.3)
+                            .foregroundStyle(Color.ink)
                         Text("\(occurrence.effectiveDate.formatted(date: .abbreviated, time: .shortened)) · repeats")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(Color.secondaryText)
+                            .monospacedDigit()
                     }
 
                     if let message {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                                .foregroundStyle(isError ? Color.overdue : Color.primary)
-                            Text(message).font(.subheadline)
+                                .foregroundStyle(isError ? Color.overdue : Color.ink)
+                            Text(message).font(TypeScale.subhead).foregroundStyle(Color.ink)
                             Spacer(minLength: 0)
                         }
                         .padding(14)
-                        .background(Color.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                                 .strokeBorder(isError ? Color.overdue.opacity(0.5) : Color.hairline, lineWidth: 1)
                         }
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
 
                     SectionHeader(title: "Only this occurrence")
@@ -648,6 +692,12 @@ struct RecurrenceSheet: View {
 
                     SectionHeader(title: "All future occurrences")
                     option(
+                        "Edit repetition…", symbol: "repeat",
+                        detail: "Change how often it repeats, which days, and when it ends. Earlier days keep the schedule they had."
+                    ) {
+                        showsEditor = true
+                    }
+                    option(
                         "Shift the series one day later", symbol: "calendar.badge.clock",
                         detail: occurrence.originalDay < model.todayDay
                             ? "The next occurrence and every later one move one day later. This one and the past stay as they are."
@@ -656,7 +706,7 @@ struct RecurrenceSheet: View {
                         await run(success: "The series now runs one day later.") { await model.moveFutureOccurrencesOneDayLater(occurrence) }
                     }
                 }
-                .padding(20)
+                .padding(Spacing.screenInset)
                 .animation(Motion.smooth(reduceMotion: reduceMotion), value: message)
             }
             .background(Color.page.ignoresSafeArea())
@@ -669,6 +719,26 @@ struct RecurrenceSheet: View {
             }
         }
         .feedbackHost()
+        .sheet(isPresented: $showsEditor) {
+            if let target = editorTarget {
+                RepetitionEditorSheet(target: target)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    /// The editor for this occurrence's routine or repeating task.
+    private var editorTarget: RepetitionEditorSheet.Target? {
+        switch occurrence.owner.kind {
+        case .routine:
+            return model.routines.first { $0.id == occurrence.owner.id }
+                .map { .routine($0) }
+        case .task:
+            return model.taskRow(occurrence.owner.id).map { .task($0.task) }
+        default:
+            return nil
+        }
     }
 
     private func option(
@@ -678,13 +748,14 @@ struct RecurrenceSheet: View {
         Button {
             Task { await action() }
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Spacing.m) {
                 Image(systemName: symbol)
-                    .font(.title3)
+                    .font(TypeScale.icon(20))
+                    .foregroundStyle(Color.ink)
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.medium))
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(title).font(TypeScale.body.weight(.medium)).foregroundStyle(Color.ink)
+                    Text(detail).font(TypeScale.subhead).foregroundStyle(Color.secondaryText)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
@@ -698,7 +769,7 @@ struct RecurrenceSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(isWorking)
-        .cardSurface(radius: 18)
+        .cardSurface()
     }
 
     private func run(
@@ -739,10 +810,12 @@ struct RescheduleSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Spacing.l) {
                 Text(title)
-                    .font(.title3.weight(.semibold))
-                HStack(spacing: 8) {
+                    .font(TypeScale.title)
+                    .tracking(-0.3)
+                    .foregroundStyle(Color.ink)
+                HStack(spacing: Spacing.s) {
                     quickButton("Tomorrow", daysFromToday: 1)
                     quickButton("In a week", daysFromToday: 7)
                     Spacer(minLength: 0)
@@ -756,7 +829,7 @@ struct RescheduleSheet: View {
                 .labelsHidden()
                 Spacer(minLength: 0)
             }
-            .padding(20)
+            .padding(Spacing.screenInset)
             .background(Color.page.ignoresSafeArea())
             .navigationTitle("Reschedule")
             .navigationBarTitleDisplayMode(.inline)

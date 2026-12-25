@@ -3,47 +3,6 @@ import Domain
 import Application
 import Persistence
 
-// MARK: - Presented, not built yet
-
-/// A Settings row for a component whose subsystem does not exist yet.
-/// It is presented so the full design is visible, clearly marked, and
-/// disabled — it stores nothing and does nothing, and says so.
-struct NotBuiltRow: View {
-    let title: String
-    var systemImage: String = "hammer"
-    var tint: Color = .gray
-    var value: String?
-    var detail: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 10) {
-                SettingsIconBadge(systemImage: systemImage, tint: tint)
-                Text(title)
-                Spacer()
-                if let value {
-                    Text(value).foregroundStyle(.secondary)
-                }
-                Text("Not built yet")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.pill, in: Capsule())
-            }
-            if let detail {
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .foregroundStyle(.secondary)
-        .disabled(true)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Not built yet. This does nothing for now.")
-    }
-}
-
 // MARK: - Working hours editor
 
 /// Settings → Calendar and Scheduling → Working Hours. One row per
@@ -81,7 +40,7 @@ struct WorkingHoursEditor: View {
                                     displayedComponents: .hourAndMinute
                                 )
                                 .labelsHidden()
-                                Text("to").foregroundStyle(.secondary)
+                                Text("to").font(TypeScale.subhead).foregroundStyle(Color.secondaryText)
                                 DatePicker(
                                     "To",
                                     selection: timeBinding($draft, start: false),
@@ -95,7 +54,7 @@ struct WorkingHoursEditor: View {
                                     "The end must be after the start.",
                                     systemImage: "exclamationmark.triangle.fill"
                                 )
-                                .font(.caption)
+                                .font(TypeScale.caption)
                                 .foregroundStyle(Color.overdue)
                             }
                         }
@@ -204,16 +163,17 @@ struct ManageAreasScreen: View {
                                 systemImage: category.iconName,
                                 tint: Color.text(hex: category.colorHex)
                             )
-                            Text(category.name)
+                            Text(category.name).font(TypeScale.body).foregroundStyle(Color.ink)
                             if category.isSystem {
                                 Text("Built-in")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(TypeScale.caption)
+                                    .foregroundStyle(Color.secondaryText)
                             }
                             Spacer()
                             Text("\(taskCount(category)) tasks")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(TypeScale.caption)
+                                .foregroundStyle(Color.secondaryText)
+                                .monospacedDigit()
                         }
                     }
                     .swipeActions(edge: .trailing) {
@@ -290,18 +250,18 @@ private struct EditAreaScreen: View {
                             iconName = icon
                         } label: {
                             Image(systemName: icon)
-                                .font(.system(size: 17, weight: .light))
+                                .font(TypeScale.icon(17))
                                 .foregroundStyle(
                                     iconName == icon
                                         ? AnyShapeStyle(Color.text(hex: colorHex))
-                                        : AnyShapeStyle(.secondary)
+                                        : AnyShapeStyle(Color.secondaryText)
                                 )
                                 .frame(minWidth: 40, minHeight: 44)
                                 .background(
                                     iconName == icon
-                                        ? Color.fill(hex: colorHex).opacity(0.16)
+                                        ? Color.fill(hex: colorHex).opacity(0.14)
                                         : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -345,7 +305,8 @@ struct ManageProjectsScreen: View {
             Section {
                 if model.projects.isEmpty {
                     Text("No projects yet. Create one from the Areas room.")
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.body)
+                        .foregroundStyle(Color.secondaryText)
                 }
                 ForEach(model.projects) { project in
                     NavigationLink {
@@ -357,10 +318,10 @@ struct ManageProjectsScreen: View {
                                 tint: Color.text(hex: project.colorHex)
                             )
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(project.title)
+                                Text(project.title).font(TypeScale.body).foregroundStyle(Color.ink)
                                 Text(areaName(project))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(TypeScale.caption)
+                                    .foregroundStyle(Color.secondaryText)
                             }
                         }
                     }
@@ -407,7 +368,7 @@ private struct EditProjectScreen: View {
                 Picker("Area", selection: $categoryID) {
                     Text("No area").tag(UUID?.none)
                     ForEach(model.categories) { category in
-                        Text(category.name).tag(UUID?.some(category.id))
+                        Text(category.name).font(TypeScale.body).foregroundStyle(Color.ink).tag(UUID?.some(category.id))
                     }
                 }
                 Picker("Progress", selection: $progressMethod) {
@@ -496,7 +457,9 @@ struct BackupRestoreScreen: View {
             Section {
                 LabeledContent {
                     Text(model.newestBackup?.text ?? "None yet")
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
+                        .monospacedDigit()
                 } label: {
                     SettingsRowLabel(title: "Newest backup", systemImage: "clock.arrow.circlepath", tint: .blue)
                 }
@@ -512,8 +475,8 @@ struct BackupRestoreScreen: View {
                 .disabled(isWorking)
                 if let status = model.backupStatus {
                     Text(status)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.secondaryText)
                 }
             } footer: {
                 Text("A backup is made each day you use the app; the newest 7 days are kept, and before them the last day of each of 4 weeks. Backing up again on the same day does nothing — today's backup already exists.")
@@ -522,7 +485,8 @@ struct BackupRestoreScreen: View {
             Section("Restore") {
                 if model.backupList.isEmpty {
                     Text("No backups yet.")
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.body)
+                        .foregroundStyle(Color.secondaryText)
                 }
                 ForEach(model.backupList, id: \.file) { backup in
                     Button {
@@ -534,11 +498,12 @@ struct BackupRestoreScreen: View {
                             )
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(backup.day?.text ?? "Before last restore")
-                                    .foregroundStyle(.primary)
+                                    .font(TypeScale.body)
+                                    .foregroundStyle(Color.ink)
                                 if backup.day == nil {
                                     Text("The state kept before the last restore")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .font(TypeScale.caption)
+                                        .foregroundStyle(Color.secondaryText)
                                 }
                             }
                             Spacer()

@@ -162,17 +162,23 @@ enum SwipeTier {
 enum SwipeThresholds {
     /// The drag must travel this far before it can engage at all, so
     /// taps and the start of a scroll are never a swipe.
-    static let minimumDistance: CGFloat = 12
+    static let minimumDistance: CGFloat = Tuning.swipeMinimumDistance
     /// Releasing past this runs the short action.
-    static let short: CGFloat = 72
+    /// DEVICE-TUNE: verify 72pt on device (plan Phase 3) — short must
+    /// stay easy without firing while paging between rooms.
+    static let short: CGFloat = Tuning.swipeShort
     /// Releasing past this runs the long action instead.
-    static let long: CGFloat = 128
+    /// DEVICE-TUNE: verify 128pt on device; long (Delete/Focus) must
+    /// stay deliberate but reachable without regripping.
+    static let long: CGFloat = Tuning.swipeLong
     /// How much of the extra travel past `long` the card itself shows:
     /// rubber-band resistance, never a hard cap.
-    static let resistance: CGFloat = 0.35
+    static let resistance: CGFloat = Tuning.swipeResistance
     /// A tier is entered at its threshold and left this far below it, so
     /// the action does not flicker when the finger hovers on a boundary.
-    static let hysteresis: CGFloat = 10
+    /// DEVICE-TUNE: verify 10pt hysteresis on device — enough to stop
+    /// flicker/haptic repeats, small enough that backing out feels live.
+    static let hysteresis: CGFloat = Tuning.swipeHysteresis
     /// Release is velocity-aware: the tier is decided by where the swipe
     /// is heading, not only where it stopped. The projection blends the
     /// release point with the gesture's predicted end by this factor —
@@ -180,9 +186,9 @@ enum SwipeThresholds {
     /// released early, a flick back toward the centre cancels even past
     /// a threshold, and a hard flick from the short tier can reach long
     /// without the finger travelling the whole way.
-    static let projectionFactor: CGFloat = 0.35
+    static let projectionFactor: CGFloat = Tuning.swipeProjectionFactor
     /// The one-time teaching peek: how far the first card nudges.
-    static let peek: CGFloat = -34
+    static let peek: CGFloat = Tuning.peekOffset
 
     /// Where a released swipe counts as ending, for tier purposes.
     static func projectedEnd(translation: CGFloat, predictedEnd: CGFloat) -> CGFloat {
@@ -210,13 +216,18 @@ enum SwipeThresholds {
 /// be tuned together on a device.
 enum SwipeMotion {
     /// Settle spring: spring-back and slide-out.
-    static let response: Double = 0.32
-    static let dampingFraction: Double = 0.82
+    static let response: Double = Tuning.swipeSettleResponse
+    static let dampingFraction: Double = Tuning.swipeSettleDamping
     /// Background colour crossfade between the short and long actions.
-    static let tierCrossfade: Double = 0.18
+    static let tierCrossfade: Double = Tuning.swipeTierCrossfade
 
     /// The settle animation, carrying the gesture's velocity into the
     /// spring. Reduce Motion / Reduce Animation get a short ease.
+    /// Reduce Motion audit (Phase 3): settle and pop degrade to eases,
+    /// the peek and drag lift scale are suppressed, the tier icon fades
+    /// instead of scaling; the card still follows the finger 1:1 and a
+    /// committed card still slides out, because both are the direct
+    /// result of the user's own drag.
     /// - Parameters:
     ///   - velocity: Of the finger, in points per second.
     ///   - distance: What is left to travel, in points, with its sign.
@@ -355,6 +366,15 @@ struct SwipePreferences: DynamicProperty {
 /// start is ignored for the rest of that drag so Today scrolls. A
 /// horizontal drag starting on a card acts on the card; room paging
 /// starts from the header, the gaps between cards, or the labelled bar.
+/// A long-press/VoiceOver menu extra on a swipe card. Top-level,
+/// not nested in the generic card, so callers can name it.
+struct SwipeExtraMenuItem: Identifiable {
+    let title: String
+    let symbol: String
+    let perform: () -> Void
+    var id: String { title }
+}
+
 struct TodaySwipeCard<Content: View>: View {
     let resolve: (SwipeActionKind) -> ResolvedSwipeAction?
     /// Catalog order for the long-press menu, before filtering.
@@ -362,7 +382,12 @@ struct TodaySwipeCard<Content: View>: View {
     /// True only for the first swipeable card while Today is the visible
     /// room and no sheet covers it: that card plays the one-time peek.
     var peekActive = false
+    /// Menu-only extras after the catalog actions (for example
+    /// Repetition…): in the long-press menu and VoiceOver actions,
+    /// never a swipe. The four swipe slots stay exactly four.
+    var extraMenuItems: [SwipeExtraMenuItem] = []
     @ViewBuilder let content: Content
+
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.seenSwipeHintKey) private var seenSwipeHint = false
@@ -392,10 +417,11 @@ struct TodaySwipeCard<Content: View>: View {
                 // 1:1 with the finger: offset is set directly during
                 // the drag, with no animation on it, so there is no lag.
                 .offset(x: offset)
-                .scaleEffect(isDragging ? 1.01 : 1)
+                .scaleEffect(isDragging && !reduceMotion && !AppSettings.reduceAnimation ? 1.01 : 1)
+                // tokenShadow(.lifted) values, only while dragging.
                 .shadow(
-                    color: .black.opacity(isDragging ? 0.18 : 0),
-                    radius: isDragging ? 18 : 0, y: 8
+                    color: .black.opacity(isDragging ? 0.14 : 0),
+                    radius: isDragging ? 24 : 0, y: isDragging ? 10 : 0
                 )
                 .animation(SwipeMotion.settle(reduceMotion: reduceMotion), value: isDragging)
         }
@@ -410,10 +436,18 @@ struct TodaySwipeCard<Content: View>: View {
                     action.perform()
                 }
             }
+            ForEach(extraMenuItems) { item in
+                Button(item.title, systemImage: item.symbol) {
+                    item.perform()
+                }
+            }
         }
         .accessibilityActions {
             ForEach(menu) { action in
                 Button(action.accessibilityTitle) { action.perform() }
+            }
+            ForEach(extraMenuItems) { item in
+                Button(item.title) { item.perform() }
             }
         }
         .appSensoryFeedback(.selection, trigger: thresholdTick)
@@ -459,7 +493,7 @@ struct TodaySwipeCard<Content: View>: View {
     private var actionLayer: some View {
         if let kind = currentKind, kind != .none {
             let action = currentAction
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .fill(action?.tint ?? Color.gray.opacity(0.35))
                 // The short and long colours crossfade instead of snapping.
                 .animation(.easeInOut(duration: SwipeMotion.tierCrossfade), value: kind)
@@ -468,13 +502,13 @@ struct TodaySwipeCard<Content: View>: View {
                     // the card. The name lives in VoiceOver, the menu
                     // and Settings, where there is room to read it.
                     Image(systemName: action?.swipeSymbol ?? kind.swipeSymbol)
-                        .font(.system(size: 24, weight: .light))
+                        .font(TypeScale.icon(24))
                         .foregroundStyle(.white.opacity(action == nil ? 0.75 : 1))
                         .padding(.horizontal, 22)
                         // A new tier pops in from 0.8 scale; the identity
                         // change is what replays it on every crossing.
                         .id("\(kind.rawValue)-\(tier)")
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        .transition(reduceMotion || AppSettings.reduceAnimation ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
                         .animation(SwipeMotion.pop(reduceMotion: reduceMotion), value: tier)
                         // Slight parallax with the drag, outside the pop
                         // animation so it tracks the finger directly.

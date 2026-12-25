@@ -14,7 +14,9 @@ extension Color {
     /// The page behind everything. True black in the dark.
     static let page = adaptive(light: 0xF7F5F0, dark: 0x000000)
     /// The same black or white as `primary`, but fixed: on glass the system blends `primary` into what is behind.
-    static let ink = adaptive(light: 0x000000, dark: 0xFFFFFF)
+    static let ink = adaptive(light: 0x1A1712, dark: 0xF5F2EA)
+    /// Warm secondary text, >=4.5:1 on page and card (plan Phase 1).
+    static let secondaryText = adaptive(light: 0x6E675C, dark: 0xA79E90)
     static let card = adaptive(light: 0xFFFFFF, dark: 0x0E0E11)
     static let elevated = adaptive(light: 0xFFFFFF, dark: 0x121216)
     static let cardHover = adaptive(light: 0xF2EFE9, dark: 0x16161B)
@@ -55,6 +57,25 @@ extension Color {
     static func fill(hex: String) -> Color {
         guard let rgb = RGB(hex: hex) else { return .gray }
         return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+    }
+
+    /// Text/icon colour ON a stored-colour fill (spine, chapter band,
+    /// colour swatch): white or warm ink, whichever contrasts more.
+    /// White alone failed 4.5:1 on most seed area colours (2.54:1 on
+    /// #10B981); ink reaches >=4.5:1 on every seed except the two
+    /// darkest blues/purple, where white wins. Computed 2026-12-25,
+    /// see docs/accessibility-pass.md.
+    static func onFill(hex: String) -> Color {
+        guard let rgb = RGB(hex: hex) else { return .white }
+        func ratio(_ other: RGB) -> Double {
+            let (hi, lo) = (max(rgb.luminance, other.luminance),
+                            min(rgb.luminance, other.luminance))
+            return (hi + 0.05) / (lo + 0.05)
+        }
+        let white = RGB(red: 1, green: 1, blue: 1)
+        let ink = RGB(red: 0x1A / 255, green: 0x17 / 255, blue: 0x12 / 255)
+        return ratio(white) >= ratio(ink) ? .white
+            : Color(red: ink.red, green: ink.green, blue: ink.blue)
     }
 
     /// A stored color made readable as text or an icon: darkened against the
@@ -132,6 +153,115 @@ struct RGB: Equatable {
     }
 }
 
+
+// MARK: - Type, spacing, radius, shadow tokens (design audit Phase 1)
+//
+// One scale everywhere. Caption is for meta only, never titles or labels;
+// numbers are tabular. Didot is the display face (heroes, room titles);
+// SF carries everything readable.
+
+enum TypeScale {
+    static func display(_ size: CGFloat) -> Font { .custom("Didot", size: size, relativeTo: .largeTitle) }
+    static let roomTitle = display(34)
+    // Text styles, not fixed points, so Dynamic Type actually scales
+    // (fixed .system(size:) ignored it). Default sizes are unchanged:
+    // title2 22, headline 17, callout 16, subheadline 15, footnote 13
+    // (subhead was 14 medium; footnote medium is the nearest scaling
+    // style), caption 12, caption2 11. Fixed-layout surfaces cap
+    // growth with .dynamicTypeSize(...) at the call site instead.
+    static let title = Font.system(.title2, weight: .semibold)
+    static let headline = Font.system(.headline, weight: .semibold)
+    static let body = Font.system(.callout)
+    static let callout = Font.system(.subheadline)
+    static let subhead = Font.system(.footnote, weight: .medium)
+    static let caption = Font.system(.caption, weight: .medium)
+    static let micro = Font.system(.caption2, weight: .semibold)
+    /// SF Symbols: light weight, 20-24pt, one weight everywhere.
+    static func icon(_ size: CGFloat = 20) -> Font { .system(size: size, weight: .light) }
+}
+
+enum Spacing {
+    static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 16
+    static let xl: CGFloat = 20, xxl: CGFloat = 24, section: CGFloat = 28, huge: CGFloat = 32
+    static let screenInset: CGFloat = 20
+    static let cardPadding: CGFloat = 16
+}
+
+enum Radius {
+    static let card: CGFloat = 20
+    static let sheet: CGFloat = 28
+    static let control: CGFloat = 14
+    static let tile: CGFloat = 10
+    static let pill: CGFloat = 99
+}
+
+/// Shadows exist in light only; dark separates with hairlines instead.
+struct TokenShadow: ViewModifier {
+    enum Level { case card, lifted, pad }
+    let level: Level
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        if scheme == .dark { content } else {
+            switch level {
+            case .card: content.shadow(color: .black.opacity(0.06), radius: 16, y: 6)
+            case .lifted: content.shadow(color: .black.opacity(0.14), radius: 24, y: 10)
+            case .pad: content.shadow(color: .black.opacity(0.12), radius: 28, y: 12)
+            }
+        }
+    }
+}
+
+extension View {
+    func tokenShadow(_ level: TokenShadow.Level) -> some View { modifier(TokenShadow(level: level)) }
+}
+
+// MARK: - Tuning (device-feel constants, one place)
+//
+// Every number that can only be judged by a thumb on a real phone.
+// Change here, nowhere else; call sites reference these. Test script
+// and what to report back: docs/device-tuning.md.
+enum Tuning {
+    /// Swipe: finger travel before a swipe can engage at all.
+    /// Higher = scrolls/taps safer, swipe feels stickier to start.
+    static let swipeMinimumDistance: CGFloat = 12
+    /// Swipe: release past this runs the SHORT action. Lower = easier
+    /// Complete/Tomorrow, more accidental fires while paging rooms.
+    static let swipeShort: CGFloat = 72
+    /// Swipe: release past this runs the LONG action (Focus/Delete).
+    /// Must stay deliberate but reachable without regripping.
+    static let swipeLong: CGFloat = 128
+    /// Swipe: tier entry/exit gap so the icon/haptic don't flicker
+    /// when the finger hovers on a threshold.
+    static let swipeHysteresis: CGFloat = 10
+    /// Swipe: card movement per extra point past `swipeLong`
+    /// (rubber-band resistance; 1 = no resistance, 0 = hard wall).
+    static let swipeResistance: CGFloat = 0.35
+    /// Swipe: how much release velocity projects the end point.
+    /// Higher = flicks commit/cancel more eagerly.
+    static let swipeProjectionFactor: CGFloat = 0.35
+    /// Swipe settle spring (response/damping) + tier colour crossfade.
+    static let swipeSettleResponse: Double = 0.32
+    static let swipeSettleDamping: Double = 0.82
+    static let swipeTierCrossfade: Double = 0.18
+    /// One-time teaching peek: first card nudges this far (negative =
+    /// toward Complete) to hint the gesture.
+    static let peekOffset: CGFloat = -34
+    /// Tab bar: after a room SWIPE, how long the capsule waits for
+    /// the page to settle before following (taps are immediate).
+    /// Lower if the capsule feels late; 160ms is the first candidate.
+    static let capsuleFollowDelay: Duration = .milliseconds(220)
+    /// Calendar peel: full flip duration; release past this share of
+    /// pad height (or a flick) completes, else it springs back.
+    static let peelDuration: Double = 0.75
+    static let peelCommitFraction: CGFloat = 0.35
+    /// Calendar peel: height of the curling page-back band.
+    static let peelCurlHeight: CGFloat = 56
+    // Haptics are semantic, not numeric: .selection on tab/tier
+    // change, .success on commit, .impact on threshold/destructive
+    // (gated by Settings → Haptics via AppSensoryFeedback). Tune by
+    // swapping the semantic at the call site, listed in the doc.
+}
+
 // MARK: - Motion
 //
 // Interruptible springs everywhere; nothing here blocks a touch. Every
@@ -194,7 +324,7 @@ extension View {
 
 /// A card on the page: fill, hairline, soft shadow, generous corners.
 struct CardSurface: ViewModifier {
-    var radius: CGFloat = 20
+    var radius: CGFloat = Radius.card
 
     func body(content: Content) -> some View {
         content
@@ -203,12 +333,12 @@ struct CardSurface: ViewModifier {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(Color.hairline, lineWidth: 1)
             }
-            .shadow(color: .black.opacity(0.10), radius: 12, x: 0, y: 5)
+            .tokenShadow(.card)
     }
 }
 
 extension View {
-    func cardSurface(radius: CGFloat = 20) -> some View {
+    func cardSurface(radius: CGFloat = Radius.card) -> some View {
         modifier(CardSurface(radius: radius))
     }
 }
@@ -221,17 +351,17 @@ struct SectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title.uppercased())
-                .font(.caption.monospaced().weight(.semibold))
+                .font(TypeScale.micro)
                 .tracking(1.4)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
             }
         }
@@ -305,16 +435,16 @@ struct FilterPill: View {
                     Circle().fill(dotColor).frame(width: 7, height: 7)
                 }
                 Text(title)
-                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                    .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(isSelected ? Color.page : Color.primary)
+            .foregroundStyle(isSelected ? Color.page : Color.ink)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(Color.primary)
+                        .fill(Color.ink)
                         .matchedGeometryEffect(id: "filter-pill-selection", in: namespace)
                 } else {
                     Capsule().fill(Color.pill)
@@ -422,18 +552,134 @@ extension View {
 struct TagPill: View {
     let text: String
     var systemImage: String?
-    var color: Color = .secondary
+    var color: Color = .secondaryText
 
     var body: some View {
         HStack(spacing: 4) {
             if let systemImage {
                 Image(systemName: systemImage).font(.caption2.weight(.semibold))
             }
-            Text(text).font(.caption.weight(.medium)).lineLimit(1)
+            Text(text).font(TypeScale.caption).lineLimit(1)
         }
         .foregroundStyle(color)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Color.pill, in: Capsule())
+    }
+}
+
+// MARK: - Spiral clips
+
+/// The metal spiral clips over a paper page's top edge, shared by the
+/// Today desk page and the Calendar pad so both catch the light the
+/// same way. Count and geometry are the caller's (desk page: 8 clips,
+/// 6×17, inset 14; calendar pad: 11 clips, 7×19, inset 20) — this
+/// view only changes how each clip is lit, never where it sits, so
+/// swapping it in moves nothing.
+///
+/// Each clip is a wire loop seen edge-on: a multi-stop metallic
+/// gradient (dark edge, bright spine highlight, mid gray, dark jaw),
+/// a narrow specular streak down the spine, a soft shadow where the
+/// wire meets the paper, and a punched hole with a lit rim under it.
+struct SpiralClips: View {
+    let count: Int
+    var horizontalPadding: CGFloat = 20
+    var clipWidth: CGFloat = 7
+    var clipHeight: CGFloat = 19
+    /// How far the clips rise above the page's top edge.
+    var clipOffsetY: CGFloat = -9
+    /// How far below the top edge the punched holes sit.
+    var holeOffsetY: CGFloat = 7
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            // Punched holes first, under the wire.
+            HStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { _ in
+                    punchHole
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, horizontalPadding)
+            .offset(y: holeOffsetY)
+            HStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { _ in
+                    clip
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, horizontalPadding)
+            .offset(y: clipOffsetY)
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    /// One hole: dark center, a hairline of light on the lower rim
+    /// where the paper's thickness catches it, a faint shadow above.
+    private var punchHole: some View {
+        Circle()
+            .fill(RadialGradient(
+                colors: [Color.black.opacity(0.85), Color.punchHole],
+                center: .center, startRadius: 0, endRadius: 2.5
+            ))
+            .frame(width: 5, height: 5)
+            .overlay {
+                Circle().strokeBorder(
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.25), Color.white.opacity(0.45)],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: 0.5
+                )
+            }
+            .shadow(color: .black.opacity(0.18), radius: 0.6, y: 0.6)
+    }
+
+    /// One wire clip: metallic gradient across its width, a specular
+    /// streak, a darker jaw at the bottom where it turns into the
+    /// hole, and the shadow it casts on the paper.
+    private var clip: some View {
+        Capsule()
+            .fill(LinearGradient(
+                stops: [
+                    .init(color: Color(red: 0.20, green: 0.20, blue: 0.23), location: 0),
+                    .init(color: Color(red: 0.52, green: 0.52, blue: 0.56), location: 0.22),
+                    .init(color: Color(red: 0.92, green: 0.93, blue: 0.96), location: 0.42),
+                    .init(color: Color.white, location: 0.50),
+                    .init(color: Color(red: 0.68, green: 0.68, blue: 0.72), location: 0.64),
+                    .init(color: Color(red: 0.38, green: 0.38, blue: 0.41), location: 0.84),
+                    .init(color: Color(red: 0.16, green: 0.16, blue: 0.18), location: 1),
+                ],
+                startPoint: .leading, endPoint: .trailing
+            ))
+            .overlay {
+                // Specular streak down the spine, fading at both ends.
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [
+                            Color.white.opacity(0),
+                            Color.white.opacity(0.85),
+                            Color.white.opacity(0.10),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                    .frame(width: max(1.2, clipWidth * 0.22))
+                    .offset(x: -clipWidth * 0.08)
+            }
+            .overlay {
+                // The jaw: the wire darkens as it turns into the hole.
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [Color.clear, Color.black.opacity(0.28)],
+                        startPoint: .center, endPoint: .bottom
+                    ))
+            }
+            .overlay {
+                Capsule().strokeBorder(Color.black.opacity(0.22), lineWidth: 0.5)
+            }
+            .frame(width: clipWidth, height: clipHeight)
+            .shadow(color: .black.opacity(0.30), radius: 1.5, y: 1.5)
+            .shadow(color: .black.opacity(0.12), radius: 3.5, y: 3)
     }
 }

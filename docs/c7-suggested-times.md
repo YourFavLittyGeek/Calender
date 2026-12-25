@@ -30,7 +30,7 @@ If something else has taken the time in the meantime, `schedule` saves nothing a
 
 ## Tests
 
-15 tests, each on the simple store and on the database. One compares 60 random calendars, around both changes of the clocks, with trying every five minutes. Of twelve deliberate mistakes in the code, two went unnoticed at first; each has a test now.
+13 tests, each on the simple store and on the database. One compares 60 random calendars, around both changes of the clocks, with trying every five minutes. Of twelve deliberate mistakes in the code, two went unnoticed at first; each has a test now.
 
 ## Not included
 

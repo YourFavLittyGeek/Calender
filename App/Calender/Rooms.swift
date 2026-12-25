@@ -16,21 +16,41 @@ extension EnvironmentValues {
     }
 }
 
-/// The frame that all rooms share: its own navigation stack and the
-/// page color. No top-corner icons of its own — Settings, appearance
-/// and the surfaces live behind the single round menu button in
-/// `RootView`, and adding a task lives on the floating + button
-/// there, so both are reachable from every room.
+/// The frame that all rooms share: its own navigation stack, the page
+/// color, and the room title in Didot 34, left-aligned — no stock
+/// large title (Phase 2). The navigation bar itself is hidden; the
+/// rooms push nothing (detail is sheets with their own stacks), so
+/// nothing loses a back button, and `navigationTitle` still names the
+/// room for accessibility. No top-corner icons of its own — Settings,
+/// appearance and the surfaces live behind the single round menu
+/// button in `RootView`, and adding a task lives on the floating +
+/// button there, so both are reachable from every room.
 struct RoomFrame<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 
     var body: some View {
         NavigationStack {
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.page.ignoresSafeArea())
-                .navigationTitle(title)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(TypeScale.roomTitle)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, Spacing.screenInset)
+                    // Clear of the 38pt menu button in its 44pt target
+                    // at the top-trailing corner (RootView).
+                    .padding(.trailing, 64)
+                    .padding(.top, Spacing.s)
+                    .padding(.bottom, Spacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .background(Color.page.ignoresSafeArea())
+            .navigationTitle(title)
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

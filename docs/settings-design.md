@@ -5,7 +5,8 @@ Settings and working; **Presented — not built yet** = visible in Settings,
 clearly marked "Not built yet" and disabled, because its subsystem does
 not exist yet. Every component below is presented (the user's call, so
 the whole design can be refined together), but a not-built row stores
-nothing and pretends nothing. Defaults are chosen so most people never
+nothing and pretends nothing. As of the write-back build, no component
+is in that state: everything below is built. Defaults are chosen so most people never
 open this screen.
 
 ## 1. General
@@ -51,12 +52,12 @@ Undo-over-confirmation is the policy, not an option.
 | Default focus length | 15 / 25 / 45 / 60 min / task estimate | Task estimate, else 25 | Built |
 | Extend step (+ button) | 5 / 10 / 15 min | 5 | Built |
 | Complete task when focus finishes | On / Off | Off | Built |
-| Live Activity / Dynamic Island | On / Off | On | Presented — not built yet |
-| End-of-focus sound | System sounds / None | None | Presented — not built yet |
+| Live Activity / Dynamic Island | On / Off | On | Built (stage 2; see live-activity-design.md) |
+| End-of-focus sound | System sound / None | None | Built (quiet chime at the planned end, app in front; respects the silent switch; finishing early does not play it) |
 
-## 5. Notifications — presented, not built yet
+## 5. Notifications
 
-All rows are presented in Settings, marked "Not built yet" and disabled, until the reminder subsystem exists. The defaults shown are the planned ones; nothing is stored.
+Built (stage 1; see notifications-design.md). Off until enabled in Settings, where a preview slip precedes the iOS prompt.
 
 | Setting | Options | Default |
 |---|---|---|
@@ -82,19 +83,35 @@ All rows are presented in Settings, marked "Not built yet" and disabled, until t
 | Back up now | button | — | Built |
 | Restore from backup | list of backups | — | Built |
 | Export data | file (JSON) | — | Built |
-| Import data | file | — | Presented — not built yet |
+| Import data | file | — | Built (file picker, per-record validation, preview counts, merge only — a conflicting record refuses the whole import; no replace, by design) |
 | Keep deleted items in Trash | 7 / 30 / 90 days / Never delete | 30 days | Built |
 | Storage used (shown) | — | — | Built |
-| Delete all data | destructive, typed confirmation | — | Presented — not built yet (deliberately: no half-implemented data deletion) |
+| Delete all data | destructive, typed confirmation | — | Built (typed DELETE, backup warning, file-level wipe of database/history/backups, fresh-start seeding; settings kept) |
 
-## 8. Integrations — presented, not built yet
+## 8. Integrations
 
-Presented in Settings, marked "Not built yet" and disabled, until EventKit access exists.
+Apple Calendar access is built (stage 3 read, stage 4 write-back):
+permission asked only from Settings, per-calendar shown toggles, events
+shown in the Calendar room (month pad, Upcoming, week timeline, day
+list) and never stored or edited. Write-back is a one-way mirror into a
+dedicated EventKit-created "Calender" calendar — existing calendars are
+never written, the mirror is excluded from the read display, only title
++ time leave Calender, and Apple-side edits/deletions become a conflict
+sheet (keep Calender / keep Apple / keep both) rather than a silent
+overwrite. Identity is an app-layer link table, not core schema.
+Removing write-back deletes only the Calender calendar; Reset All
+Settings leaves write-back keys alone so it cannot orphan the mirror.
 
-| Setting | Options | Default |
-|---|---|---|
-| Apple Calendar (EventKit): which calendars show | per-calendar on/off | none |
-| Calendar sync direction | Read-only first; two-way only if proven safe | Read-only |
+| Setting | Options | Default | Status |
+|---|---|---|---|
+| Apple Calendar (EventKit): which calendars show | per-calendar on/off | none | Built |
+| Write back to Apple Calendar | On / Off (off deletes the Calender calendar, after confirmation) | Off | Built |
+| What syncs | Timed / + Planned / Everything | Timed | Built |
+| Destination | shown (the Calender calendar) | — | Built |
+| Complete removes event | On / Off | On | Built |
+| Ask on conflict | On / Off (off = Calender wins) | On | Built |
+| Last synced | shown (time · events · conflicts) | — | Built |
+| Remove write-back | button, confirmed | — | Built |
 
 No account, no sign-in, no cloud sync setting until sync exists.
 The app is local-first; Settings must not imply otherwise.
@@ -123,13 +140,16 @@ they are not duplicated here.
 
 ## Order on the screen
 
-General · Today & Capture · Calendar & Scheduling · Focus ·
-Areas & Projects · Data & Backup · Coming Later · About & Advanced.
+General · Today & Capture · Calendar & Scheduling · Notifications ·
+Focus · Areas & Projects · Data & Backup · Apple Calendar ·
+About & Advanced.
 Most-used first, destructive last, one screen with sub-screens for
 Swipe Actions, Working Hours, Manage Areas/Projects, and Backup.
 (Refined 2026-12-25: first day of week sits in Calendar & Scheduling;
 haptics and reduce animation in General; conflict warnings in
-Today & Capture; the not-built Notifications and Apple Calendar rows
-group under Coming Later and move up when built; swipe-hint reset and
+Today & Capture; Notifications and Apple Calendar moved up into their
+own sections when built (the Coming Later section is gone, and with
+write-back built nothing remains presented as not built yet);
+swipe-hint reset and
 the resets sit in About & Advanced. The numbered groups above remain
 the feature design; this is the screen order.)

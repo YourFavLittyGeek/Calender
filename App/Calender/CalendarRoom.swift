@@ -22,10 +22,10 @@ struct CalendarRoom: View {
 
     /// Page-peel constants, named so the feel can be tuned in one place.
     private enum Peel {
-        static let duration: Double = 0.75
+        static let duration: Double = Tuning.peelDuration
         /// Release past this share of the page height completes the flip.
-        static let commitFraction: CGFloat = 0.35
-        static let curlHeight: CGFloat = 56
+        static let commitFraction: CGFloat = Tuning.peelCommitFraction
+        static let curlHeight: CGFloat = Tuning.peelCurlHeight
     }
 
     /// Settings → Default calendar mode; changes are remembered for
@@ -58,7 +58,7 @@ struct CalendarRoom: View {
     var body: some View {
         RoomFrame(title: "Calendar") {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: Spacing.l) {
                     hero
                     pad
                         .opacity(padOpacity)
@@ -70,9 +70,9 @@ struct CalendarRoom: View {
                     }
                     unscheduledTray
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .padding(.bottom, 28)
+                .padding(.horizontal, Spacing.screenInset)
+                .padding(.top, Spacing.xs)
+                .padding(.bottom, Spacing.section)
             }
             .scrollIndicators(.hidden)
         }
@@ -139,8 +139,8 @@ struct CalendarRoom: View {
             HStack {
                 Button("Today") { goToToday() }
                     .accessibilityLabel("Go to today")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead.weight(.medium))
+                    .foregroundStyle(Color.secondaryText)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                     .buttonStyle(.plain)
@@ -149,18 +149,18 @@ struct CalendarRoom: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 OdometerNumber(value: Double(heroCount))
-                    .font(.system(size: 46, weight: .bold))
-                    .tracking(-0.5)
+                    .font(TypeScale.display(64))
+                    .foregroundStyle(Color.ink)
                 Text(heroCount == 1 ? "task" : "tasks")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .clipped()
             Text(heroSubtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
                 .multilineTextAlignment(.center)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -189,10 +189,10 @@ struct CalendarRoom: View {
                     }
                 } label: {
                     Text(item.rawValue)
-                        .font(.footnote.weight(mode == item ? .semibold : .medium))
+                        .font(TypeScale.caption.weight(mode == item ? .semibold : .medium))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .foregroundStyle(mode == item ? Color.primary : Color.secondary)
+                        .foregroundStyle(mode == item ? Color.ink : Color.secondaryText)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 28)
                         .background {
@@ -220,19 +220,19 @@ struct CalendarRoom: View {
         ZStack(alignment: .top) {
             // Two stacked page edges under the pad, slightly inset, as
             // in the reference — paper depth, not a drop-shadow cartoon.
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .fill(Color.paperBottom)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                         .strokeBorder(Color.paperBorder, lineWidth: 1)
                 }
                 .offset(y: 9)
                 .scaleEffect(x: 0.972, y: 1)
                 .opacity(0.65)
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .fill(Color.paperBottom)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                         .strokeBorder(Color.paperBorder, lineWidth: 1)
                 }
                 .offset(y: 5)
@@ -241,7 +241,8 @@ struct CalendarRoom: View {
 
             if mode == .month, let yearJumpYear {
                 yearPad(year: yearJumpYear)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .transition(reduceAnimation ? AnyTransition.opacity
+                                : .opacity.combined(with: .scale(scale: 0.98)))
             } else if mode == .month {
                 monthPad
                     .transition(.opacity)
@@ -282,6 +283,9 @@ struct CalendarRoom: View {
             }
         }
         .gesture(pageDrag)
+        // 7-column grid of 28pt tiles: cap text growth inside the
+        // pad; day labels speak full dates to VoiceOver regardless.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityHint("Drag up or down to flip the page")
     }
 
@@ -297,10 +301,10 @@ struct CalendarRoom: View {
         return RoundedRectangle(cornerRadius: Peel.curlHeight / 2, style: .continuous)
             .fill(LinearGradient(
                 colors: [
-                    Color.primary.opacity(0.08),
+                    Color.ink.opacity(0.08),
                     Color.paperTop,
                     Color.paperBottom,
-                    Color.primary.opacity(0.13),
+                    Color.ink.opacity(0.13),
                 ],
                 startPoint: .top, endPoint: .bottom
             ))
@@ -332,19 +336,19 @@ struct CalendarRoom: View {
     }
 
     /// Paper surface: vertical gradient, warm 1pt border, top inner
-    /// highlight, layered ambient shadows.
+    /// highlight, pad shadow token (light only).
     private struct PaperSurface: ViewModifier {
         func body(content: Content) -> some View {
             content
                 .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                     .fill(LinearGradient(
                         colors: [Color.paperTop, Color.paperBottom],
                         startPoint: .top, endPoint: .bottom
                     ))
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                         .strokeBorder(Color.paperBorder, lineWidth: 1)
                 }
                 .overlay(alignment: .top) {
@@ -354,11 +358,10 @@ struct CalendarRoom: View {
                     startPoint: .top, endPoint: .bottom
                 )
                 .frame(height: 14)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 .allowsHitTesting(false)
             }
-                .shadow(color: .black.opacity(0.07), radius: 18, y: 10)
-                .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+                .tokenShadow(.pad)
         }
     }
 
@@ -376,49 +379,10 @@ struct CalendarRoom: View {
         .modifier(PaperSurface())
     }
 
-    /// Metal spiral rings: horizontal gradient (dark edge, bright
-    /// highlight, mid gray) so each ring catches light like wire, with
-    /// a punched hole in the paper under it.
+    /// Metal spiral clips over punched holes (shared `SpiralClips`;
+    /// 11 clips, geometry unchanged from the pad's own rings).
     private var spiralRings: some View {
-        ZStack(alignment: .top) {
-            HStack(spacing: 0) {
-                ForEach(0..<11, id: \.self) { _ in
-                    Circle()
-                        .fill(Color.punchHole)
-                        .frame(width: 5, height: 5)
-                        .overlay {
-                            Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
-                        }
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 20)
-            .offset(y: 7)
-            HStack(spacing: 0) {
-                ForEach(0..<11, id: \.self) { _ in
-                    Capsule()
-                        .fill(LinearGradient(
-                            colors: [
-                                Color(red: 0.32, green: 0.32, blue: 0.35),
-                                Color(red: 0.78, green: 0.78, blue: 0.82),
-                                Color.white,
-                                Color(red: 0.55, green: 0.55, blue: 0.59),
-                                Color(red: 0.28, green: 0.28, blue: 0.31),
-                            ],
-                            startPoint: .leading, endPoint: .trailing
-                        ))
-                        .overlay {
-                            Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
-                        }
-                        .frame(width: 7, height: 19)
-                        .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1.5)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 20)
-            .offset(y: -9)
-        }
-        .accessibilityHidden(true)
+        SpiralClips(count: 11)
     }
 
     private func padHeader(month: LocalDay?, interactive: Bool = true) -> some View {
@@ -433,21 +397,21 @@ struct CalendarRoom: View {
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(date.formatted(.dateTime.month(.wide)))
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Color.primary)
+                            .font(TypeScale.headline)
+                            .foregroundStyle(Color.ink)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .minimumScaleFactor(0.7)
                             .layoutPriority(1)
                         Text(date.formatted(.dateTime.year()))
-                            .font(.system(size: 17, weight: .regular))
+                            .font(TypeScale.headline.weight(.regular))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryText)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(TypeScale.micro)
+                            .foregroundStyle(Color.secondaryText)
                     }
                     .frame(minHeight: 38)
                     .contentShape(Rectangle())
@@ -459,7 +423,7 @@ struct CalendarRoom: View {
                 Spacer(minLength: 0)
             } else {
                 Text(periodLabel)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(TypeScale.headline)
                     .monospacedDigit()
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -471,8 +435,8 @@ struct CalendarRoom: View {
                 flip(-1)
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.callout.weight(.semibold))
+                    .foregroundStyle(Color.secondaryText)
                     .frame(width: 34, height: 38)
                     .alignmentGuide(.firstTextBaseline) { dimensions in
                         dimensions[VerticalAlignment.center] + 6
@@ -487,8 +451,8 @@ struct CalendarRoom: View {
                 flip(1)
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.callout.weight(.semibold))
+                    .foregroundStyle(Color.secondaryText)
                     .frame(width: 34, height: 38)
                     .alignmentGuide(.firstTextBaseline) { dimensions in
                         dimensions[VerticalAlignment.center] + 6
@@ -645,13 +609,13 @@ struct CalendarRoom: View {
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(String(year))
-                                .font(.system(size: 17, weight: .semibold))
+                                .font(TypeScale.headline)
                                 .monospacedDigit()
-                                .foregroundStyle(Color.primary)
+                                .foregroundStyle(Color.ink)
                                 .lineLimit(1)
                             Image(systemName: "chevron.up")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.secondary)
+                                .font(TypeScale.micro)
+                                .foregroundStyle(Color.secondaryText)
                         }
                         .frame(minHeight: 38)
                         .contentShape(Rectangle())
@@ -666,8 +630,8 @@ struct CalendarRoom: View {
                         }
                     } label: {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(TypeScale.callout.weight(.semibold))
+                            .foregroundStyle(Color.secondaryText)
                             .frame(width: 34, height: 38)
                             .contentShape(Rectangle())
                     }
@@ -679,8 +643,8 @@ struct CalendarRoom: View {
                         }
                     } label: {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(TypeScale.callout.weight(.semibold))
+                            .foregroundStyle(Color.secondaryText)
                             .frame(width: 34, height: 38)
                             .contentShape(Rectangle())
                     }
@@ -721,13 +685,13 @@ struct CalendarRoom: View {
         } label: {
             VStack(spacing: 3) {
                 Text(date.formatted(.dateTime.month(.abbreviated)))
-                    .font(.system(size: 15, weight: isDisplayed ? .bold : .semibold))
+                    .font(TypeScale.callout.weight(isDisplayed ? .bold : .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(count == 1 ? "1 task" : "\(count) tasks")
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .monospacedDigit()
-                    .foregroundStyle(isDisplayed ? Color.page.opacity(0.75) : Color.secondary)
+                    .foregroundStyle(isDisplayed ? Color.page.opacity(0.75) : Color.secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 // Today-month dot; space reserved on every card so the
@@ -738,18 +702,18 @@ struct CalendarRoom: View {
                         : Color.clear)
                     .frame(width: 5, height: 5)
             }
-            .foregroundStyle(isDisplayed ? Color.page : Color.primary)
+            .foregroundStyle(isDisplayed ? Color.page : Color.ink)
             .frame(minWidth: 0, maxWidth: .infinity)
             .frame(minHeight: 58)
             .padding(.vertical, 6)
             .background(
-                isDisplayed ? Color.primary : Color.pill.opacity(0.55),
-                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+                isDisplayed ? Color.ink : Color.pill.opacity(0.55),
+                in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
             )
             .overlay {
                 if isTodayMonth, !isDisplayed {
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.35), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .strokeBorder(Color.ink.opacity(0.35), lineWidth: 1)
                 }
             }
             .clipped()
@@ -806,20 +770,20 @@ struct CalendarRoom: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "plus")
-                    .font(.subheadline.weight(.semibold))
+                    .font(TypeScale.subhead.weight(.semibold))
                 Text("Add task on \(label)")
-                    .font(.subheadline.weight(.medium))
+                    .font(TypeScale.subhead.weight(.medium))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondaryText)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 46)
             .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                     .strokeBorder(
-                        Color.secondary.opacity(0.4),
+                        Color.secondaryText.opacity(0.4),
                         style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
                     )
             }
@@ -838,9 +802,9 @@ struct CalendarRoom: View {
         return HStack(spacing: 2) {
             ForEach(ordered, id: \.self) { name in
                 Text(name)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(TypeScale.micro)
                     .tracking(0.4)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 14)
@@ -939,6 +903,11 @@ struct CalendarRoom: View {
                 if day >= first, day <= last { add(icon: "calendar", hex: nil) }
             }
         }
+        // Apple Calendar, read-only: shown calendars only, in their
+        // own colors. Never stored, never edited here.
+        for event in model.appleEvents where event.days().contains(day) {
+            add(icon: "calendar", hex: event.colorHex)
+        }
         guard let best = counts.values.max(by: { $0.count < $1.count }) else { return nil }
         return DayTile(iconName: best.icon, colorHex: best.hex,
                        count: itemCount(on: day), isMilestone: false)
@@ -964,11 +933,11 @@ struct CalendarRoom: View {
     /// One realistic tile: muted color, top inner highlight, soft
     /// small shadow, light icon. Shared by day cells and Upcoming.
     private func iconTile(iconName: String, color: Color, size: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
+        RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
             .fill(color.opacity(0.88))
             .frame(width: size, height: size)
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                     .fill(LinearGradient(
                         colors: [Color.white.opacity(0.25), Color.white.opacity(0)],
                         startPoint: .top, endPoint: .center
@@ -976,25 +945,25 @@ struct CalendarRoom: View {
             }
             .overlay {
                 Image(systemName: iconName)
-                    .font(.system(size: size * 0.46, weight: .light))
+                    .font(TypeScale.icon(size * 0.46))
                     .foregroundStyle(.white)
             }
             .shadow(color: .black.opacity(0.14), radius: 2.5, y: 1.5)
     }
 
-    private func tileView(_ tile: DayTile, day: LocalDay, size: CGFloat = 27) -> some View {
+    private func tileView(_ tile: DayTile, day: LocalDay, size: CGFloat = 28) -> some View {
         ZStack(alignment: .bottomTrailing) {
             iconTile(
                 iconName: tile.iconName,
                 color: tile.isMilestone
                     ? Color.milestone
-                    : tile.colorHex.map(Color.fill(hex:)) ?? Color.secondary,
+                    : tile.colorHex.map(Color.fill(hex:)) ?? Color.secondaryText,
                 size: size
             )
             Text("\(day.day)")
                 .font(.system(size: 9, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .padding(.horizontal, 3)
                 .padding(.vertical, 0.5)
                 .background(Color.paperTop, in: Capsule())
@@ -1023,15 +992,15 @@ struct CalendarRoom: View {
                 ZStack {
                     if isSelected, !isToday {
                         Circle()
-                            .fill(inWeekStrip ? Color.primary.opacity(0.12) : Color.pill)
+                            .fill(inWeekStrip ? Color.ink.opacity(0.12) : Color.pill)
                             .frame(width: 32, height: 32)
                     }
                     if let dayTile {
                         tileView(dayTile, day: day)
                             .overlay {
                                 if isToday {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(Color.primary, lineWidth: 1.8)
+                                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                                        .strokeBorder(Color.ink, lineWidth: 1.8)
                                         .frame(width: 33, height: 33)
                                 }
                             }
@@ -1039,32 +1008,32 @@ struct CalendarRoom: View {
                         // Today: filled black circle (white on dark
                         // paper), white tabular number, soft shadow.
                         Text("\(day.day)")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(TypeScale.body.weight(.medium))
                             .monospacedDigit()
                             .foregroundStyle(Color.page)
                             .frame(width: 32, height: 32)
-                            .background(Color.primary, in: Circle())
+                            .background(Color.ink, in: Circle())
                             .shadow(color: .black.opacity(0.22), radius: 3, y: 1.5)
                     } else {
                         Text("\(day.day)")
-                            .font(.system(size: 16))
+                            .font(TypeScale.body.weight(.medium))
                             .monospacedDigit()
-                            .foregroundStyle(inMonth ? Color.primary : Color.secondary.opacity(0.5))
+                            .foregroundStyle(inMonth ? Color.ink : Color.secondaryText.opacity(0.5))
                     }
                 }
                 .overlay {
                     if inWeekStrip, isSelected {
                         if dayTile != nil {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                                 .strokeBorder(
-                                    isToday ? Color.overdue : Color.primary,
+                                    isToday ? Color.overdue : Color.ink,
                                     lineWidth: 1.6
                                 )
                                 .frame(width: 36, height: 36)
                         } else {
                             Circle()
                                 .strokeBorder(
-                                    isToday ? Color.overdue : Color.primary,
+                                    isToday ? Color.overdue : Color.ink,
                                     lineWidth: 1.6
                                 )
                                 .frame(width: 36, height: 36)
@@ -1073,12 +1042,12 @@ struct CalendarRoom: View {
                 }
                 .frame(height: 35)
                 Text(isToday ? "TODAY" : " ")
-                    .font(.system(size: 6.5, weight: .semibold))
+                    .font(TypeScale.micro)
                     .tracking(0.8)
                     .foregroundStyle(
                         inWeekStrip && isToday
                             ? AnyShapeStyle(Color.overdue)
-                            : AnyShapeStyle(.secondary)
+                            : AnyShapeStyle(Color.secondaryText)
                     )
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -1192,6 +1161,18 @@ struct CalendarRoom: View {
                 trailing: occurrence.effectiveDate.timeText
             ))
         }
+        for event in model.appleEvents {
+            let days = event.days().filter {
+                $0 >= upcomingAnchor && $0 <= range.end
+            }
+            guard let day = days.first else { continue }
+            items.append(UpcomingItem(
+                id: "apple-\(event.id)-\(day)", day: day, title: event.title,
+                iconName: "calendar", colorHex: event.colorHex,
+                areaName: event.calendarTitle,
+                trailing: event.isAllDay ? "All day" : event.start.timeText
+            ))
+        }
         switch upcomingSort {
         case .byDate:
             return items.sorted { ($0.day, $0.title) < ($1.day, $1.title) }
@@ -1204,7 +1185,7 @@ struct CalendarRoom: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Upcoming")
-                    .font(.headline)
+                    .font(TypeScale.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Menu {
@@ -1214,10 +1195,10 @@ struct CalendarRoom: View {
                     HStack(spacing: 4) {
                         Text(upcomingSort.rawValue)
                         Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
+                            .font(TypeScale.micro.weight(.semibold))
                     }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption.weight(.medium))
+                    .foregroundStyle(Color.secondaryText)
                     .padding(.horizontal, 11)
                     .frame(minHeight: 30)
                     .background(Color.pill, in: Capsule())
@@ -1228,8 +1209,8 @@ struct CalendarRoom: View {
             }
             if upcomingItems.isEmpty {
                 Text("Nothing upcoming in \(visibleMonth.start(in: .current).formatted(.dateTime.month(.wide))).")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
                     .padding(.vertical, 8)
             } else {
                 ForEach(Array(upcomingItems.prefix(20))) { item in
@@ -1237,9 +1218,9 @@ struct CalendarRoom: View {
                 }
                 if upcomingItems.count > 20 {
                     Text("And \(upcomingItems.count - 20) more this month.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 4)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.secondaryText)
+                        .padding(.top, Spacing.xs)
                 }
             }
         }
@@ -1255,19 +1236,19 @@ struct CalendarRoom: View {
             HStack(alignment: .center, spacing: 12) {
                 iconTile(
                     iconName: item.iconName,
-                    color: item.colorHex.map(Color.fill(hex:)) ?? Color.secondary,
+                    color: item.colorHex.map(Color.fill(hex:)) ?? Color.secondaryText,
                     size: 34
                 )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
+                        .font(TypeScale.body.weight(.medium))
+                        .foregroundStyle(Color.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(upcomingSubtitle(item.day))
-                        .font(.caption)
+                        .font(TypeScale.caption)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .minimumScaleFactor(0.85)
@@ -1275,9 +1256,9 @@ struct CalendarRoom: View {
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)
                 Text(item.trailing)
-                    .font(.subheadline.weight(.medium))
+                    .font(TypeScale.subhead.weight(.medium))
                     .monospacedDigit()
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(Color.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(width: 52, alignment: .trailing)
@@ -1331,6 +1312,16 @@ struct CalendarRoom: View {
                 ))
             }
         }
+        for event in model.appleEvents
+        where !event.isAllDay && event.days().contains(selectedDay) {
+            let dayStart = selectedDay.start(in: .current)
+            items.append(TimelineItem(
+                id: "apple-\(event.id)", title: event.title,
+                start: max(event.start, dayStart),
+                end: max(event.end, max(event.start, dayStart)),
+                colorHex: event.colorHex, isDone: false
+            ))
+        }
         for occurrence in model.occurrenceRows
         where LocalDay(containing: occurrence.effectiveDate, in: .current) == selectedDay {
             items.append(TimelineItem(
@@ -1369,16 +1360,16 @@ struct CalendarRoom: View {
                 Text(model.workingHours.isEmpty
                     ? "No working hours set, so the whole day is hatched."
                     : "Not a working day.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
             }
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
                     ForEach(startHour..<endHour, id: \.self) { hour in
                         HStack(alignment: .top, spacing: 8) {
                             Text(hourLabel(hour))
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
+                                .font(TypeScale.caption)
+                                .foregroundStyle(Color.secondaryText)
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
@@ -1417,20 +1408,20 @@ struct CalendarRoom: View {
                         Task { await model.acceptSuggestion(ghost.interval, for: ghost.task) }
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "sparkles").font(.caption)
+                            Image(systemName: "sparkles").font(TypeScale.caption)
                             Text("Suggested: \(ghost.task.title), \(ghost.interval.start.timeText)")
-                                .font(.caption.weight(.medium))
+                                .font(TypeScale.caption.weight(.medium))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                         .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                        .background(Color.card.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Color.card.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1.1, dash: [4, 4]))
+                            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                                .strokeBorder(Color.secondaryText.opacity(0.55), style: StrokeStyle(lineWidth: 1.1, dash: [4, 4]))
                         }
                         .contentShape(Rectangle())
                     }
@@ -1446,7 +1437,7 @@ struct CalendarRoom: View {
                     if nowMinutes >= startHour * 60, nowMinutes < endHour * 60 {
                         HStack(spacing: 5) {
                             Text(now.formatted(date: .omitted, time: .shortened))
-                                .font(.caption2.monospaced().weight(.semibold))
+                                .font(TypeScale.micro)
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
@@ -1485,13 +1476,13 @@ struct CalendarRoom: View {
                 .frame(width: 4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
-                    .font(.subheadline.weight(.medium))
+                    .font(TypeScale.subhead.weight(.medium))
                     .strikethrough(item.isDone)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text(item.start.rangeText(to: item.end))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -1500,7 +1491,7 @@ struct CalendarRoom: View {
             Spacer(minLength: 0)
             if conflicts {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(Color.overdue)
                     .accessibilityLabel("Overlaps something else")
             }
@@ -1510,16 +1501,16 @@ struct CalendarRoom: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
             conflicts ? Color.overdue.opacity(0.10) : color.opacity(0.16),
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                 .strokeBorder(
                     conflicts ? Color.overdue : Color.hairline,
                     style: StrokeStyle(lineWidth: conflicts ? 1.4 : 1, dash: conflicts ? [5, 4] : [])
                 )
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -1547,6 +1538,7 @@ struct CalendarRoom: View {
         case event(CalendarEventSnapshot)
         case occurrence(CalendarOccurrence)
         case milestone(Milestone, Project?)
+        case appleEvent(AppleCalendarEvent)
 
         var id: String {
             switch self {
@@ -1555,6 +1547,7 @@ struct CalendarRoom: View {
             case .event(let event): "event-\(event.id)"
             case .occurrence(let occurrence): "occurrence-\(occurrence.id)"
             case .milestone(let milestone, _): "milestone-\(milestone.id)"
+            case .appleEvent(let event): "apple-\(event.id)"
             }
         }
     }
@@ -1595,6 +1588,16 @@ struct CalendarRoom: View {
         for milestone in model.milestones where milestone.targetDay == day {
             untimed.append(.milestone(milestone, model.project(milestone.projectID)))
         }
+        for event in model.appleEvents where event.days().contains(day) {
+            if event.isAllDay {
+                untimed.append(.appleEvent(event))
+            } else {
+                timed.append((
+                    max(event.start, day.start(in: .current)),
+                    .appleEvent(event)
+                ))
+            }
+        }
         return timed.sorted { $0.0 < $1.0 }.map(\.1) + untimed
     }
 
@@ -1607,8 +1610,8 @@ struct CalendarRoom: View {
             )
             if items(on: selectedDay).isEmpty {
                 Text("Nothing on this day.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
                     .padding(.vertical, 6)
             } else {
                 ForEach(items(on: selectedDay)) { item in
@@ -1649,6 +1652,15 @@ struct CalendarRoom: View {
                 isMilestone: true,
                 isDone: milestone.isCompleted
             )
+        case .appleEvent(let event):
+            plainDayCard(
+                title: event.title,
+                detail: "Apple Calendar · \(event.calendarTitle) · "
+                    + (event.isAllDay
+                        ? "All day" : event.start.rangeText(to: event.end)),
+                symbol: "calendar",
+                colorHex: event.colorHex
+            )
         }
     }
 
@@ -1667,19 +1679,19 @@ struct CalendarRoom: View {
             Image(systemName: symbol)
                 .foregroundStyle(
                     isMilestone ? Color.milestone
-                        : colorHex.map(Color.text(hex:)) ?? .secondary
+                        : colorHex.map(Color.text(hex:)) ?? Color.secondaryText
                 )
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.body.weight(.medium))
+                    .font(TypeScale.body.weight(.medium))
                     .strikethrough(isDone)
-                    .foregroundStyle(isDone ? .secondary : .primary)
+                    .foregroundStyle(isDone ? Color.secondaryText : Color.ink)
                     .lineLimit(2)
                     .truncationMode(.tail)
                 Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1688,9 +1700,9 @@ struct CalendarRoom: View {
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .cardSurface(radius: 18)
+        .padding(.horizontal, Spacing.cardPadding)
+        .padding(.vertical, Spacing.m)
+        .cardSurface(radius: Radius.card)
         .accessibilityElement(children: .combine)
     }
 
@@ -1701,30 +1713,30 @@ struct CalendarRoom: View {
             SectionHeader(title: "Unscheduled", detail: "\(model.unscheduledTasks.count)")
             if model.unscheduledTasks.isEmpty {
                 Text("Everything open has a time. ")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
             } else if model.workingHours.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Suggestions need your working hours, so slots land inside them and clear of everything else.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
                     Button("Use Monday–Friday, 9–5") {
                         Task { await model.useDefaultWorkingHours() }
                     }
                     .buttonStyle(.borderedProminent)
                     .frame(minHeight: 44)
                 }
-                .padding(14)
+                .padding(Spacing.cardPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .cardSurface(radius: 18)
+                .cardSurface(radius: Radius.card)
             }
             ForEach(Array(model.unscheduledTasks.prefix(5))) { row in
                 trayRow(row)
             }
             if model.unscheduledTasks.count > 5 {
                 Text("And \(model.unscheduledTasks.count - 5) more in Areas.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
             }
         }
     }
@@ -1734,7 +1746,7 @@ struct CalendarRoom: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(row.task.title)
-                    .font(.body.weight(.medium))
+                    .font(TypeScale.body.weight(.medium))
                     .lineLimit(1)
                 if let estimate = row.task.estimatedDuration {
                     TagPill(text: durationText(estimate), systemImage: "clock")
@@ -1745,8 +1757,8 @@ struct CalendarRoom: View {
                 EmptyView()
             } else if suggestions.isEmpty {
                 Text("No free slot in working hours before its deadline, or in the next week.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
             } else {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
@@ -1755,9 +1767,9 @@ struct CalendarRoom: View {
                                 Task { await model.acceptSuggestion(slot, for: row.task) }
                             } label: {
                                 HStack(spacing: 5) {
-                                    Image(systemName: "sparkles").font(.caption)
+                                    Image(systemName: "sparkles").font(TypeScale.caption)
                                     Text(slotLabel(slot))
-                                        .font(.subheadline.weight(.medium))
+                                        .font(TypeScale.subhead.weight(.medium))
                                         .monospacedDigit()
                                 }
                                 .padding(.horizontal, 12)
@@ -1765,7 +1777,7 @@ struct CalendarRoom: View {
                                 .background(Color.pill, in: Capsule())
                                 .overlay {
                                     Capsule().strokeBorder(
-                                        Color.primary.opacity(0.45),
+                                        Color.ink.opacity(0.45),
                                         style: StrokeStyle(lineWidth: 1.1, dash: [5, 4])
                                     )
                                 }
@@ -1780,9 +1792,9 @@ struct CalendarRoom: View {
                 .scrollIndicators(.hidden)
             }
         }
-        .padding(14)
+        .padding(Spacing.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface(radius: 18)
+        .cardSurface(radius: Radius.card)
     }
 
     private func slotLabel(_ slot: DateInterval) -> String {

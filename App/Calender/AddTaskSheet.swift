@@ -26,6 +26,14 @@ struct AddTaskSheet: View {
     @State private var text = ""
     @State private var ignored: [String] = []
     @State private var isSaving = false
+    /// Repetition chosen in capture, applied to the task once it
+    /// is saved. Nil does not repeat.
+    @State private var repetition: RepetitionDraft?
+    @State private var showsRepetition = false
+    /// Set once the task itself is saved, so a repetition failure
+    /// can be shown without Save creating a second task.
+    @State private var savedTaskID: UUID?
+    @State private var saveProblem: String?
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -39,8 +47,16 @@ struct AddTaskSheet: View {
 
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Spacing.l) {
                     slip(entry: entry, warnings: warnings)
+
+                    repetitionRow
+                    if let saveProblem {
+                        Label(saveProblem, systemImage: "exclamationmark.triangle.fill")
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(Color.overdue)
+                            .padding(.horizontal, 4)
+                    }
 
                     if !model.categories.isEmpty || !model.projects.isEmpty {
                         ScrollView(.horizontal) {
@@ -64,12 +80,12 @@ struct AddTaskSheet: View {
                     }
 
                     Text("Understood in English: days and times (“tomorrow at 3pm”), “by Friday” for a deadline, “for 30 min”, ! !! !!! for priority, #Project and @Area to file it.")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.secondaryText)
                         .padding(.horizontal, 4)
                 }
-                .padding(20)
-                .padding(.bottom, 12)
+                .padding(Spacing.xl)
+                .padding(.bottom, Spacing.m)
             }
             .background(Color.page.ignoresSafeArea())
             .navigationTitle("Add Task")
@@ -77,14 +93,14 @@ struct AddTaskSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         save(entry)
                     } label: {
                         Text("Save")
-                            .font(.subheadline.weight(.semibold))
+                            .font(TypeScale.subhead.weight(.semibold))
                             .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 7)
@@ -100,6 +116,58 @@ struct AddTaskSheet: View {
         }
         .onAppear { isFocused = true }
         .feedbackHost()
+        .sheet(isPresented: $showsRepetition) {
+            RepetitionEditorSheet(
+                target: .capture(initial: repetition) { repetition = $0 }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// Capture's way into the repetition editor: choose now, the
+    /// rule is applied to the task when it is saved.
+    private var repetitionRow: some View {
+        HStack(spacing: 8) {
+            Button {
+                showsRepetition = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "repeat")
+                        .font(TypeScale.icon(16))
+                    Text(repetition.map { "Repeats: \($0.summary)" }
+                         ?? "Repeat…")
+                        .font(TypeScale.subhead.weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color.pill, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("capture-repeat")
+            .accessibilityLabel(
+                repetition.map { "Repetition, \($0.summary). Tap to change." }
+                    ?? "Make this task repeat"
+            )
+            if repetition != nil {
+                Button {
+                    repetition = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(TypeScale.icon(18))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.secondaryText)
+                .accessibilityLabel("Do not repeat")
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     // MARK: The slip
@@ -111,15 +179,16 @@ struct AddTaskSheet: View {
             perforation
 
             Text("Quick capture")
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(2.2)
+                .font(TypeScale.micro)
+                .tracking(1.4)
                 .textCase(.uppercase)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .padding(.horizontal, 20)
 
             VStack(alignment: .leading, spacing: 10) {
                 TextField("Call Mia tomorrow at 3pm", text: $text, axis: .vertical)
-                    .font(.system(.title3, design: .monospaced).weight(.medium))
+                    .font(.system(size: 16, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color.ink)
                     .focused($isFocused)
                     .submitLabel(.done)
                     .onSubmit { save(entry) }
@@ -153,16 +222,16 @@ struct AddTaskSheet: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Color.overdue)
-                    Text(warning).font(.subheadline.monospaced())
+                    Text(warning).font(.system(size: 15, design: .monospaced)).foregroundStyle(Color.ink)
                     Spacer(minLength: 0)
                 }
                 .padding(14)
                 .background(
                     Color.overdue.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                 )
                 .overlay {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                         .strokeBorder(
                             Color.overdue.opacity(0.55),
                             style: StrokeStyle(lineWidth: 1, dash: [5, 4])
@@ -181,17 +250,17 @@ struct AddTaskSheet: View {
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(LinearGradient(
                     colors: [Color.paperTop, Color.paperBottom],
                     startPoint: .top, endPoint: .bottom
                 ))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.paperBorder, lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.10), radius: 12, x: 0, y: 5)
+        .tokenShadow(.card)
     }
 
     /// The torn edge: a dashed perforation line with a semicircle notch
@@ -223,10 +292,10 @@ struct AddTaskSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             DottedLeader(dash: [6, 5])
             Text("Will be saved as")
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(2.2)
+                .font(TypeScale.micro)
+                .tracking(1.4)
                 .textCase(.uppercase)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 2)
 
@@ -237,21 +306,26 @@ struct AddTaskSheet: View {
             if let minutes = defaultDurationMinutes(entry) {
                 receiptRow(label: "Duration", value: "\(minutes) min · default")
             }
+            if let repetition {
+                receiptRow(label: "Repeats", value: repetition.summary)
+            }
         }
     }
 
     private func receiptRow(label: String, value: String, emphasized: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(1.2)
+                .font(TypeScale.caption.weight(.semibold))
+                .tracking(0.8)
                 .textCase(.uppercase)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .lineLimit(1)
             DottedLeader(dash: [1.5, 3.5])
                 .layoutPriority(-1)
             Text(value)
-                .font(.subheadline.monospaced().weight(emphasized ? .semibold : .regular))
+                .font(.system(size: 15, weight: emphasized ? .semibold : .regular, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(Color.ink)
                 .multilineTextAlignment(.trailing)
                 .contentTransition(.opacity)
         }
@@ -296,7 +370,7 @@ struct AddTaskSheet: View {
     private func defaultDurationPill(_ minutes: Int) -> some View {
         stamp(
             text: "\(minutes) min · default", symbol: "clock",
-            color: .secondary, isWarning: false, rotation: -0.8
+            color: Color.secondaryText, isWarning: false, rotation: -0.8
         )
         .accessibilityLabel(
             "Default duration \(minutes) minutes, from Settings. Type a duration to override it."
@@ -320,10 +394,10 @@ struct AddTaskSheet: View {
         let style = style(for: part)
         return HStack(spacing: 6) {
             Image(systemName: style.symbol)
-                .font(.caption2.weight(.bold))
+                .font(TypeScale.micro.weight(.bold))
             Text(style.text)
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(0.6)
+                .font(TypeScale.caption.weight(.semibold))
+                .tracking(0.8)
                 .textCase(.uppercase)
                 .lineLimit(1)
             if let range = part.range {
@@ -334,7 +408,7 @@ struct AddTaskSheet: View {
                     }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.caption2.weight(.bold))
+                        .font(TypeScale.micro.weight(.bold))
                         .frame(minWidth: 28, minHeight: 28)
                         .contentShape(Rectangle())
                 }
@@ -354,7 +428,7 @@ struct AddTaskSheet: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .strokeBorder(
                     style.color.opacity(style.isWarning ? 0.85 : 0.65),
-                    lineWidth: style.isWarning ? 1.4 : 1.1
+                    lineWidth: 1.5
                 )
         }
         .overlay {
@@ -373,10 +447,10 @@ struct AddTaskSheet: View {
     ) -> some View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.caption2.weight(.bold))
+                .font(TypeScale.micro.weight(.bold))
             Text(text)
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(0.6)
+                .font(TypeScale.caption.weight(.semibold))
+                .tracking(0.8)
                 .textCase(.uppercase)
                 .lineLimit(1)
         }
@@ -391,7 +465,7 @@ struct AddTaskSheet: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .strokeBorder(
                     color.opacity(isWarning ? 0.85 : 0.65),
-                    lineWidth: isWarning ? 1.4 : 1.1
+                    lineWidth: 1.5
                 )
         }
         .overlay {
@@ -417,23 +491,23 @@ struct AddTaskSheet: View {
                    .date(in: .current) {
                 text += " \(date.timeText)"
             }
-            return PillStyle(text: text, symbol: "calendar", color: .primary, isWarning: false)
+            return PillStyle(text: text, symbol: "calendar", color: Color.ink, isWarning: false)
         case .duration(let seconds):
             return PillStyle(
                 text: durationText(seconds), symbol: "clock",
-                color: .primary, isWarning: false
+                color: Color.ink, isWarning: false
             )
         case .priority(let priority):
             return PillStyle(
                 text: "\(priority.label) priority", symbol: "exclamationmark",
-                color: priority == .urgent ? Color.overdue : .primary,
+                color: priority == .urgent ? Color.overdue : Color.ink,
                 isWarning: false
             )
         case .project(.known(let id)):
             let project = model.project(id)
             return PillStyle(
                 text: "#\(project?.title ?? "Project")", symbol: "folder",
-                color: project.map { Color.text(hex: $0.colorHex) } ?? .primary,
+                color: project.map { Color.text(hex: $0.colorHex) } ?? Color.ink,
                 isWarning: false
             )
         case .project(.unknown(let name)):
@@ -449,7 +523,7 @@ struct AddTaskSheet: View {
                 && id == AppSettings.defaultAreaID
             return PillStyle(
                 text: "@\(category?.name ?? "Area")\(isDefault ? " · default" : "")", symbol: "tag",
-                color: category.map { Color.text(hex: $0.colorHex) } ?? .primary,
+                color: category.map { Color.text(hex: $0.colorHex) } ?? Color.ink,
                 isWarning: false
             )
         case .category(.unknown(let name)):
@@ -471,7 +545,7 @@ struct AddTaskSheet: View {
             isFocused = true
         } label: {
             Text(token)
-                .font(.subheadline.monospaced().weight(.medium))
+                .font(.system(size: 14, weight: .medium, design: .monospaced))
                 .foregroundStyle(color)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 38)
@@ -491,11 +565,33 @@ struct AddTaskSheet: View {
 
     private func save(_ entry: TypedEntry) {
         guard !displayTitle(entry).isEmpty, !isSaving else { return }
+        if savedTaskID != nil {
+            // The task is saved; only its repetition failed, and
+            // that is already shown. Saving again would duplicate it.
+            dismiss()
+            return
+        }
         isSaving = true
         Task {
             // If it fails, the sheet stays with its text, and says why.
-            if await model.add(entry) { dismiss() }
+            guard let created = await model.add(entry) else {
+                isSaving = false
+                return
+            }
+            savedTaskID = created
+            if let repetition {
+                if let problem = await model.setTaskRepetition(
+                    created, draft: repetition
+                ) {
+                    saveProblem = "The task was saved, but its repetition "
+                        + "could not be applied: \(problem) Long-press "
+                        + "the task and choose Make Repeating to try again."
+                    isSaving = false
+                    return
+                }
+            }
             isSaving = false
+            dismiss()
         }
     }
 }
@@ -503,7 +599,7 @@ struct AddTaskSheet: View {
 /// A horizontal dotted/dashed rule that stretches to fill its row: the
 /// perforation across the slip's top, the line under the typed entry,
 /// and the leaders joining receipt labels to their values.
-private struct DottedLeader: View {
+struct DottedLeader: View {
     var dash: [CGFloat] = [1.5, 3.5]
 
     var body: some View {
@@ -513,7 +609,7 @@ private struct DottedLeader: View {
                 path.addLine(to: CGPoint(x: geometry.size.width, y: 0.5))
             }
             .stroke(
-                Color.secondary.opacity(0.45),
+                Color.secondaryText.opacity(0.45),
                 style: StrokeStyle(lineWidth: 1, dash: dash)
             )
         }
