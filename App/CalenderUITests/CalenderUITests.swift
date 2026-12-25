@@ -219,7 +219,8 @@ final class CalenderUITests: XCTestCase {
         ] {
             scrollTo(app.buttons[name].firstMatch)
         }
-        scrollTo(app.staticTexts["Coming Later"].firstMatch)
+        // The list shows its headings in capitals, and reports them so.
+        scrollTo(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Coming Later'")).firstMatch)
         scrollTo(app.buttons["Speed Test"].firstMatch)
         // Not-built-yet components are presented and say so.
         let notBuilt = app.staticTexts.matching(
