@@ -36,7 +36,7 @@ struct RootView: View {
     /// Phase 3, device-tune: how long the bar capsule waits for a swipe
     /// to settle before following. 220ms was eyeballed; try 160ms if the
     /// capsule feels late on device.
-    private static let capsuleFollowDelay: Duration = .milliseconds(220)
+    private static let capsuleFollowDelay: Duration = Tuning.capsuleFollowDelay
     @State private var barTask: Task<Void, Never>?
     @State private var focusMinimized = false
     /// The surface (Search/Inbox/Archive/Trash) the menu opened.
@@ -44,6 +44,11 @@ struct RootView: View {
     @State private var showsMenu = false
     @State private var showsSettings = false
     @State private var showsWelcome = false
+    /// The write-back conflict being asked about, if any. Kept
+    /// separate from the manager's queue so swiping the sheet away
+    /// defers the question instead of re-presenting it instantly;
+    /// it returns on the next sync that still finds the conflict.
+    @State private var presentedConflict: WriteBackConflict?
     @Namespace private var barNamespace
 
     var body: some View {
@@ -199,6 +204,22 @@ struct RootView: View {
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsSettings) { SettingsView() }
+        .sheet(item: $presentedConflict) { conflict in
+            WriteBackConflictSheet(conflict: conflict) { choice in
+                Task { await model.resolveWriteBack(conflict, choice) }
+            }
+        }
+        .onChange(of: CalendarWriteBackManager.shared.pendingConflicts) { _, conflicts in
+            if presentedConflict == nil, !showsSettings, surface == nil {
+                presentedConflict = conflicts.first
+            }
+        }
+        .onChange(of: showsSettings) { _, showing in
+            if !showing, presentedConflict == nil {
+                presentedConflict =
+                    CalendarWriteBackManager.shared.pendingConflicts.first
+            }
+        }
         .sheet(isPresented: $showsWelcome, onDismiss: { WelcomeGate.markSeen() }) {
             WelcomeSheet()
         }
@@ -330,10 +351,12 @@ struct RootView: View {
                             // resized the label during the slide.
                             .font(TypeScale.micro)
                     }
-                    // Unselected is ink at 55%, not system secondary
-                    // gray, so it stays warm and readable on glass
-                    // over the Shelf spines (Phase 2).
-                    .foregroundStyle(isSelected ? Color.page : Color.ink.opacity(0.55))
+                    // Unselected is ink at 68%, not system secondary
+                    // gray, so it stays warm on glass over the Shelf
+                    // spines. 55% measured 3.88:1 on warm paper
+                    // (below 4.5:1 for the 11pt label); 68% is 5.92:1
+                    // light, higher on AMOLED. Glass blur only helps.
+                    .foregroundStyle(isSelected ? Color.page : Color.ink.opacity(0.68))
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .background {
                         if isSelected {

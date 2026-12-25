@@ -159,6 +159,7 @@ struct AreasRoom: View {
                     AreaSpineView(
                         name: category.name, iconName: category.iconName,
                         color: Color.fill(hex: category.colorHex),
+                        colorHex: category.colorHex,
                         openCount: stats.open,
                         isSelected: selectedCategoryID == category.id,
                         isOutline: false, fixedWidth: fixedWidth
@@ -484,6 +485,8 @@ struct AreaSpineView: View {
     let name: String
     let iconName: String
     let color: Color
+    /// Stored hex behind `color`, for contrast-safe on-spine text.
+    var colorHex: String? = nil
     let openCount: Int
     let isSelected: Bool
     /// The All spine: outlined/dashed instead of filled.
@@ -492,6 +495,8 @@ struct AreaSpineView: View {
     let fixedWidth: CGFloat?
     let action: () -> Void
 
+    /// White failed 4.5:1 on most area fills; ink wins there.
+    private var onSpine: Color { colorHex.map(Color.onFill(hex:)) ?? .white }
     private var height: CGFloat { 118 + CGFloat(min(openCount, 12)) * 6 }
     private var shape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(
@@ -507,11 +512,11 @@ struct AreaSpineView: View {
                 Text("\(openCount)")
                     .font(TypeScale.micro.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(isOutline ? Color.ink : .white)
+                    .foregroundStyle(isOutline ? Color.ink : onSpine)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        (isOutline ? Color.pill : Color.white.opacity(0.24)),
+                        (isOutline ? Color.pill : onSpine.opacity(0.18)),
                         in: Capsule()
                     )
                 Spacer(minLength: 0)
@@ -519,14 +524,14 @@ struct AreaSpineView: View {
                     .font(TypeScale.micro)
                     .tracking(1.6)
                     .lineLimit(1)
-                    .foregroundStyle(isOutline ? Color.ink : .white)
+                    .foregroundStyle(isOutline ? Color.ink : onSpine)
                     .frame(width: max(30, height - 78))
                     .rotationEffect(.degrees(-90))
                     .frame(height: max(30, height - 78))
                 Spacer(minLength: 0)
                 Image(systemName: iconName)
                     .font(TypeScale.icon(15))
-                    .foregroundStyle(isOutline ? Color.ink : .white)
+                    .foregroundStyle(isOutline ? Color.ink : onSpine)
             }
             .padding(.vertical, 10)
             .frame(width: fixedWidth, height: height)
@@ -550,6 +555,9 @@ struct AreaSpineView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SpinePressStyle(isSelected: isSelected))
+        // Rotated name in a fixed-height spine: cap growth, VoiceOver
+        // label carries the full name/count at any size.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .offset(y: isSelected && !reduceMotion ? -14 : 0)
         .opacity(openCount == 0 && !isSelected ? 0.45 : 1)
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: isSelected)
@@ -973,7 +981,7 @@ struct ProjectDetailView: View {
                         .font(TypeScale.micro.weight(.light))
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onFill(hex: spineHex))
             .padding(.horizontal, 18)
             .frame(minHeight: 36)
             .background(
@@ -1323,7 +1331,7 @@ struct ColorChoiceRow: View {
                         if selectedHex == choice.hex {
                             Image(systemName: "checkmark")
                                 .font(TypeScale.caption.weight(.bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Color.onFill(hex: choice.hex))
                         }
                     }
                     .frame(minWidth: 44, minHeight: 44)

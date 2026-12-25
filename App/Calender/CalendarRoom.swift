@@ -22,10 +22,10 @@ struct CalendarRoom: View {
 
     /// Page-peel constants, named so the feel can be tuned in one place.
     private enum Peel {
-        static let duration: Double = 0.75
+        static let duration: Double = Tuning.peelDuration
         /// Release past this share of the page height completes the flip.
-        static let commitFraction: CGFloat = 0.35
-        static let curlHeight: CGFloat = 56
+        static let commitFraction: CGFloat = Tuning.peelCommitFraction
+        static let curlHeight: CGFloat = Tuning.peelCurlHeight
     }
 
     /// Settings → Default calendar mode; changes are remembered for
@@ -283,6 +283,9 @@ struct CalendarRoom: View {
             }
         }
         .gesture(pageDrag)
+        // 7-column grid of 28pt tiles: cap text growth inside the
+        // pad; day labels speak full dates to VoiceOver regardless.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityHint("Drag up or down to flip the page")
     }
 

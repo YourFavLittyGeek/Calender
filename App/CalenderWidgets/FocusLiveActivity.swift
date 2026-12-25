@@ -69,17 +69,20 @@ struct FocusLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
                         Text(context.attributes.taskTitle)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(.subheadline, weight: .semibold))
                             .foregroundStyle(Lamp.warmWhite)
                             .lineLimit(1)
                         if let area = context.attributes.areaName {
                             Text(area)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(.caption, weight: .medium))
                                 .foregroundStyle(Lamp.light.opacity(0.85))
                                 .lineLimit(1)
                         }
                     }
                     .padding(.top, 4)
+                    // Island geometry is fixed; cap text, buttons
+                    // stay 44pt circles with spoken labels.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 10) {

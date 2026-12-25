@@ -131,11 +131,11 @@ private struct NotificationContentB: View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(.headline, weight: .semibold))
                     .foregroundStyle(ink)
                     .lineLimit(2)
                 Text(context.isEmpty ? body : context)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(.caption, weight: .medium))
                     .foregroundStyle(secondary)
                     .lineLimit(2)
                 HStack(spacing: 8) {
@@ -180,6 +180,9 @@ private struct NotificationContentB: View {
                 ))
         }
         .overlay(alignment: .top) { clips }
+        // Fixed date column + trio row: cap growth, title/context
+        // already wrap to 2 lines and truncate gracefully.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title). \(context). \(body)")
     }

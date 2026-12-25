@@ -2,17 +2,19 @@ import SwiftUI
 import EventKit
 import Domain
 
-// MARK: - Apple Calendar (EventKit), read-only
+// MARK: - Apple Calendar (EventKit), read + write-back
 //
-// The iPhone's own calendars, shown in the Calendar room and never
-// written to. Permission is asked only from Settings, never on
-// launch. Which calendars show is the user's choice (none by
-// default, as planned); events are read fresh from EventKit for
-// the window the calendar can show and are not copied into
-// Calender's database, so they cannot go stale or be edited here
-// by accident. Write-back is not built and is presented as such
-// in Settings — sync direction has no setting to store, because
-// read-only is the only direction there is.
+// The iPhone's own calendars, shown in the Calendar room.
+// Permission is asked only from Settings, never on launch. Which
+// calendars show is the user's choice (none by default, as
+// planned); events are read fresh from EventKit for the window the
+// calendar can show and are not copied into Calender's database,
+// so they cannot go stale or be edited here by accident.
+//
+// Write-back (CalendarWriteBack.swift) mirrors Calender's own
+// records into one dedicated "Calender" calendar. That calendar
+// is excluded from everything below — the shown toggles and the
+// events read — so mirrored tasks never appear twice.
 
 /// One Apple Calendar event, as the screens need it.
 struct AppleCalendarEvent: Identifiable, Equatable, Sendable {
@@ -57,7 +59,9 @@ struct AppleCalendarInfo: Identifiable, Equatable {
 final class AppleCalendarManager {
     static let shared = AppleCalendarManager()
 
-    private let store = EKEventStore()
+    /// Shared with CalendarWriteBackManager, so both sides observe
+    /// the same store's change notifications.
+    let store = EKEventStore()
     private(set) var authorization: EKAuthorizationStatus =
         EKEventStore.authorizationStatus(for: .event)
     /// Bumped when shown calendars change, so Settings re-renders
@@ -81,9 +85,10 @@ final class AppleCalendarManager {
     }
 
     /// The system prompt. Called only from Settings, after the
-    /// screen has explained what read-only access means. Full
-    /// access is what reading events requires on iOS 17+; Calender
-    /// never creates or edits an event.
+    /// screen has explained what access means. Full access is what
+    /// reading events requires on iOS 17+, and write-back needs it
+    /// too: conflict detection reads the mirror back. Write-only
+    /// access is therefore not enough for either direction.
     @discardableResult
     func requestAccess() async -> Bool {
         let granted = (try? await store.requestFullAccessToEvents()) ?? false
@@ -91,19 +96,22 @@ final class AppleCalendarManager {
         return granted && isAuthorized
     }
 
-    /// Every event calendar on the iPhone, grouped by source in
-    /// the order EventKit gives them. Empty without permission.
+    /// Every event calendar on the iPhone except Calender's own
+    /// write-back mirror, grouped by source in the order EventKit
+    /// gives them. Empty without permission.
     var calendars: [AppleCalendarInfo] {
         guard isAuthorized else { return [] }
-        return store.calendars(for: .event).map { calendar in
-            AppleCalendarInfo(
-                id: calendar.calendarIdentifier,
-                title: calendar.title,
-                sourceTitle: calendar.source.title,
-                colorHex: Self.hex(calendar.cgColor),
-                allowsContentModifications: calendar.allowsContentModifications
-            )
-        }
+        return store.calendars(for: .event)
+            .filter { $0.calendarIdentifier != AppSettings.writeBackCalendarID }
+            .map { calendar in
+                AppleCalendarInfo(
+                    id: calendar.calendarIdentifier,
+                    title: calendar.title,
+                    sourceTitle: calendar.source.title,
+                    colorHex: Self.hex(calendar.cgColor),
+                    allowsContentModifications: calendar.allowsContentModifications
+                )
+            }
     }
 
     func isShown(_ calendarID: String) -> Bool {
@@ -125,7 +133,10 @@ final class AppleCalendarManager {
         let shownIDs = AppSettings.appleCalendarShownIDs
         guard !shownIDs.isEmpty else { return [] }
         let chosen = store.calendars(for: .event)
-            .filter { shownIDs.contains($0.calendarIdentifier) }
+            .filter {
+                shownIDs.contains($0.calendarIdentifier)
+                    && $0.calendarIdentifier != AppSettings.writeBackCalendarID
+            }
         guard !chosen.isEmpty else { return [] }
         let predicate = store.predicateForEvents(
             withStart: start, end: end, calendars: chosen
@@ -164,12 +175,25 @@ final class AppleCalendarManager {
 // MARK: - Settings screen
 
 /// Settings → Apple Calendar: permission, which calendars show,
-/// and the sync direction presented honestly — read-only is
-/// built; writing back to Apple Calendar is not, and says so.
+/// and write-back — a one-way mirror into a dedicated "Calender"
+/// calendar, per the approved design. Paper rows, light icons.
 struct AppleCalendarSettingsScreen: View {
     @Environment(AppModel.self) private var model
     private var manager: AppleCalendarManager { .shared }
+    private var writeBack: CalendarWriteBackManager { .shared }
     @State private var isAsking = false
+    @State private var confirmsRemove = false
+    @AppStorage(AppSettings.writeBackEnabledKey) private var writeBackOn = false
+    @AppStorage(AppSettings.writeBackScopeKey)
+    private var scopeRaw = WriteBackScope.timed.rawValue
+    @AppStorage(AppSettings.writeBackCompleteRemovesKey)
+    private var completeRemoves = true
+    @AppStorage(AppSettings.writeBackAskOnConflictKey)
+    private var askOnConflict = true
+
+    private var scope: WriteBackScope {
+        WriteBackScope(rawValue: scopeRaw) ?? .timed
+    }
 
     var body: some View {
         List {
@@ -199,7 +223,7 @@ struct AppleCalendarSettingsScreen: View {
                     }
                     .accessibilityIdentifier("apple-calendar-open-ios-settings")
                 case .writeOnly:
-                    Text("Calender can write to your calendars but not read them, so nothing can be shown. Allow full access in iOS Settings to show events here.")
+                    Text("Calender can write to your calendars but not read them, so nothing can be shown and write-back cannot check for conflicts. Allow full access in iOS Settings.")
                         .font(TypeScale.subhead)
                         .foregroundStyle(Color.secondaryText)
                     Button {
@@ -233,7 +257,7 @@ struct AppleCalendarSettingsScreen: View {
                     .accessibilityIdentifier("apple-calendar-allow")
                 }
             } footer: {
-                Text("Read-only: events from the calendars you choose below appear in the Calendar room, next to your tasks. Calender never creates, edits or deletes an Apple Calendar event, and events are read from the iPhone each time — they are not copied into Calender's data, exports or backups. iOS asks for full calendar access because that is what reading events requires.")
+                Text("Events from the calendars you choose below appear in the Calendar room, next to your tasks, read from the iPhone each time — they are not copied into Calender's data, exports or backups. iOS asks for full calendar access because that is what reading events requires; write-back needs it too, to check its own calendar for conflicts.")
             }
 
             if manager.isAuthorized {
@@ -280,30 +304,148 @@ struct AppleCalendarSettingsScreen: View {
             }
 
             Section {
-                LabeledContent {
-                    Text("Read-only").foregroundStyle(Color.secondaryText)
-                } label: {
+                Toggle(isOn: Binding(
+                    get: { writeBackOn },
+                    set: { on in
+                        if on {
+                            Task { await turnWriteBackOn() }
+                        } else {
+                            // Off deletes the mirror calendar: ask.
+                            confirmsRemove = true
+                        }
+                    }
+                )) {
                     SettingsRowLabel(
-                        title: "Sync direction",
-                        systemImage: "arrow.triangle.2.circlepath",
-                        tint: Color.secondaryText
+                        title: "Write back to Apple Calendar",
+                        systemImage: "square.and.pencil", tint: .blue
                     )
                 }
-                NotBuiltRow(
-                    title: "Write back to Apple Calendar",
-                    systemImage: "square.and.pencil",
-                    tint: Color.secondaryText,
-                    detail: "Tasks and work blocks are not written to your calendars. Two-way sync is only worth building if it can be proven safe against duplicates and conflicts."
-                )
+                .accessibilityIdentifier("apple-calendar-writeback")
+
+                if writeBackOn {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SettingsRowLabel(
+                            title: "What syncs",
+                            systemImage: "arrow.triangle.2.circlepath",
+                            tint: .blue
+                        )
+                        Picker("What syncs", selection: $scopeRaw) {
+                            ForEach(WriteBackScope.allCases) { scope in
+                                Text(scope.title).tag(scope.rawValue)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .accessibilityIdentifier("apple-calendar-writeback-scope")
+                        Text(scope.note)
+                            .font(TypeScale.caption)
+                            .foregroundStyle(Color.secondaryText)
+                    }
+                    .onChange(of: scopeRaw) { _, _ in
+                        model.syncWriteBack(force: true)
+                    }
+
+                    LabeledContent {
+                        Text(writeBack.destinationText)
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(Color.secondaryText)
+                    } label: {
+                        SettingsRowLabel(
+                            title: "Destination",
+                            systemImage: "calendar", tint: .blue
+                        )
+                    }
+
+                    Toggle(isOn: $completeRemoves) {
+                        SettingsRowLabel(
+                            title: "Complete removes event",
+                            systemImage: "checkmark", tint: .green
+                        )
+                    }
+                    .accessibilityIdentifier("apple-calendar-writeback-complete-removes")
+                    .onChange(of: completeRemoves) { _, _ in
+                        model.syncWriteBack(force: true)
+                    }
+
+                    Toggle(isOn: $askOnConflict) {
+                        SettingsRowLabel(
+                            title: "Ask on conflict",
+                            systemImage: "exclamationmark.triangle",
+                            tint: .orange
+                        )
+                    }
+                    .accessibilityIdentifier("apple-calendar-writeback-ask-conflict")
+
+                    LabeledContent {
+                        Text(writeBack.lastSyncedText)
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(Color.secondaryText)
+                            .monospacedDigit()
+                    } label: {
+                        SettingsRowLabel(
+                            title: "Last synced",
+                            systemImage: "clock", tint: Color.secondaryText
+                        )
+                    }
+
+                    if let error = writeBack.lastError {
+                        Text(error)
+                            .font(TypeScale.caption)
+                            .foregroundStyle(Color.overdue)
+                    }
+
+                    Button(role: .destructive) {
+                        confirmsRemove = true
+                    } label: {
+                        SettingsRowLabel(
+                            title: "Remove write-back",
+                            systemImage: "trash", tint: .red
+                        )
+                    }
+                    .accessibilityIdentifier("apple-calendar-writeback-remove")
+                }
+            } header: {
+                Text("Write-Back")
             } footer: {
-                Text("Calender is local-first — no account, no sign-in, no cloud sync. Apple Calendar access does not change that.")
+                Text("Calender creates one dedicated \u{201C}Calender\u{201D} calendar and mirrors the chosen scope into it — your existing calendars are never written to, and the mirror is hidden from the read-only display above so nothing shows twice. Only title and time leave Calender: no notes, areas, projects or streaks. Undated tasks never sync. Editing or deleting a mirrored event in Apple Calendar asks you what to keep, unless Ask on conflict is off. Turning write-back off deletes only the Calender calendar; your tasks stay. Calender is local-first — no account, no sign-in, no cloud sync.")
             }
         }
         .settingsPaperList()
         .navigationTitle("Apple Calendar")
+        .confirmationDialog(
+            "Remove write-back?",
+            isPresented: $confirmsRemove, titleVisibility: .visible
+        ) {
+            Button("Delete Calender Calendar", role: .destructive) {
+                if writeBack.removeWriteBack() {
+                    model.refreshAppleEvents()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This deletes the dedicated Calender calendar and every mirrored event in it. Your tasks, and your other calendars, are untouched.")
+        }
         .task {
             manager.refreshAuthorization()
             model.refreshAppleEvents()
+            model.syncWriteBack(force: true)
         }
+    }
+
+    /// Permission is asked here, in Settings, and nowhere else.
+    /// Without full access the toggle stays off and says why.
+    private func turnWriteBackOn() async {
+        if !manager.isAuthorized {
+            isAsking = true
+            await manager.requestAccess()
+            isAsking = false
+        }
+        guard manager.isAuthorized else {
+            model.problem = "Write-back needs full Apple Calendar access, so it can read its own calendar back and ask before overwriting an edit. Allow it above, or in iOS Settings."
+            return
+        }
+        AppSettings.setWriteBackEnabled(true)
+        model.syncWriteBack(force: true)
+        model.refreshAppleEvents()
     }
 }

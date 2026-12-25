@@ -3,47 +3,6 @@ import Domain
 import Application
 import Persistence
 
-// MARK: - Presented, not built yet
-
-/// A Settings row for a component whose subsystem does not exist yet.
-/// It is presented so the full design is visible, clearly marked, and
-/// disabled — it stores nothing and does nothing, and says so.
-struct NotBuiltRow: View {
-    let title: String
-    var systemImage: String = "hammer"
-    var tint: Color = Color.secondaryText
-    var value: String?
-    var detail: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 10) {
-                SettingsIconBadge(systemImage: systemImage, tint: tint)
-                Text(title).font(TypeScale.body)
-                Spacer()
-                if let value {
-                    Text(value).font(TypeScale.subhead).foregroundStyle(Color.secondaryText)
-                }
-                Text("Not built yet")
-                    .font(TypeScale.caption.weight(.semibold))
-                    .foregroundStyle(Color.secondaryText)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.pill, in: Capsule())
-            }
-            if let detail {
-                Text(detail)
-                    .font(TypeScale.caption)
-                    .foregroundStyle(Color.secondaryText)
-            }
-        }
-        .foregroundStyle(Color.secondaryText)
-        .disabled(true)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Not built yet. This does nothing for now.")
-    }
-}
-
 // MARK: - Working hours editor
 
 /// Settings → Calendar and Scheduling → Working Hours. One row per

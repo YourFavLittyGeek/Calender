@@ -38,10 +38,11 @@ final class AppModel {
     /// calendar can show (about a year either way).
     private(set) var workBlocks: [ScheduledWorkBlock] = []
     private(set) var events: [CalendarEventSnapshot] = []
-    /// Apple Calendar events the user chose to show (read-only, from
-    /// EventKit; see AppleCalendar.swift). Never stored in the
-    /// database: they are the iPhone calendars' own records, read
-    /// fresh, and nothing here writes back to them.
+    /// Apple Calendar events the user chose to show (from EventKit;
+    /// see AppleCalendar.swift). Never stored in the database: they
+    /// are the iPhone calendars' own records, read fresh. The one
+    /// calendar Calender writes — its dedicated write-back mirror —
+    /// is excluded from this read (CalendarWriteBack.swift).
     private(set) var appleEvents: [AppleCalendarEvent] = []
     /// Occurrences of routines and repeating tasks in the same window.
     private(set) var occurrenceRows: [CalendarOccurrence] = []
@@ -299,11 +300,216 @@ final class AppModel {
         // Activities disabled for Calender.
         FocusActivityController.shared.sync(from: self)
         refreshAppleEvents()
+        // Write-back mirrors from the same read, so completing,
+        // trashing, editing and undoing all reconcile through one
+        // path. No-op when off or when nothing changed.
+        syncWriteBack()
     }
 
-    /// Apple Calendar, read-only: re-read the shown calendars for
-    /// the same window the calendar can show. No-op without
-    /// permission or with no calendar chosen.
+    // MARK: Apple Calendar write-back
+
+    func syncWriteBack(force: Bool = false) {
+        CalendarWriteBackManager.shared.sync(
+            desired: writeBackDesired(), force: force
+        )
+    }
+
+    /// What the mirror should contain, by scope. Precedence keeps
+    /// one event per task where possible: work blocks first, then
+    /// the deadline, then the planned day. Undated tasks never
+    /// sync. Archived and trashed records are absent from
+    /// `allTasks`, so they fall out of the mirror — which is how
+    /// trash deletes the event and undo re-creates it.
+    private func writeBackDesired() -> [WriteBackDesired] {
+        guard AppSettings.writeBackEnabled else { return [] }
+        let scope = AppSettings.writeBackScope
+        let completeRemoves = AppSettings.writeBackCompleteRemoves
+        let todayStart = todayDay.start(in: .current)
+        let windowStart = todayStart.addingTimeInterval(-7 * 86_400)
+        let archivedOrTrashed = Set(archivedTasks.map(\.id))
+            .union(trashedTasks.map(\.id))
+        let deadProjects = Set(archivedProjects.map(\.id))
+            .union(trashedProjects.map(\.id))
+        let taskByID = Dictionary(
+            allTasks.map { ($0.id, $0.task) }, uniquingKeysWith: { first, _ in first }
+        )
+
+        var desired: [WriteBackDesired] = []
+        var tasksWithBlocks: Set<UUID> = []
+        for block in workBlocks {
+            if let taskID = block.taskID {
+                if archivedOrTrashed.contains(taskID) { continue }
+                if completeRemoves, taskByID[taskID]?.isCompleted == true { continue }
+            }
+            if let projectID = block.projectID, deadProjects.contains(projectID) {
+                continue
+            }
+            guard block.endDate >= windowStart else { continue }
+            if let taskID = block.taskID { tasksWithBlocks.insert(taskID) }
+            desired.append(WriteBackDesired(
+                key: "block:\(block.id.uuidString)", kind: .block,
+                ownerID: block.id, originalDay: nil, title: block.title,
+                start: block.startDate, end: block.endDate, isAllDay: false
+            ))
+        }
+
+        for row in allTasks {
+            let task = row.task
+            if completeRemoves && task.isCompleted { continue }
+            // A repeating task syncs by occurrence (Everything
+            // scope), not by a single deadline/planned event.
+            if task.schedule != nil { continue }
+            if tasksWithBlocks.contains(task.id) { continue }
+            if let deadline = task.deadline {
+                switch deadline.due {
+                case .moment(let moment):
+                    let length = task.estimatedDuration ?? 30 * 60
+                    desired.append(WriteBackDesired(
+                        key: "deadline:\(task.id.uuidString)", kind: .deadline,
+                        ownerID: task.id, originalDay: nil, title: task.title,
+                        start: moment.addingTimeInterval(-length),
+                        end: moment, isAllDay: false
+                    ))
+                case .day(let day):
+                    desired.append(allDayDesired(
+                        key: "deadline:\(task.id.uuidString)", kind: .deadline,
+                        ownerID: task.id, title: task.title, day: day
+                    ))
+                }
+            } else if scope != .timed, let planned = task.plannedDay {
+                desired.append(allDayDesired(
+                    key: "planned:\(task.id.uuidString)", kind: .planned,
+                    ownerID: task.id, title: task.title, day: planned
+                ))
+            }
+        }
+
+        if scope == .everything {
+            // Routines and repeating tasks: the next 90 days of
+            // occurrences. Completed/paused occurrences stay out,
+            // which removes their events when complete-removes is
+            // on; with it off, completed occurrences remain.
+            let horizon = todayStart.addingTimeInterval(90 * 86_400)
+            for row in occurrenceRows {
+                if row.isPaused { continue }
+                if completeRemoves && row.isCompleted { continue }
+                guard row.effectiveDate >= windowStart,
+                      row.effectiveDate <= horizon else { continue }
+                let kind: WriteBackDesired.Kind =
+                    row.owner.kind == .routine ? .routineOccurrence : .taskOccurrence
+                let length = row.estimatedDuration ?? 30 * 60
+                desired.append(WriteBackDesired(
+                    key: "\(kind.rawValue):\(row.owner.id.uuidString):\(row.originalDay)",
+                    kind: kind, ownerID: row.owner.id,
+                    originalDay: row.originalDay, title: row.title,
+                    start: row.effectiveDate,
+                    end: row.effectiveDate.addingTimeInterval(length),
+                    isAllDay: false
+                ))
+            }
+        }
+        return desired.sorted { $0.key < $1.key }
+    }
+
+    private func allDayDesired(
+        key: String, kind: WriteBackDesired.Kind,
+        ownerID: UUID, title: String, day: LocalDay
+    ) -> WriteBackDesired {
+        WriteBackDesired(
+            key: key, kind: kind, ownerID: ownerID, originalDay: nil,
+            title: title, start: day.start(in: .current),
+            end: day.adding(days: 1).start(in: .current), isAllDay: true
+        )
+    }
+
+    /// The conflict sheet's pick. "Keep Apple" moves the Calender
+    /// record itself (through the same core actions as everywhere
+    /// else); the other two only touch the mirror.
+    func resolveWriteBack(_ conflict: WriteBackConflict, _ choice: WriteBackChoice) async {
+        let manager = CalendarWriteBackManager.shared
+        switch choice {
+        case .keepCalender:
+            manager.resolveKeepCalender(conflict)
+        case .keepBoth:
+            manager.resolveSuppress(conflict)
+        case .keepApple:
+            if conflict.reason == .edited {
+                await applyAppleSide(conflict)
+                manager.finishKeepApple(conflict)
+            } else {
+                // Deleted there, or edited after Calender let go:
+                // keeping Apple means the mirror lets go too.
+                manager.resolveSuppress(conflict)
+            }
+        }
+        syncWriteBack(force: true)
+        refreshAppleEvents()
+    }
+
+    /// Move the Calender record to where Apple Calendar put it.
+    /// Occurrence titles are not applied: renaming one mirrored
+    /// occurrence must not rename the whole series.
+    private func applyAppleSide(_ conflict: WriteBackConflict) async {
+        guard let store,
+              let appleTitle = conflict.appleTitle,
+              let appleStart = conflict.appleStart,
+              let appleEnd = conflict.appleEnd else { return }
+        let item = conflict.desired
+        await reportingProblems {
+            let actions = PlanningActions(store)
+            switch item.kind {
+            case .block:
+                _ = try await actions.edit(
+                    ScheduledWorkBlock.self, [item.ownerID],
+                    action: "writeBackKeepApple", at: now
+                ) { block in
+                    block.title = appleTitle
+                    block.startDate = appleStart
+                    block.endDate = max(appleEnd, appleStart.addingTimeInterval(60))
+                }
+            case .deadline:
+                _ = try await actions.edit(
+                    TaskItem.self, [item.ownerID],
+                    action: "writeBackKeepApple", at: now
+                ) { task in
+                    task.title = appleTitle
+                    task.deadline = conflict.appleIsAllDay
+                        ? Deadline(due: .day(LocalDay(containing: appleStart, in: .current)))
+                        : Deadline(due: .moment(appleEnd))
+                }
+            case .planned:
+                _ = try await actions.edit(
+                    TaskItem.self, [item.ownerID],
+                    action: "writeBackKeepApple", at: now
+                ) { task in
+                    task.title = appleTitle
+                    task.plannedDay = LocalDay(containing: appleStart, in: .current)
+                }
+            case .routineOccurrence:
+                if let day = item.originalDay {
+                    _ = try await actions.occurrence(
+                        .move(LocalDateTime(appleStart, in: .current)),
+                        of: Routine.self, item.ownerID, on: day, at: now
+                    )
+                }
+            case .taskOccurrence:
+                if let day = item.originalDay {
+                    _ = try await actions.occurrence(
+                        .move(LocalDateTime(appleStart, in: .current)),
+                        of: TaskItem.self, item.ownerID, on: day, at: now
+                    )
+                }
+            }
+        }
+        // Re-read before the snapshot is updated, so the reconcile
+        // that follows compares the moved record — not the stale
+        // one — against the Apple side and cannot undo the move.
+        await refresh()
+    }
+
+    /// Apple Calendar: re-read the shown calendars (never the
+    /// write-back mirror) for the same window the calendar can
+    /// show. No-op without permission or with none chosen.
     func refreshAppleEvents() {
         let today = now.today
         appleEvents = AppleCalendarManager.shared.events(
@@ -1849,6 +2055,9 @@ final class AppModel {
         newestBackup = nil
         backupStatus = nil
         await open()
+        // The fresh, empty data mirrors to an empty Calender
+        // calendar; write-back itself stays as the user left it.
+        syncWriteBack(force: true)
         refreshNotifications()
         refreshLiveActivity()
         if case .failed(let message) = state {

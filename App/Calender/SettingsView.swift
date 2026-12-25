@@ -59,12 +59,9 @@ extension View {
 
 /// Settings: every component from docs/settings-design.md, in its order.
 /// Working components change real behavior immediately (or on next
-/// launch, where the footer says so). Notifications, the Focus Live
-/// Activity and end-of-focus sound, import, delete-all-data and
-/// read-only Apple Calendar access are built. The one component
-/// whose subsystem does not exist yet — writing back to Apple
-/// Calendar — is presented with `NotBuiltRow`: visible, marked
-/// "Not built yet", disabled, storing nothing.
+/// launch, where the footer says so). Every component is built,
+/// including Apple Calendar write-back; nothing is presented as
+/// "Not built yet" any more.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -593,7 +590,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: 8 Apple Calendar (read-only, built)
+    // MARK: 8 Apple Calendar (read + write-back, built)
 
     private var appleCalendar: some View {
         Section {
@@ -615,7 +612,7 @@ struct SettingsView: View {
                 )
             }
             LabeledContent {
-                Text("Read-only")
+                Text(AppSettings.writeBackEnabled ? "Read + write-back" : "Read-only")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
             } label: {
@@ -625,16 +622,29 @@ struct SettingsView: View {
                     tint: Color.secondaryText
                 )
             }
-            NotBuiltRow(
-                title: "Write back to Apple Calendar",
-                systemImage: "square.and.pencil", tint: Color.secondaryText,
-                detail: "Tasks and work blocks are not written to your calendars."
-            )
+            LabeledContent {
+                Text(writeBackSummaryText)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+            } label: {
+                SettingsRowLabel(
+                    title: "Write back to Apple Calendar",
+                    systemImage: "square.and.pencil", tint: .blue
+                )
+            }
         } header: {
             Text("Apple Calendar").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
-            Text("Events from the iPhone calendars you choose appear in the Calendar room, read fresh each time and never edited or copied into Calender's data. Permission is asked only in Apple Calendar settings, never on launch, and no calendar is shown until you pick it. Calender is local-first — no account, no sign-in, no cloud sync.")
+            Text("Events from the iPhone calendars you choose appear in the Calendar room, read fresh each time and never copied into Calender's data. Write-back mirrors your blocks and deadlines into one dedicated Calender calendar — never your existing calendars. Permission is asked only in Apple Calendar settings, never on launch. Calender is local-first — no account, no sign-in, no cloud sync.")
         }
+    }
+
+    private var writeBackSummaryText: String {
+        guard AppSettings.writeBackEnabled else { return "Off" }
+        let conflicts = CalendarWriteBackManager.shared.pendingConflicts.count
+        return conflicts > 0
+            ? "\(AppSettings.writeBackScope.title) · \(conflicts) conflicts"
+            : AppSettings.writeBackScope.title
     }
 
     private var appleCalendarsShownText: String {

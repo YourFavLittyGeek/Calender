@@ -172,6 +172,10 @@ struct TodayRoom: View {
             .overlay(alignment: .bottomTrailing) { doneRing }
             deskRings
         }
+        // Fixed 232pt page, Didot hero: cap growth so AX sizes shrink
+        // into the page (minimumScaleFactor) instead of bursting it;
+        // the label below speaks the full date/percent.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())). \(donePercent) percent done, \(doneCount) of \(totalCount)")
     }

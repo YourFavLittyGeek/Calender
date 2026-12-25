@@ -162,23 +162,23 @@ enum SwipeTier {
 enum SwipeThresholds {
     /// The drag must travel this far before it can engage at all, so
     /// taps and the start of a scroll are never a swipe.
-    static let minimumDistance: CGFloat = 12
+    static let minimumDistance: CGFloat = Tuning.swipeMinimumDistance
     /// Releasing past this runs the short action.
     /// DEVICE-TUNE: verify 72pt on device (plan Phase 3) — short must
     /// stay easy without firing while paging between rooms.
-    static let short: CGFloat = 72
+    static let short: CGFloat = Tuning.swipeShort
     /// Releasing past this runs the long action instead.
     /// DEVICE-TUNE: verify 128pt on device; long (Delete/Focus) must
     /// stay deliberate but reachable without regripping.
-    static let long: CGFloat = 128
+    static let long: CGFloat = Tuning.swipeLong
     /// How much of the extra travel past `long` the card itself shows:
     /// rubber-band resistance, never a hard cap.
-    static let resistance: CGFloat = 0.35
+    static let resistance: CGFloat = Tuning.swipeResistance
     /// A tier is entered at its threshold and left this far below it, so
     /// the action does not flicker when the finger hovers on a boundary.
     /// DEVICE-TUNE: verify 10pt hysteresis on device — enough to stop
     /// flicker/haptic repeats, small enough that backing out feels live.
-    static let hysteresis: CGFloat = 10
+    static let hysteresis: CGFloat = Tuning.swipeHysteresis
     /// Release is velocity-aware: the tier is decided by where the swipe
     /// is heading, not only where it stopped. The projection blends the
     /// release point with the gesture's predicted end by this factor —
@@ -186,9 +186,9 @@ enum SwipeThresholds {
     /// released early, a flick back toward the centre cancels even past
     /// a threshold, and a hard flick from the short tier can reach long
     /// without the finger travelling the whole way.
-    static let projectionFactor: CGFloat = 0.35
+    static let projectionFactor: CGFloat = Tuning.swipeProjectionFactor
     /// The one-time teaching peek: how far the first card nudges.
-    static let peek: CGFloat = -34
+    static let peek: CGFloat = Tuning.peekOffset
 
     /// Where a released swipe counts as ending, for tier purposes.
     static func projectedEnd(translation: CGFloat, predictedEnd: CGFloat) -> CGFloat {
@@ -216,10 +216,10 @@ enum SwipeThresholds {
 /// be tuned together on a device.
 enum SwipeMotion {
     /// Settle spring: spring-back and slide-out.
-    static let response: Double = 0.32
-    static let dampingFraction: Double = 0.82
+    static let response: Double = Tuning.swipeSettleResponse
+    static let dampingFraction: Double = Tuning.swipeSettleDamping
     /// Background colour crossfade between the short and long actions.
-    static let tierCrossfade: Double = 0.18
+    static let tierCrossfade: Double = Tuning.swipeTierCrossfade
 
     /// The settle animation, carrying the gesture's velocity into the
     /// spring. Reduce Motion / Reduce Animation get a short ease.
