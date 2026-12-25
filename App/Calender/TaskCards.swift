@@ -21,7 +21,10 @@ struct TaskCardView: View {
     /// one-time swipe peek.
     var peekActive = false
     @State private var showsReschedule = false
-    private var preferences = AppPreferences()
+    /// Chosen in the reschedule sheet, and used once it has closed, so
+    /// that a question or a problem can appear.
+    @State private var pickedDay: LocalDay?
+    private let preferences = AppPreferences()
 
     private var task: TaskItem { row.task }
     private var category: Domain.Category? { model.category(task.categoryID) }
@@ -37,10 +40,12 @@ struct TaskCardView: View {
                 card
             }
         }
-        .sheet(isPresented: $showsReschedule) {
-            RescheduleSheet(title: task.title, initialDay: model.todayDay.adding(days: 1)) { day in
-                Task { await model.reschedule(row, to: day) }
-            }
+        .sheet(isPresented: $showsReschedule, onDismiss: {
+            guard let day = pickedDay else { return }
+            pickedDay = nil
+            Task { await model.reschedule(row, to: day) }
+        }) {
+            RescheduleSheet(title: task.title, initialDay: model.todayDay.adding(days: 1)) { pickedDay = $0 }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -300,9 +305,12 @@ struct OccurrenceCardView: View {
     /// This is the first swipeable card and Today is visible: play the
     /// one-time swipe peek.
     var peekActive = false
-    private var preferences = AppPreferences()
+    private let preferences = AppPreferences()
     @State private var showsRecurrence = false
     @State private var showsReschedule = false
+    /// Chosen in the reschedule sheet, and used once it has closed, so
+    /// that a question or a problem can appear.
+    @State private var pickedDay: LocalDay?
 
     private var streak: Int {
         occurrence.owner.kind == .routine ? model.routineStreaks[occurrence.owner.id] ?? 0 : 0
@@ -318,16 +326,14 @@ struct OccurrenceCardView: View {
                 card
             }
         }
-        .sheet(isPresented: $showsReschedule) {
+        .sheet(isPresented: $showsReschedule, onDismiss: {
+            guard let day = pickedDay else { return }
+            pickedDay = nil
+            Task { model.report(await model.moveOccurrence(occurrence, to: day)) }
+        }) {
             RescheduleSheet(
                 title: occurrence.title, initialDay: model.todayDay.adding(days: 1)
-            ) { day in
-                Task {
-                    if let problem = await model.moveOccurrence(occurrence, to: day) {
-                        model.problem = problem
-                    }
-                }
-            }
+            ) { pickedDay = $0 }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -371,24 +377,18 @@ struct OccurrenceCardView: View {
                     let message = occurrence.isCompleted
                         ? "Reopened “\(occurrence.title)”"
                         : "Completed “\(occurrence.title)”"
-                    if let problem = await model.occurrence(verb, of: occurrence, undoMessage: message) {
-                        model.problem = problem
-                    }
+                    model.report(await model.occurrence(verb, of: occurrence, undoMessage: message))
                 }
             }
         case .rescheduleTomorrow:
-            guard !occurrence.isCompleted, !occurrence.isPaused else { return nil }
+            guard !occurrence.isCompleted, !occurrence.isPaused, !model.isTomorrow(occurrence) else { return nil }
             return action(
                 title: "Reschedule to Tomorrow", shortTitle: "Tomorrow",
                 accessibilityTitle: "Move \(occurrence.title) to tomorrow"
             ) {
                 Task {
                     let message = "“\(occurrence.title)” moved to tomorrow"
-                    if let problem = await model.moveOccurrenceOneDayLater(
-                        occurrence, undoMessage: message
-                    ) {
-                        model.problem = problem
-                    }
+                    model.report(await model.moveOccurrenceToTomorrow(occurrence, undoMessage: message))
                 }
             }
         case .reschedulePicker:
@@ -420,9 +420,7 @@ struct OccurrenceCardView: View {
             ) {
                 Task {
                     let message = "Skipped “\(occurrence.title)”"
-                    if let problem = await model.occurrence(.skip, of: occurrence, undoMessage: message) {
-                        model.problem = problem
-                    }
+                    model.report(await model.occurrence(.skip, of: occurrence, undoMessage: message))
                 }
             }
         case .archive, .none:
@@ -435,9 +433,7 @@ struct OccurrenceCardView: View {
             Button {
                 Task {
                     let action: PlanningActions.OccurrenceAction = occurrence.isCompleted ? .undo : .complete
-                    if let problem = await model.occurrence(action, of: occurrence) {
-                        model.problem = problem
-                    }
+                    model.report(await model.occurrence(action, of: occurrence))
                 }
             } label: {
                 AnimatedCheckbox(isDone: occurrence.isCompleted)
@@ -639,11 +635,13 @@ struct RecurrenceSheet: View {
                             ) {
                                 await run(success: "Skipped. The series continues.") { await model.occurrence(.skip, of: occurrence) }
                             }
-                            option(
-                                "Move to tomorrow", symbol: "calendar.badge.plus",
-                                detail: "Only this occurrence moves, keeping its time."
-                            ) {
-                                await run(success: "Moved to tomorrow. Later occurrences are unchanged.") { await model.moveOccurrenceOneDayLater(occurrence) }
+                            if !model.isTomorrow(occurrence) {
+                                option(
+                                    "Move to tomorrow", symbol: "calendar.badge.plus",
+                                    detail: "Only this occurrence moves, keeping its time."
+                                ) {
+                                    await run(success: "Moved to tomorrow. Later occurrences are unchanged.") { await model.moveOccurrenceToTomorrow(occurrence) }
+                                }
                             }
                         }
                     }
@@ -651,7 +649,9 @@ struct RecurrenceSheet: View {
                     SectionHeader(title: "All future occurrences")
                     option(
                         "Shift the series one day later", symbol: "calendar.badge.clock",
-                        detail: "This and every future occurrence move one day later. The past keeps the schedule it had."
+                        detail: occurrence.originalDay < model.todayDay
+                            ? "The next occurrence and every later one move one day later. This one and the past stay as they are."
+                            : "This and every later occurrence move one day later. The past keeps the schedule it had."
                     ) {
                         await run(success: "The series now runs one day later.") { await model.moveFutureOccurrencesOneDayLater(occurrence) }
                     }
@@ -668,6 +668,7 @@ struct RecurrenceSheet: View {
                 }
             }
         }
+        .feedbackHost()
     }
 
     private func option(
@@ -701,15 +702,18 @@ struct RecurrenceSheet: View {
     }
 
     private func run(
-        success: String, _ work: () async -> String?
+        success: String, _ work: () async -> AppModel.OccurrenceOutcome
     ) async {
         guard !isWorking else { return }
         isWorking = true
-        let problem = await work()
+        let outcome = await work()
         isWorking = false
         withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
-            message = problem ?? success
-            isError = problem != nil
+            switch outcome {
+            case .done: (message, isError) = (success, false)
+            case .cancelled: message = nil
+            case .failed(let problem): (message, isError) = (problem, true)
+            }
         }
     }
 }

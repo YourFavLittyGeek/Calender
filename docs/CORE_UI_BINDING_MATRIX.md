@@ -85,6 +85,8 @@ Reading, on `RecurrenceEngine(calendar:firstWeekday:)`:
 | Completed, skipped, missed, paused, left of a limit | `seriesProgress(for:asOf:)` |
 | Effect of a change before saving | `preview(from:to:asOf:)` |
 | Correction of a past day | `proposeCorrection(of:asOf:_:)`, returns the changed item, the comparison and a history entry |
+| Change of a past day, ready for a question | `PlanningActions.proposePastChange(_:of:on:at:)` gives the streak and limit before and after; `save(_:)` once the user agreed |
+| Series one day later | `PlanningActions.shiftSeriesOneDayLater(of:from:at:)`, from the next open occurrence on, never before today |
 
 Changing, on `Routine` and `TaskItem` through `RepeatingItem`:
 

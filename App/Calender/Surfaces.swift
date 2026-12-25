@@ -133,6 +133,10 @@ struct SurfaceSheet: View {
             ProjectDetailView(projectID: project.id)
                 .presentationDragIndicator(.visible)
         }
+        // Focus opens over the rooms, so make way for it.
+        .onChange(of: model.focusSession?.id) { _, started in
+            if started != nil { dismiss() }
+        }
         .alert(
             "Problem",
             isPresented: Binding(
@@ -853,6 +857,7 @@ struct WelcomeSheet: View {
                         }
                     }
             }
+            .feedbackHost()
             .presentationDragIndicator(.visible)
         }
     }

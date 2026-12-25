@@ -31,7 +31,7 @@ struct CalendarRoom: View {
     /// Settings → Default calendar mode; changes are remembered for
     /// "Last used".
     @State private var mode = AppSettings.calendarMode.mode
-    private var preferences = AppPreferences()
+    private let preferences = AppPreferences()
     @State private var visibleMonth = LocalDay(containing: Date(), in: .current).firstOfMonth
     @State private var selectedDay = LocalDay(containing: Date(), in: .current)
     @State private var upcomingSort = UpcomingSort.byDate
@@ -267,9 +267,7 @@ struct CalendarRoom: View {
             padPage(month: peelDirection > 0 || !peelActive
                         ? visibleMonth : visibleMonth.addingMonths(-1),
                     interactive: !peelActive)
-                .clipShape(Rectangle().inset(by: EdgeInsets(
-                    top: 0, leading: 0, bottom: clipBottom, trailing: 0
-                )))
+                .mask { Rectangle().padding(.bottom, clipBottom) }
                 .allowsHitTesting(!peelActive)
             if peelActive, peelProgress > 0.01, peelProgress < 0.99 {
                 curl

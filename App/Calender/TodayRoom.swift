@@ -26,7 +26,7 @@ struct TodayRoom: View {
     /// Settings → Completed section decides where the drawer starts.
     @State private var showsDone = AppSettings.completedExpanded
     @Namespace private var pillNamespace
-    private var preferences = AppPreferences()
+    private let preferences = AppPreferences()
 
     var body: some View {
         RoomFrame(title: "Today") {
@@ -104,8 +104,8 @@ struct TodayRoom: View {
                     .accessibilityLabel(
                         "\(overdue) overdue. \(donePercent) percent done, \(doneCount) of \(totalCount)"
                     )
+                    .animation(Motion.number(reduceMotion: reduceMotion), value: doneCount)
             }
-            .animation(Motion.number(reduceMotion: reduceMotion), value: doneCount)
         }
         .frame(maxWidth: .infinity, alignment: .center)
         .padding(.top, 6)
@@ -186,9 +186,10 @@ struct TodayRoom: View {
             color: selectedCategoryID == nil
                 ? Color(red: 0.18, green: 0.70, blue: 0.42)
                 : glowColor,
-            size: 34, lineWidth: 4, labelSize: 9,
+            size: 34, lineWidth: 4,
             label: totalCount > 0 && doneCount == totalCount
-                ? "\u{2713}" : "\(donePercent)%"
+                ? "\u{2713}" : "\(donePercent)%",
+            labelSize: 9
         )
         .padding(4)
         .background {
@@ -328,7 +329,7 @@ struct TodayRoom: View {
         }
 
         section("Overdue", count: overdue.count) {
-            ForEach(Array(overdue.enumerated()), id: \.offset) { index, item in
+            ForEach(Array(overdue.enumerated()), id: \.element.cardID) { index, item in
                 switch item {
                 case .task(let row):
                     TaskCardView(
@@ -348,7 +349,7 @@ struct TodayRoom: View {
             }
         }
         section("Schedule", count: schedule.count) {
-            ForEach(Array(schedule.enumerated()), id: \.offset) { index, entry in
+            ForEach(Array(schedule.enumerated()), id: \.element.cardID) { index, entry in
                 EntryCardView(
                     entry: entry, swipeEnabled: true,
                     peekActive: peekActive(for: entryKey(entry), peekKey: peekKey)
@@ -368,7 +369,7 @@ struct TodayRoom: View {
             }
         }
         section("Tomorrow", count: tomorrow.count) {
-            ForEach(Array(tomorrow.enumerated()), id: \.offset) { index, entry in
+            ForEach(Array(tomorrow.enumerated()), id: \.element.cardID) { index, entry in
                 EntryCardView(
                     entry: entry, swipeEnabled: true,
                     peekActive: peekActive(for: entryKey(entry), peekKey: peekKey)
@@ -527,3 +528,26 @@ struct TodayRoom: View {
     }
 }
 
+// MARK: - Which card is which
+//
+// By item, never by position: when a card leaves the list, the next one
+// must not take over its open sheet or its swipe.
+
+private extension Today.Overdue {
+    var cardID: String {
+        switch self {
+        case .task(let row): "task-\(row.id.uuidString)"
+        case .occurrence(let row): CalendarOccurrence(row).id
+        }
+    }
+}
+
+private extension Today.Entry {
+    var cardID: String {
+        switch self {
+        case .event(let event): "event-\(event.id.uuidString)"
+        case .block(let block, _): "block-\(block.id.uuidString)"
+        case .occurrence(let row): CalendarOccurrence(row).id
+        }
+    }
+}

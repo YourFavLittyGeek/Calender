@@ -217,7 +217,12 @@ enum SwipeMotion {
 
     /// The settle animation, carrying the gesture's velocity into the
     /// spring. Reduce Motion / Reduce Animation get a short ease.
-    static func settle(reduceMotion: Bool, velocity: CGFloat = 0) -> Animation? {
+    /// - Parameters:
+    ///   - velocity: Of the finger, in points per second.
+    ///   - distance: What is left to travel, in points, with its sign.
+    static func settle(
+        reduceMotion: Bool, velocity: CGFloat = 0, distance: CGFloat = 0
+    ) -> Animation? {
         if reduceMotion || AppSettings.reduceAnimation {
             return .easeOut(duration: 0.18)
         }
@@ -226,9 +231,12 @@ enum SwipeMotion {
         // spring can start at the finger's speed.
         let stiffness = pow(2 * Double.pi / response, 2)
         let damping = 2 * dampingFraction * sqrt(stiffness)
+        // A spring counts its speed in shares of the way it has to go,
+        // not in points.
+        let initialVelocity = abs(distance) < 1 ? 0 : Double(velocity / distance)
         return .interpolatingSpring(
             mass: 1, stiffness: stiffness, damping: damping,
-            initialVelocity: Double(velocity)
+            initialVelocity: initialVelocity
         )
     }
 
@@ -358,7 +366,7 @@ struct TodaySwipeCard<Content: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.seenSwipeHintKey) private var seenSwipeHint = false
-    private var preferences = SwipePreferences()
+    private let preferences = SwipePreferences()
 
     /// Where the card is drawn, horizontally.
     @State private var offset: CGFloat = 0
@@ -566,7 +574,9 @@ struct TodaySwipeCard<Content: View>: View {
     }
 
     private func springBack(velocity: CGFloat = 0) {
-        withAnimation(SwipeMotion.settle(reduceMotion: reduceMotion, velocity: velocity)) {
+        withAnimation(SwipeMotion.settle(
+            reduceMotion: reduceMotion, velocity: velocity, distance: -offset
+        )) {
             offset = 0
         }
     }
@@ -583,8 +593,11 @@ struct TodaySwipeCard<Content: View>: View {
     ) {
         isCommitting = true
         if action.removesCard {
-            withAnimation(SwipeMotion.settle(reduceMotion: reduceMotion, velocity: velocity)) {
-                offset = direction.sign * 640
+            let target = direction.sign * 640
+            withAnimation(SwipeMotion.settle(
+                reduceMotion: reduceMotion, velocity: velocity, distance: target - offset
+            )) {
+                offset = target
             }
         } else {
             springBack(velocity: velocity)

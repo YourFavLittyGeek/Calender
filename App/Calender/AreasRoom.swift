@@ -77,6 +77,7 @@ struct AreasRoom: View {
                         }
                     }
             }
+            .feedbackHost()
             .presentationDragIndicator(.visible)
         }
     }
@@ -893,6 +894,11 @@ struct ProjectDetailView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        // Focus opens over the rooms, so make way for it.
+        .onChange(of: model.focusSession?.id) { _, started in
+            if started != nil { dismiss() }
+        }
+        .feedbackHost()
     }
 
     /// Book-chapter opening: the area's spine color as a band across
@@ -1339,6 +1345,7 @@ struct NewProjectSheet: View {
             }
         }
         .onAppear { isFocused = true }
+        .feedbackHost()
     }
 
     private func save() {
@@ -1421,6 +1428,7 @@ struct NewAreaSheet: View {
             }
         }
         .onAppear { isFocused = true }
+        .feedbackHost()
     }
 
     private func save() {

@@ -116,6 +116,19 @@ final class CalenderUITests: XCTestCase {
         app.buttons["Cancel"].tap()
     }
 
+    /// A task added while one area is shown belongs to it, and so stays in sight.
+    func testATaskAddedInAnAreaStaysInItsList() {
+        wait(app.navigationBars["Today"])
+        let personal = app.buttons["Personal"].firstMatch
+        wait(personal)
+        personal.tap()
+        let title = "Buy stamps \(Int.random(in: 1_000...9_999))"
+        addTask(title)
+        wait(app.buttons["Complete \(title)"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Personal"].firstMatch.exists)
+        keepPicture("Today, one area")
+    }
+
     func testATaskIsStillThereAfterTheAppWasEnded() {
         let title = "Water plants \(Int.random(in: 1_000...9_999))"
         addTask(title)

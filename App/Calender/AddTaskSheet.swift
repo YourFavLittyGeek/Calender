@@ -99,6 +99,7 @@ struct AddTaskSheet: View {
             }
         }
         .onAppear { isFocused = true }
+        .feedbackHost()
     }
 
     // MARK: The slip
@@ -492,9 +493,9 @@ struct AddTaskSheet: View {
         guard !displayTitle(entry).isEmpty, !isSaving else { return }
         isSaving = true
         Task {
-            // If it fails, the sheet closes so that the message can appear, and nothing was saved.
-            _ = await model.add(entry)
-            dismiss()
+            // If it fails, the sheet stays with its text, and says why.
+            if await model.add(entry) { dismiss() }
+            isSaving = false
         }
     }
 }

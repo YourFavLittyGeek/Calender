@@ -63,8 +63,7 @@ struct RootView: View {
     }
 
     private var rooms: some View {
-        @Bindable var model = model
-        return ZStack {
+        ZStack {
             TabView(selection: $room) {
                 AreasRoom(selectedCategoryID: $selectedCategoryID).tag(Room.areas)
                 TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today).tag(Room.today)
@@ -102,7 +101,8 @@ struct RootView: View {
             // six seconds with a countdown bar, and springs out; Undo is
             // a real history undo, not a reversal guessed by the screen.
             VStack(spacing: 10) {
-                if let offer = model.undoOffer {
+                // An open sheet shows it itself.
+                if model.feedbackHosts.count <= 1, let offer = model.undoOffer {
                     undoToast(offer)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
@@ -151,7 +151,11 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $isAdding) {
-            AddTaskSheet(plansToday: room == .today)
+            // Filed under the area the list shows, or it would vanish from it.
+            AddTaskSheet(
+                plansToday: room == .today,
+                categoryID: room == .calendar ? nil : model.category(selectedCategoryID)?.id
+            )
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -201,11 +205,7 @@ struct RootView: View {
                 showsWelcome = true
             }
         }
-        .alert("Problem", isPresented: Binding { model.problem != nil } set: { if !$0 { model.problem = nil } }) {
-            Button("OK") {}
-        } message: {
-            Text(model.problem ?? "")
-        }
+        .feedbackHost(showsUndo: false)
     }
 
     private func undoToast(_ offer: AppModel.UndoOffer) -> some View {
@@ -519,7 +519,7 @@ private struct MenuSheet: View {
 /// down the time Undo stays available (`AppModel.undoOfferSeconds`, the
 /// same number the model dismisses on). The haptic matches the action:
 /// success for completing, warning for deleting, a tick otherwise.
-private struct UndoToastView: View {
+struct UndoToastView: View {
     let offer: AppModel.UndoOffer
     let undo: () -> Void
     let dismiss: () -> Void

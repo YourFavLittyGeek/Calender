@@ -100,7 +100,8 @@ struct SettingsView: View {
     @AppStorage(AppSettings.hapticsKey) private var haptics = true
     @AppStorage(AppSettings.reduceAnimationKey) private var reduceAnimation = false
 
-    @State private var exportURL: URL?
+    @State private var export: ExportFile?
+    @State private var isExporting = false
     @State private var confirmsResetSettings = false
     @State private var confirmsResetHints = false
     @State private var hintResetDone = false
@@ -125,20 +126,15 @@ struct SettingsView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .task { exportURL = await model.exportFile() }
-            // Errors from the manage/backup screens surface here, inside
-            // the sheet, not behind it.
-            .alert(
-                "Problem",
-                isPresented: Binding { model.problem != nil } set: {
-                    if !$0 { model.problem = nil }
-                }
-            ) {
-                Button("OK") { model.problem = nil }
-            } message: {
-                Text(model.problem ?? "")
-            }
         }
+        .sheet(item: $export, onDismiss: { model.removeExportFile() }) { export in
+            ShareSheet(url: export.url)
+                .presentationDetents([.medium, .large])
+                .ignoresSafeArea()
+        }
+        // Problems and Undo from the manage and backup screens show here,
+        // inside the sheet, not behind it.
+        .feedbackHost()
     }
 
     // MARK: 1 General
@@ -353,15 +349,21 @@ struct SettingsView: View {
             NavigationLink { BackupRestoreScreen() } label: {
                 SettingsRowLabel(title: "Backups and Restore", systemImage: "arrow.counterclockwise.circle", tint: .blue)
             }
-            if let exportURL {
-                ShareLink(item: exportURL) { SettingsRowLabel(title: "Export Data (JSON)", systemImage: "square.and.arrow.up", tint: .green) }
-            } else {
-                LabeledContent {
-                    Text("Preparing…").foregroundStyle(.secondary)
-                } label: {
-                    SettingsRowLabel(title: "Export Data (JSON)", systemImage: "square.and.arrow.up", tint: .green)
+            // The file holds everything and is not encrypted, so it is
+            // written only when asked for, and removed after sharing.
+            Button {
+                isExporting = true
+                Task {
+                    export = await model.exportFile().map(ExportFile.init)
+                    isExporting = false
                 }
+            } label: {
+                SettingsRowLabel(
+                    title: isExporting ? "Preparing…" : "Export Data (JSON)",
+                    systemImage: "square.and.arrow.up", tint: .green
+                )
             }
+            .disabled(isExporting)
             NotBuiltRow(
                 title: "Import Data",
                 systemImage: "square.and.arrow.down", tint: .gray,
@@ -511,6 +513,23 @@ struct SettingsView: View {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         return "\(version) (\(build))"
     }
+}
+
+private struct ExportFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The system's share sheet for a file that exists only after a tap.
+/// `ShareLink` would need the file before.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct SpeedTestView: View {
