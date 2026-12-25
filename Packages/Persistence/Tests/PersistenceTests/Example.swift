@@ -40,6 +40,11 @@ struct Example {
                 estimatedDuration: 0.1 + 0.2, sortOrder: order(), createdAt: date(), updatedAt: now
             )
             if copy % 5 == 4 { task.archive(at: now) }
+            let done = try TaskItem(title: "Done", status: .completed, sortOrder: order(), completedAt: date(), createdAt: now, updatedAt: now)
+            let undated = try TaskItem(title: "Done some time", status: .completed, createdAt: now, updatedAt: now)
+            let loose = try TaskItem(title: "Loose", createdAt: date(), updatedAt: now)
+            let dueAtNoon = try TaskItem(title: "Due", deadline: Deadline(due: .moment(date())), createdAt: now, updatedAt: now)
+            let looseBlock = try ScheduledWorkBlock(taskID: loose.id, title: "L", startDate: now, endDate: now + 60, createdAt: now, updatedAt: now)
             var repeating = try TaskItem(title: "Repeating", sortOrder: order(), createdAt: date(), updatedAt: now)
             try repeating.startRepeating(.init(frequency: .daily), start: LocalDateTime(day: day, hour: 9), at: now)
             let child = try TaskItem(title: "Child", parentTaskID: task.id, sortOrder: order(), createdAt: date(), updatedAt: now)
@@ -65,9 +70,11 @@ struct Example {
             var session = try FocusSession(taskID: task.id, plannedDuration: 1_500, startingAt: date())
             if copy > 0 { try session.finish(at: session.startedAt + 100.7) }
             values += [category, project, milestone, task, repeating, child, routine, timed, allDay, block, reminder, session] as [any Storable]
+            values += [done, undated, loose, dueAtNoon] as [any Storable]
+            if copy % 2 == 1 { values.append(looseBlock) }
             values.append(try TaskDependency(taskID: repeating.id, dependsOnTaskID: child.id, createdAt: date()))
             if copy < 7 { values.append(try WorkingHoursRule(weekday: Weekday(rawValue: 7 - copy)!, startMinutes: 540, endMinutes: 1_080)) }
-            tasks += [task, repeating, child]
+            tasks += [task, repeating, child, done, undated, loose, dueAtNoon]
             projects.append(project)
             categories.append(category)
         }
@@ -93,7 +100,8 @@ struct Example {
         let day = try LocalDay(year: 2027, month: 1, day: 15)
         var queries: [RecordQuery] = [
             .allDependencies, .workingHours, .trash, .activeFocusSessions,
-            .workBlocks(DateInterval(start: .distantPast, end: .distantFuture)), .tasks(TaskFilter(statuses: []))
+            .workBlocks(DateInterval(start: .distantPast, end: .distantFuture)), .tasks(TaskFilter(statuses: [])),
+            .tasksWithIDs([]), .openTasks(mattersBefore: .distantPast), .openTasks(mattersBefore: .distantFuture)
         ]
         for place in Place.allCases { queries += [.projects(place), .routines(place), .categories(place), .tasks(TaskFilter(place: place))] }
         for project in projects { queries += [.milestones(projectID: project.id), .workBlocksOfProject(project.id)] }
@@ -121,6 +129,11 @@ struct Example {
                 start: now + Double(Int.random(in: -60...60, using: &random)) * 3_600.1,
                 duration: Double(Int.random(in: 0...30, using: &random)) * 3_600
             )
+            let some = Set(tasks.shuffled(using: &random).prefix(Int.random(in: 1...30, using: &random)).map(\.id))
+            queries += [
+                .openTasks(mattersBefore: range.start), .tasksCompleted(range), .tasksWithIDs(some), .dependenciesOf(some),
+                .workBlocksOfTasks(some), .tasks(TaskFilter(parent: .toAny(some)))
+            ]
             queries += [.workBlocks(range), .events(range, zones.randomElement(using: &random)!)]
         }
         return queries

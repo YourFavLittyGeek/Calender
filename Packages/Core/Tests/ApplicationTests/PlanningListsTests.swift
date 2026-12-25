@@ -1,7 +1,7 @@
 import XCTest
 import Domain
 import RecurrenceEngine
-import Application
+@testable import Application
 
 final class PlanningListsTests: XCTestCase {
     /// Thursday, 14 May 2026, 10:00 in New York.
@@ -81,7 +81,7 @@ final class PlanningListsTests: XCTestCase {
         try await add("Deadline") { $0.deadline = Deadline(due: .day(Self.today)) }
         let scheduled = try await add("Scheduled")
         // Also a block in the past: it has been dealt with once.
-        try await block(scheduled, Self.at(-3, 9), minutes: 30)
+        let past = try await block(scheduled, Self.at(-3, 9), minutes: 30)
         _ = try await repeating("Repeating", from: 0, hour: 9)
         let done = try await add("Done")
         _ = try await actions.complete([done.id], at: now)
@@ -89,6 +89,11 @@ final class PlanningListsTests: XCTestCase {
         XCTAssertEqual(inbox.map(\.task.title), ["New", "Old"])
         XCTAssertEqual(inbox[1].subtaskCount, 1)
         XCTAssertEqual(today.inboxCount, 2)
+        // Without the block it is not organized any more.
+        try await actions.trash([past.recordID], at: now)
+        let inboxAfter = try await lists.inbox(at: now), after = try await lists.today(at: now)
+        XCTAssertEqual(Set(inboxAfter.map(\.task.title)), ["New", "Old", "Scheduled"])
+        XCTAssertEqual(after.inboxCount, 3)
     }
 
     // MARK: Today
@@ -275,6 +280,65 @@ final class PlanningListsTests: XCTestCase {
         XCTAssertEqual(found, [["ä", "b 10", "B 9", "c"]])
         found = try await titles { $0.showsCompleted = false; $0.showsSubtasks = false }
         XCTAssertEqual(found.first?.contains("c"), false)
+    }
+
+    /// Today reads only some tasks. It must show the same as if it had read all of them.
+    func testTodayMissesNothing() async throws {
+        var random = SeededRandom(state: 21)
+        func chance(_ percent: Int) -> Bool { Int.random(in: 0..<100, using: &random) < percent }
+        func day() -> LocalDay { Self.day(Int.random(in: -10...10, using: &random)) }
+        func time() -> Moment { Self.at(Int.random(in: -9...9, using: &random), Int.random(in: 0...23, using: &random)) }
+        var values: [any Storable] = [], tasks: [TaskItem] = []
+        for number in 0..<600 {
+            var task = try TaskItem(
+                title: "\(number)", priority: Priority.allCases.randomElement(using: &random)!,
+                parentTaskID: chance(25) ? tasks.randomElement(using: &random)?.id : nil, plannedDay: chance(25) ? day() : nil,
+                deadline: chance(30) ? Deadline(due: chance(50) ? .day(day()) : .moment(time().date), isHard: chance(50)) : nil,
+                estimatedDuration: chance(50) ? 600 : nil, sortOrder: number, createdAt: time().date, updatedAt: now.date
+            )
+            if chance(10) {
+                let first = day()
+                try task.startRepeating(.init(frequency: .weekly), start: LocalDateTime(day: first, hour: 9), at: now.date)
+                if chance(40) { try task.stopRepeating(from: first.adding(days: 1), today: first, at: now.date) }
+            } else if chance(20) {
+                let moment = time()
+                try task.complete(at: moment.date, today: moment.today)
+            }
+            if chance(8) { task.archive(at: now.date) }
+            for _ in 0..<2 where chance(12) {
+                let start = time().date
+                values.append(try ScheduledWorkBlock(taskID: task.id, title: "B\(number)", startDate: start, endDate: start + 5_400, createdAt: now.date, updatedAt: now.date))
+            }
+            if chance(20), task.parentTaskID == nil, let other = tasks.randomElement(using: &random) {
+                values.append(try TaskDependency(taskID: task.id, dependsOnTaskID: other.id, createdAt: time().date))
+            }
+            tasks.append(task)
+        }
+        values += tasks as [any Storable]
+        try await store.apply(ChangeSet(action: "x", edits: values.map { Edit.create($0) }, at: now.date))
+        for zone in ["Pacific/Kiritimati", "Pacific/Niue", "America/New_York"] {
+            for offset in [-6, 0, 5] {
+                let moment = Moment(Self.at(offset, 10).date, in: TimeZone(identifier: zone)!)
+                let all = try await TaskContext.everything(in: store, moment)
+                let expected = try await lists.today(at: moment, from: all), today = try await lists.today(at: moment)
+                XCTAssertEqual(today, expected, "\(zone) \(offset)")
+                let inbox = try await lists.inbox(at: moment)
+                XCTAssertEqual(today.inboxCount, inbox.count)
+                if offset == 0 {
+                    // Page by page, a list shows the same rows.
+                    var paged: [TaskRow] = [], cursor: PageCursor?
+                    repeat {
+                        let page = try await lists.rows(TaskFilter(), after: cursor, limit: 70, at: moment)
+                        paged += page.rows
+                        cursor = page.next
+                    } while cursor != nil
+                    XCTAssertEqual(paged, all.rows)
+                }
+                let rows = today.toDo + today.comingUp + today.done
+                XCTAssertTrue(rows.contains { $0.nextBlock != nil } && rows.contains { !$0.waitingFor.isEmpty } && rows.contains { $0.subtaskCount > 0 })
+                XCTAssertGreaterThan(today.inboxCount, 20)
+            }
+        }
     }
 
     func testMoreTasksThanOnePage() async throws {

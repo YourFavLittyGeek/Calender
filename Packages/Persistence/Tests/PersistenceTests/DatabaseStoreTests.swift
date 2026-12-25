@@ -132,7 +132,7 @@ final class DatabaseStoreTests: XCTestCase {
             try await store.pool.close()
         }
         var broken = Schema.migrator
-        broken.registerMigration("2") { db in
+        broken.registerMigration("broken") { db in
             try db.execute(sql: "DELETE FROM reference; UPDATE record SET position = 9; CREATE TABLE new (a); INSERT INTO missing VALUES (1)")
         }
         XCTAssertThrowsError(try DatabaseStore(directory: directory, migrator: broken))
@@ -144,6 +144,59 @@ final class DatabaseStoreTests: XCTestCase {
         }
         XCTAssertFalse(leftovers.0)
         XCTAssertEqual(leftovers.1, 0)
+    }
+
+    func testTheSecondStepFillsInWhatOldTasksLack() async throws {
+        var random = SeededRandom(state: 5)
+        let example = try Example(now: now, copies: 30, using: &random)
+        func columns(_ store: DatabaseStore) async throws -> [[Double?]] {
+            try await store.pool.read {
+                try Row.fetchAll($0, sql: "SELECT startsAt, endsAt FROM record ORDER BY kind, id").map { [$0["startsAt"], $0["endsAt"]] }
+            }
+        }
+        var store = try DatabaseStore(directory: directory)
+        try await example.fill(store)
+        let expected = try await columns(store)
+        try await store.pool.write { db in
+            try db.execute(sql: """
+                UPDATE record SET startsAt = NULL, endsAt = NULL WHERE kind = 'task';
+                DROP INDEX record_completed; DROP INDEX record_unorganized;
+                DELETE FROM grdb_migrations WHERE identifier = '2';
+                """)
+        }
+        try await store.pool.close()
+        store = try DatabaseStore(directory: directory)
+        let found = try await columns(store)
+        XCTAssertEqual(found.count, expected.count)
+        for (a, b) in zip(found, expected) {
+            for (x, y) in zip(a, b) {
+                XCTAssertEqual(x == nil, y == nil, "\(a) \(b)")
+                if let x, let y { XCTAssertEqual(x, y, accuracy: 0.001, "\(a) \(b)") }
+            }
+        }
+    }
+
+    /// Otherwise Today becomes slower with every task there is.
+    func testTodayDoesNotReadEveryTask() async throws {
+        let store = try DatabaseStore(directory: directory)
+        let ids: Set<UUID> = [UUID()], range = DateInterval(start: now, duration: 86_400)
+        let queries: [RecordQuery] = [
+            .openTasks(mattersBefore: now), .tasksCompleted(range), .tasksWithIDs(ids), .dependenciesOf(ids), .workBlocksOfTasks(ids),
+            .workBlocks(range), .tasks(TaskFilter(parent: .toAny(ids)))
+        ]
+        try await store.pool.read { db in
+            for query in queries {
+                let stored = StoredQuery(query)
+                let conditions = (["kind = '\(stored.kind.rawValue)'"] + stored.conditions).joined(separator: " AND ")
+                let plan = try Row.fetchAll(
+                    db, sql: "EXPLAIN QUERY PLAN SELECT id FROM \(stored.source) WHERE \(conditions) ORDER BY position, id LIMIT 201",
+                    arguments: stored.arguments
+                ).map { $0["detail"] as String }.joined(separator: "; ")
+                XCTAssertFalse(plan.contains("record_list") || plan.contains("SCAN record"), "\(query): \(plan)")
+            }
+            let plan = try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + Schema.unorganizedTaskCount).map { $0["detail"] as String }
+            XCTAssertTrue(plan[0].contains("record_unorganized"), "\(plan)")
+        }
     }
 
     func testANewerDatabaseIsNotOpened() async throws {
@@ -216,6 +269,9 @@ final class DatabaseStoreTests: XCTestCase {
             }
             try await simple.apply(ChangeSet(id: entry.id, action: entry.action, edits: edits, at: entry.date))
         }
+        let count = try await database.unorganizedTaskCount(), expectedCount = await simple.unorganizedTaskCount()
+        XCTAssertEqual(count, expectedCount)
+        XCTAssertGreaterThan(count, 5)
         var found = 0
         for query in try example.queries(using: &random) {
             for limit in [3, 200] {
