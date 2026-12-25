@@ -121,6 +121,9 @@ final class AppModel {
         // So Live Activity button commands can be applied through
         // this model (and a tap can nudge a live process to drain).
         FocusActivityController.shared.attach(self)
+        // So a widget completion can apply at once while the app
+        // process is alive (Darwin nudge; see WidgetSnapshot.swift).
+        WidgetSnapshotWriter.shared.attach(self)
         do {
             let (store, backups, data, copies) = try await Self.openFiles()
             (self.store, self.backups) = (store, backups)
@@ -304,6 +307,9 @@ final class AppModel {
         // trashing, editing and undoing all reconcile through one
         // path. No-op when off or when nothing changed.
         syncWriteBack()
+        // Widgets draw from a snapshot of this same read, written
+        // to the App Group; timelines reload only on real change.
+        WidgetSnapshotWriter.shared.write(from: self)
     }
 
     // MARK: Apple Calendar write-back

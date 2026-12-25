@@ -159,6 +159,43 @@ struct RootView: View {
                 focusMinimized = false
             }
         }
+        // Widget deep links (calender://today, calendar,
+        // areas?area=<uuid>, focus — see WidgetLink in
+        // App/Shared/WidgetSnapshotShared.swift). Unknown hosts
+        // are ignored; a stale area ID opens Areas unfiltered
+        // rather than filtering to nothing.
+        .onOpenURL { url in
+            guard url.scheme == "calender" else { return }
+            switch url.host() {
+            case "today":
+                room = .today
+                barRoom = .today
+            case "calendar":
+                room = .calendar
+                barRoom = .calendar
+            case "areas":
+                let areaID = URLComponents(
+                    url: url, resolvingAgainstBaseURL: false
+                )?.queryItems?.first { $0.name == "area" }?.value
+                    .flatMap(UUID.init(uuidString:))
+                selectedCategoryID = model.category(areaID)?.id
+                room = .areas
+                barRoom = .areas
+            case "focus":
+                if model.focusSession != nil {
+                    focusMinimized = false
+                } else {
+                    // No session to show: Today is where Focus
+                    // starts from a task. The lamp widget's play
+                    // button queues the start itself; this link is
+                    // the widget body tap.
+                    room = .today
+                    barRoom = .today
+                }
+            default:
+                break
+            }
+        }
         .sheet(isPresented: $isAdding) {
             // Filed under the area the list shows, or it would vanish from it.
             AddTaskSheet(

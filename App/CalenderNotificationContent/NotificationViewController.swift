@@ -151,6 +151,8 @@ private struct NotificationContentB: View {
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
                             .tracking(1.2)
                             .foregroundStyle(overdue)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .offset(x: 0.6)
                     }
                     Text(dayNumber)
                         .font(.custom("Didot", size: 34).weight(.bold))
@@ -161,8 +163,13 @@ private struct NotificationContentB: View {
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .tracking(2)
                             .foregroundStyle(secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .offset(x: 1)
                     }
                 }
+                // One axis: FRI/day/DEC centred in a fixed column;
+                // offsets are half the tracking (trailing pad).
+                .frame(width: 64)
             }
         }
         .padding(.horizontal, 16)

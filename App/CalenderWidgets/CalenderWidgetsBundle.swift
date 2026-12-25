@@ -1,14 +1,22 @@
 import SwiftUI
 import WidgetKit
 
-// The widget extension exists for the Focus Live Activity: Dynamic
-// Island, Lock Screen and StandBy. There are deliberately no home
-// screen widgets yet — nothing here pretends to be one. The shared
-// attributes/intents live in App/Shared/FocusActivityShared.swift,
-// compiled into this target and the app target alike.
+// The widget extension: Focus Live Activity (Dynamic Island, Lock
+// Screen, StandBy) plus the home/lock widgets — desk page today,
+// areas shelf, calendar pad, focus lamp, Lock Screen trio. Shared
+// types/intents live in App/Shared (FocusActivityShared.swift,
+// WidgetSnapshotShared.swift), compiled into this target and the
+// app target alike. Drawing: FocusLiveActivity.swift,
+// CalenderWidgets.swift. See docs/widgets-design.md and
+// docs/live-activity-design.md.
 @main
 struct CalenderWidgetsBundle: WidgetBundle {
     var body: some Widget {
+        TodayWidget()
+        ShelfWidget()
+        PadWidget()
+        FocusWidget()
+        LockWidget()
         FocusLiveActivity()
     }
 }

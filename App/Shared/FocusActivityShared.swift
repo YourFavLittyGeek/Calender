@@ -197,9 +197,11 @@ enum FocusSharedStore {
 // queue the command for the app, and nudge a live app process via
 // Darwin notification. None of them opens the app.
 
-/// Shared body of the three intents. Returns after the activity and
-/// the queue both reflect the tap.
-private func performFocusCommand(
+/// Shared body of the three intents (and the lamp widget's
+/// pause/play, which is an AppIntent rather than a
+/// LiveActivityIntent — see WidgetSnapshotShared.swift). Returns
+/// after the activity and the queue both reflect the tap.
+func performFocusCommand(
     _ kind: FocusCommand.Kind, now: Date = Date()
 ) async {
     guard var mirror = FocusSharedStore.mirror else { return }
@@ -236,6 +238,7 @@ private func performFocusCommand(
 
     if kind == .finish {
         FocusSharedStore.mirror = nil
+        syncWidgetSnapshotFocus(sessionID: mirror.sessionID, state: nil)
         for activity in Activity<FocusActivityAttributes>.activities
         where activity.attributes.sessionID == mirror.sessionID {
             await activity.end(nil, dismissalPolicy: .immediate)
@@ -244,6 +247,7 @@ private func performFocusCommand(
         mirror.state = state
         mirror.updatedAt = now
         FocusSharedStore.mirror = mirror
+        syncWidgetSnapshotFocus(sessionID: mirror.sessionID, state: state)
         let content = ActivityContent(
             state: state,
             staleDate: state.endDate?.addingTimeInterval(30 * 60)
@@ -295,4 +299,29 @@ struct FinishFocusIntent: LiveActivityIntent {
         await performFocusCommand(.finish)
         return .result()
     }
+}
+
+/// Keep the lamp widget's snapshot focus in step with an optimistic
+/// Live Activity button tap, so the widget and the activity never
+/// disagree while the command waits for the app. Only touches the
+/// snapshot when it describes this same session; the app's next
+/// authoritative snapshot rewrite settles everything regardless.
+private func syncWidgetSnapshotFocus(
+    sessionID: String,
+    state: FocusActivityAttributes.ContentState?
+) {
+    guard var snapshot = WidgetSharedStore.snapshot,
+          snapshot.focus.sessionID == sessionID else { return }
+    if let state {
+        snapshot.focus.endDate = state.endDate
+        snapshot.focus.isPaused = state.isPaused
+        snapshot.focus.pausedRemaining = state.pausedRemaining
+        snapshot.focus.plannedDuration = state.plannedDuration
+    } else {
+        snapshot.focus.sessionID = nil
+        snapshot.focus.endDate = nil
+        snapshot.focus.isPaused = false
+    }
+    snapshot.generatedAt = Date()
+    WidgetSharedStore.snapshot = snapshot
 }
