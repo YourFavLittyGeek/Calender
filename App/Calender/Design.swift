@@ -13,6 +13,10 @@ import SwiftUI
 extension Color {
     /// The page behind everything. True black in the dark.
     static let page = adaptive(light: 0xF7F5F0, dark: 0x000000)
+    /// The same black or white as `primary`, but fixed: on glass the system blends `primary` into what is behind.
+    static let ink = adaptive(light: 0x1A1712, dark: 0xF5F2EA)
+    /// Warm secondary text, >=4.5:1 on page and card (plan Phase 1).
+    static let secondaryText = adaptive(light: 0x6E675C, dark: 0xA79E90)
     static let card = adaptive(light: 0xFFFFFF, dark: 0x0E0E11)
     static let elevated = adaptive(light: 0xFFFFFF, dark: 0x121216)
     static let cardHover = adaptive(light: 0xF2EFE9, dark: 0x16161B)
@@ -130,6 +134,62 @@ struct RGB: Equatable {
     }
 }
 
+
+// MARK: - Type, spacing, radius, shadow tokens (design audit Phase 1)
+//
+// One scale everywhere. Caption is for meta only, never titles or labels;
+// numbers are tabular. Didot is the display face (heroes, room titles);
+// SF carries everything readable.
+
+enum TypeScale {
+    static func display(_ size: CGFloat) -> Font { .custom("Didot", size: size, relativeTo: .largeTitle) }
+    static let roomTitle = display(34)
+    static let title = Font.system(size: 22, weight: .semibold)
+    static let headline = Font.system(size: 17, weight: .semibold)
+    static let body = Font.system(size: 16)
+    static let callout = Font.system(size: 15)
+    static let subhead = Font.system(size: 14, weight: .medium)
+    static let caption = Font.system(size: 12, weight: .medium)
+    static let micro = Font.system(size: 11, weight: .semibold)
+    /// SF Symbols: light weight, 20-24pt, one weight everywhere.
+    static func icon(_ size: CGFloat = 20) -> Font { .system(size: size, weight: .light) }
+}
+
+enum Spacing {
+    static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 16
+    static let xl: CGFloat = 20, xxl: CGFloat = 24, section: CGFloat = 28, huge: CGFloat = 32
+    static let screenInset: CGFloat = 20
+    static let cardPadding: CGFloat = 16
+}
+
+enum Radius {
+    static let card: CGFloat = 20
+    static let sheet: CGFloat = 28
+    static let control: CGFloat = 14
+    static let tile: CGFloat = 10
+    static let pill: CGFloat = 99
+}
+
+/// Shadows exist in light only; dark separates with hairlines instead.
+struct TokenShadow: ViewModifier {
+    enum Level { case card, lifted, pad }
+    let level: Level
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        if scheme == .dark { content } else {
+            switch level {
+            case .card: content.shadow(color: .black.opacity(0.06), radius: 16, y: 6)
+            case .lifted: content.shadow(color: .black.opacity(0.14), radius: 24, y: 10)
+            case .pad: content.shadow(color: .black.opacity(0.12), radius: 28, y: 12)
+            }
+        }
+    }
+}
+
+extension View {
+    func tokenShadow(_ level: TokenShadow.Level) -> some View { modifier(TokenShadow(level: level)) }
+}
+
 // MARK: - Motion
 //
 // Interruptible springs everywhere; nothing here blocks a touch. Every
@@ -192,7 +252,7 @@ extension View {
 
 /// A card on the page: fill, hairline, soft shadow, generous corners.
 struct CardSurface: ViewModifier {
-    var radius: CGFloat = 20
+    var radius: CGFloat = Radius.card
 
     func body(content: Content) -> some View {
         content
@@ -201,12 +261,12 @@ struct CardSurface: ViewModifier {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(Color.hairline, lineWidth: 1)
             }
-            .shadow(color: .black.opacity(0.10), radius: 12, x: 0, y: 5)
+            .tokenShadow(.card)
     }
 }
 
 extension View {
-    func cardSurface(radius: CGFloat = 20) -> some View {
+    func cardSurface(radius: CGFloat = Radius.card) -> some View {
         modifier(CardSurface(radius: radius))
     }
 }
@@ -219,17 +279,17 @@ struct SectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title.uppercased())
-                .font(.caption.monospaced().weight(.semibold))
+                .font(TypeScale.micro)
                 .tracking(1.4)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
             }
         }
@@ -303,16 +363,16 @@ struct FilterPill: View {
                     Circle().fill(dotColor).frame(width: 7, height: 7)
                 }
                 Text(title)
-                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                    .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(isSelected ? Color.page : Color.primary)
+            .foregroundStyle(isSelected ? Color.page : Color.ink)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(Color.primary)
+                        .fill(Color.ink)
                         .matchedGeometryEffect(id: "filter-pill-selection", in: namespace)
                 } else {
                     Capsule().fill(Color.pill)
@@ -420,14 +480,14 @@ extension View {
 struct TagPill: View {
     let text: String
     var systemImage: String?
-    var color: Color = .secondary
+    var color: Color = .secondaryText
 
     var body: some View {
         HStack(spacing: 4) {
             if let systemImage {
                 Image(systemName: systemImage).font(.caption2.weight(.semibold))
             }
-            Text(text).font(.caption.weight(.medium)).lineLimit(1)
+            Text(text).font(TypeScale.caption).lineLimit(1)
         }
         .foregroundStyle(color)
         .padding(.horizontal, 8)

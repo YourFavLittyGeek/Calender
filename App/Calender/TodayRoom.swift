@@ -26,14 +26,14 @@ struct TodayRoom: View {
     /// Settings → Completed section decides where the drawer starts.
     @State private var showsDone = AppSettings.completedExpanded
     @Namespace private var pillNamespace
-    private var preferences = AppPreferences()
+    private let preferences = AppPreferences()
 
     var body: some View {
         RoomFrame(title: "Today") {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     header
-                        .padding(.top, 8)
+                        .padding(.top, Spacing.s)
                     if !model.categories.isEmpty {
                         filterPills
                     }
@@ -41,8 +41,8 @@ struct TodayRoom: View {
                         sections(today)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Spacing.screenInset)
+                .padding(.bottom, Spacing.xxl)
                 // A card a swipe removes leaves a gap that closes with a
                 // spring instead of snapping.
                 .animation(Motion.smooth(reduceMotion: reduceMotion), value: model.today)
@@ -93,19 +93,19 @@ struct TodayRoom: View {
     /// ratio. The page matches the Calendar pad: paper gradient,
     /// metallic rings, red weekday, huge Didot day number.
     private var header: some View {
-        VStack(alignment: .center, spacing: 16) {
+        VStack(alignment: .center, spacing: Spacing.l) {
             deskPage
             if let overdue = model.today?.overdue.count, overdue > 0 {
                 Text("\(overdue) overdue")
-                    .font(.subheadline.weight(.semibold))
+                    .font(TypeScale.callout.weight(.semibold))
                     .foregroundStyle(Color.overdue)
                     .monospacedDigit()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(
                         "\(overdue) overdue. \(donePercent) percent done, \(doneCount) of \(totalCount)"
                     )
+                    .animation(Motion.number(reduceMotion: reduceMotion), value: doneCount)
             }
-            .animation(Motion.number(reduceMotion: reduceMotion), value: doneCount)
         }
         .frame(maxWidth: .infinity, alignment: .center)
         .padding(.top, 6)
@@ -120,7 +120,7 @@ struct TodayRoom: View {
         return ZStack(alignment: .top) {
             VStack(spacing: 2) {
                 Text(date.formatted(.dateTime.weekday(.wide)).uppercased())
-                    .font(.caption.weight(.bold))
+                    .font(TypeScale.caption.weight(.bold))
                     .tracking(2.2)
                     .foregroundStyle(Color.overdue)
                     .lineLimit(1)
@@ -130,32 +130,33 @@ struct TodayRoom: View {
                 // fixed centered frame keeps 1- and 2-digit days from
                 // shifting the page.
                 Text("\(day.day)")
-                    .font(.custom("Didot", size: 88, relativeTo: .largeTitle))
+                    .font(TypeScale.display(88))
+                    .foregroundStyle(Color.ink)
                     .tracking(-1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .frame(width: 160, height: 104, alignment: .center)
                 Text(date.formatted(.dateTime.month(.wide).year()))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(width: 188)
+            .frame(width: 212)
             .padding(.horizontal, 10)
             .padding(.top, 22)
             // Extra bottom room: the progress ring sits in the
             // bottom-right corner, clear of the month/year text.
             .padding(.bottom, 56)
             .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                     .fill(LinearGradient(
                         colors: [Color.paperTop, Color.paperBottom],
                         startPoint: .top, endPoint: .bottom
                     ))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                     .strokeBorder(Color.paperBorder, lineWidth: 1)
             }
             .overlay(alignment: .top) {
@@ -164,11 +165,10 @@ struct TodayRoom: View {
                     startPoint: .top, endPoint: .bottom
                 )
                 .frame(height: 12)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(0.08), radius: 14, y: 8)
-            .shadow(color: .black.opacity(0.05), radius: 3, y: 2)
+            .tokenShadow(.pad)
             .overlay(alignment: .bottomTrailing) { doneRing }
             deskRings
         }
@@ -186,9 +186,10 @@ struct TodayRoom: View {
             color: selectedCategoryID == nil
                 ? Color(red: 0.18, green: 0.70, blue: 0.42)
                 : glowColor,
-            size: 34, lineWidth: 4, labelSize: 9,
+            size: 36, lineWidth: 4,
             label: totalCount > 0 && doneCount == totalCount
-                ? "\u{2713}" : "\(donePercent)%"
+                ? "\u{2713}" : "\(donePercent)%",
+            labelSize: 10
         )
         .padding(4)
         .background {
@@ -197,7 +198,7 @@ struct TodayRoom: View {
                 .overlay {
                     Circle().strokeBorder(Color.paperBorder, lineWidth: 1)
                 }
-                .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
+                .tokenShadow(.card)
         }
         .padding(.trailing, 10)
         .padding(.bottom, 10)
@@ -244,7 +245,7 @@ struct TodayRoom: View {
             .padding(.horizontal, 14)
             .offset(y: -8)
         }
-        .frame(width: 212)
+        .frame(width: 232)
         .accessibilityHidden(true)
     }
 
@@ -253,7 +254,7 @@ struct TodayRoom: View {
 
     private var filterPills: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 FilterPill(
                     title: "All", isSelected: selectedCategoryID == nil,
                     namespace: pillNamespace
@@ -328,7 +329,7 @@ struct TodayRoom: View {
         }
 
         section("Overdue", count: overdue.count) {
-            ForEach(Array(overdue.enumerated()), id: \.offset) { index, item in
+            ForEach(Array(overdue.enumerated()), id: \.element.cardID) { index, item in
                 switch item {
                 case .task(let row):
                     TaskCardView(
@@ -348,7 +349,7 @@ struct TodayRoom: View {
             }
         }
         section("Schedule", count: schedule.count) {
-            ForEach(Array(schedule.enumerated()), id: \.offset) { index, entry in
+            ForEach(Array(schedule.enumerated()), id: \.element.cardID) { index, entry in
                 EntryCardView(
                     entry: entry, swipeEnabled: true,
                     peekActive: peekActive(for: entryKey(entry), peekKey: peekKey)
@@ -368,7 +369,7 @@ struct TodayRoom: View {
             }
         }
         section("Tomorrow", count: tomorrow.count) {
-            ForEach(Array(tomorrow.enumerated()), id: \.offset) { index, entry in
+            ForEach(Array(tomorrow.enumerated()), id: \.element.cardID) { index, entry in
                 EntryCardView(
                     entry: entry, swipeEnabled: true,
                     peekActive: peekActive(for: entryKey(entry), peekKey: peekKey)
@@ -393,8 +394,8 @@ struct TodayRoom: View {
         }
         if !today.unreadable.isEmpty {
             Text("\(today.unreadable.count) repeating items cannot be shown by this version.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
         }
     }
 
@@ -480,16 +481,19 @@ struct TodayRoom: View {
                 showsDone.toggle()
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
+                    .font(TypeScale.caption.weight(.bold))
                     .rotationEffect(.degrees(showsDone ? 90 : 0))
+                    // Reduce Motion: the chevron snaps, it does not spin.
+                    .animation(reduceMotion ? nil : Motion.snappy(reduceMotion: reduceMotion), value: showsDone)
                 Text("COMPLETED (\(done.count))")
-                    .font(.caption.monospaced().weight(.semibold))
+                    .font(TypeScale.micro)
                     .tracking(1.4)
+                    .monospacedDigit()
                 Spacer()
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondaryText)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -527,3 +531,26 @@ struct TodayRoom: View {
     }
 }
 
+// MARK: - Which card is which
+//
+// By item, never by position: when a card leaves the list, the next one
+// must not take over its open sheet or its swipe.
+
+private extension Today.Overdue {
+    var cardID: String {
+        switch self {
+        case .task(let row): "task-\(row.id.uuidString)"
+        case .occurrence(let row): CalendarOccurrence(row).id
+        }
+    }
+}
+
+private extension Today.Entry {
+    var cardID: String {
+        switch self {
+        case .event(let event): "event-\(event.id.uuidString)"
+        case .block(let block, _): "block-\(block.id.uuidString)"
+        case .occurrence(let row): CalendarOccurrence(row).id
+        }
+    }
+}

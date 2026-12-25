@@ -21,7 +21,10 @@ struct TaskCardView: View {
     /// one-time swipe peek.
     var peekActive = false
     @State private var showsReschedule = false
-    private var preferences = AppPreferences()
+    /// Chosen in the reschedule sheet, and used once it has closed, so
+    /// that a question or a problem can appear.
+    @State private var pickedDay: LocalDay?
+    private let preferences = AppPreferences()
 
     private var task: TaskItem { row.task }
     private var category: Domain.Category? { model.category(task.categoryID) }
@@ -37,10 +40,12 @@ struct TaskCardView: View {
                 card
             }
         }
-        .sheet(isPresented: $showsReschedule) {
-            RescheduleSheet(title: task.title, initialDay: model.todayDay.adding(days: 1)) { day in
-                Task { await model.reschedule(row, to: day) }
-            }
+        .sheet(isPresented: $showsReschedule, onDismiss: {
+            guard let day = pickedDay else { return }
+            pickedDay = nil
+            Task { await model.reschedule(row, to: day) }
+        }) {
+            RescheduleSheet(title: task.title, initialDay: model.todayDay.adding(days: 1)) { pickedDay = $0 }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -124,13 +129,13 @@ struct TaskCardView: View {
     }
 
     private var card: some View {
-        HStack(alignment: .top, spacing: 4) {
+        HStack(alignment: .top, spacing: Spacing.xs) {
             Button {
                 Task { await model.setCompleted(row, !task.isCompleted) }
             } label: {
                 AnimatedCheckbox(
                     isDone: task.isCompleted,
-                    color: accentHex.map(Color.text(hex:)) ?? .primary
+                    color: accentHex.map(Color.text(hex:)) ?? Color.ink
                 )
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -146,15 +151,15 @@ struct TaskCardView: View {
             // one quiet context line below.
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
-                    .font(.body.weight(.medium))
+                    .font(TypeScale.body.weight(.medium))
                     .lineSpacing(1)
                     .strikethrough(task.isCompleted)
-                    .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                    .foregroundStyle(task.isCompleted ? Color.secondaryText : Color.ink)
                     .animation(Motion.smooth(reduceMotion: reduceMotion), value: task.isCompleted)
                 if let meta {
                     Text(meta)
-                        .font(.subheadline)
-                        .foregroundStyle(isOverdue ? AnyShapeStyle(Color.overdue) : AnyShapeStyle(.secondary))
+                        .font(TypeScale.caption)
+                        .foregroundStyle(isOverdue ? AnyShapeStyle(Color.overdue) : AnyShapeStyle(Color.secondaryText))
                         .monospacedDigit()
                         .lineLimit(2)
                 }
@@ -178,17 +183,17 @@ struct TaskCardView: View {
                     Task { await model.startFocus(on: task.id, minutes: minutes) }
                 } label: {
                     Image(systemName: "timer")
-                        .font(.body.weight(.light))
+                        .font(TypeScale.icon(20))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .accessibilityLabel("Focus on \(task.title)")
             }
         }
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
-        .cardSurface(radius: 18)
+        .cardSurface()
     }
 
     private var isOverdue: Bool {
@@ -234,33 +239,33 @@ struct TaskCardView: View {
                     .fill(
                         category.map { Color.fill(hex: $0.colorHex) }
                             ?? project.map { Color.fill(hex: $0.colorHex) }
-                            ?? Color.secondary
+                            ?? Color.secondaryText
                     )
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
                 if let category {
                     Text(category.name)
-                        .font(.caption.weight(.semibold))
+                        .font(TypeScale.caption.weight(.semibold))
                         .foregroundStyle(Color.text(hex: category.colorHex))
                         .lineLimit(1)
                         .layoutPriority(1)
                 }
                 if category != nil, project != nil {
                     Text("›")
-                        .font(.caption.weight(.light))
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.caption.weight(.light))
+                        .foregroundStyle(Color.secondaryText)
                         .accessibilityHidden(true)
                 }
                 if let project {
                     HStack(spacing: 3) {
                         Image(systemName: "folder")
-                            .font(.caption2.weight(.light))
+                            .font(TypeScale.micro.weight(.light))
                             .accessibilityHidden(true)
                         Text(project.title)
-                            .font(.caption.weight(.medium))
+                            .font(TypeScale.caption)
                             .lineLimit(1)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryText)
                 }
             }
             .padding(.top, 3)
@@ -274,12 +279,12 @@ struct TaskCardView: View {
         if task.priority == .high || task.priority == .urgent {
             tags.append(Tag(
                 text: task.priority.label, symbol: "exclamationmark",
-                color: task.priority == .urgent ? Color.overdue : .secondary
+                color: task.priority == .urgent ? Color.overdue : Color.secondaryText
             ))
         }
         if let waiting = row.waitingFor.first {
             let extra = row.waitingFor.count > 1 ? " +\(row.waitingFor.count - 1)" : ""
-            tags.append(Tag(text: "Waiting for \(waiting.title)\(extra)", symbol: "hourglass", color: .secondary))
+            tags.append(Tag(text: "Waiting for \(waiting.title)\(extra)", symbol: "hourglass", color: Color.secondaryText))
         }
         return tags
     }
@@ -300,9 +305,12 @@ struct OccurrenceCardView: View {
     /// This is the first swipeable card and Today is visible: play the
     /// one-time swipe peek.
     var peekActive = false
-    private var preferences = AppPreferences()
+    private let preferences = AppPreferences()
     @State private var showsRecurrence = false
     @State private var showsReschedule = false
+    /// Chosen in the reschedule sheet, and used once it has closed, so
+    /// that a question or a problem can appear.
+    @State private var pickedDay: LocalDay?
 
     private var streak: Int {
         occurrence.owner.kind == .routine ? model.routineStreaks[occurrence.owner.id] ?? 0 : 0
@@ -318,16 +326,14 @@ struct OccurrenceCardView: View {
                 card
             }
         }
-        .sheet(isPresented: $showsReschedule) {
+        .sheet(isPresented: $showsReschedule, onDismiss: {
+            guard let day = pickedDay else { return }
+            pickedDay = nil
+            Task { model.report(await model.moveOccurrence(occurrence, to: day)) }
+        }) {
             RescheduleSheet(
                 title: occurrence.title, initialDay: model.todayDay.adding(days: 1)
-            ) { day in
-                Task {
-                    if let problem = await model.moveOccurrence(occurrence, to: day) {
-                        model.problem = problem
-                    }
-                }
-            }
+            ) { pickedDay = $0 }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -371,24 +377,18 @@ struct OccurrenceCardView: View {
                     let message = occurrence.isCompleted
                         ? "Reopened “\(occurrence.title)”"
                         : "Completed “\(occurrence.title)”"
-                    if let problem = await model.occurrence(verb, of: occurrence, undoMessage: message) {
-                        model.problem = problem
-                    }
+                    model.report(await model.occurrence(verb, of: occurrence, undoMessage: message))
                 }
             }
         case .rescheduleTomorrow:
-            guard !occurrence.isCompleted, !occurrence.isPaused else { return nil }
+            guard !occurrence.isCompleted, !occurrence.isPaused, !model.isTomorrow(occurrence) else { return nil }
             return action(
                 title: "Reschedule to Tomorrow", shortTitle: "Tomorrow",
                 accessibilityTitle: "Move \(occurrence.title) to tomorrow"
             ) {
                 Task {
                     let message = "“\(occurrence.title)” moved to tomorrow"
-                    if let problem = await model.moveOccurrenceOneDayLater(
-                        occurrence, undoMessage: message
-                    ) {
-                        model.problem = problem
-                    }
+                    model.report(await model.moveOccurrenceToTomorrow(occurrence, undoMessage: message))
                 }
             }
         case .reschedulePicker:
@@ -420,9 +420,7 @@ struct OccurrenceCardView: View {
             ) {
                 Task {
                     let message = "Skipped “\(occurrence.title)”"
-                    if let problem = await model.occurrence(.skip, of: occurrence, undoMessage: message) {
-                        model.problem = problem
-                    }
+                    model.report(await model.occurrence(.skip, of: occurrence, undoMessage: message))
                 }
             }
         case .archive, .none:
@@ -431,16 +429,14 @@ struct OccurrenceCardView: View {
     }
 
     private var card: some View {
-        HStack(alignment: .top, spacing: 4) {
+        HStack(alignment: .top, spacing: Spacing.xs) {
             Button {
                 Task {
                     let action: PlanningActions.OccurrenceAction = occurrence.isCompleted ? .undo : .complete
-                    if let problem = await model.occurrence(action, of: occurrence) {
-                        model.problem = problem
-                    }
+                    model.report(await model.occurrence(action, of: occurrence))
                 }
             } label: {
-                AnimatedCheckbox(isDone: occurrence.isCompleted)
+                AnimatedCheckbox(isDone: occurrence.isCompleted, color: Color.ink)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -452,14 +448,14 @@ struct OccurrenceCardView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(occurrence.title)
-                    .font(.body.weight(.medium))
+                    .font(TypeScale.body.weight(.medium))
                     .lineSpacing(1)
                     .strikethrough(occurrence.isCompleted)
-                    .foregroundStyle(occurrence.isCompleted ? .secondary : .primary)
+                    .foregroundStyle(occurrence.isCompleted ? Color.secondaryText : Color.ink)
                     .animation(Motion.smooth(reduceMotion: reduceMotion), value: occurrence.isCompleted)
                 Text(timeText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
                     .lineLimit(2)
                 HStack(spacing: 6) {
@@ -484,16 +480,16 @@ struct OccurrenceCardView: View {
                 showsRecurrence = true
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .font(.body.weight(.light))
+                    .font(TypeScale.icon(20))
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondaryText)
             .accessibilityLabel("Repetition options for \(occurrence.title)")
         }
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
-        .cardSurface(radius: 18)
+        .cardSurface()
         .sheet(isPresented: $showsRecurrence) {
             RecurrenceSheet(occurrence: occurrence)
                 .presentationDetents([.medium, .large])
@@ -552,26 +548,27 @@ struct EntryCardView: View {
     }
 
     private func plainCard(title: String, time: String, symbol: String, isDone: Bool) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Spacing.m) {
             Image(systemName: symbol)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.icon(20))
+                .foregroundStyle(Color.secondaryText)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.body.weight(.medium))
+                    .font(TypeScale.body.weight(.medium))
                     .lineSpacing(1)
                     .strikethrough(isDone)
-                    .foregroundStyle(isDone ? .secondary : .primary)
+                    .foregroundStyle(isDone ? Color.secondaryText : Color.ink)
                 Text(time)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .cardSurface(radius: 18)
+        .padding(.horizontal, Spacing.l)
+        .padding(.vertical, Spacing.m)
+        .cardSurface()
         .accessibilityElement(children: .combine)
     }
 }
@@ -593,28 +590,32 @@ struct RecurrenceSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(occurrence.title).font(.title3.weight(.semibold))
+                VStack(alignment: .leading, spacing: Spacing.l) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Text(occurrence.title)
+                            .font(TypeScale.title)
+                            .tracking(-0.3)
+                            .foregroundStyle(Color.ink)
                         Text("\(occurrence.effectiveDate.formatted(date: .abbreviated, time: .shortened)) · repeats")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(Color.secondaryText)
+                            .monospacedDigit()
                     }
 
                     if let message {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                                .foregroundStyle(isError ? Color.overdue : Color.primary)
-                            Text(message).font(.subheadline)
+                                .foregroundStyle(isError ? Color.overdue : Color.ink)
+                            Text(message).font(TypeScale.subhead).foregroundStyle(Color.ink)
                             Spacer(minLength: 0)
                         }
                         .padding(14)
-                        .background(Color.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                                 .strokeBorder(isError ? Color.overdue.opacity(0.5) : Color.hairline, lineWidth: 1)
                         }
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
 
                     SectionHeader(title: "Only this occurrence")
@@ -639,11 +640,13 @@ struct RecurrenceSheet: View {
                             ) {
                                 await run(success: "Skipped. The series continues.") { await model.occurrence(.skip, of: occurrence) }
                             }
-                            option(
-                                "Move to tomorrow", symbol: "calendar.badge.plus",
-                                detail: "Only this occurrence moves, keeping its time."
-                            ) {
-                                await run(success: "Moved to tomorrow. Later occurrences are unchanged.") { await model.moveOccurrenceOneDayLater(occurrence) }
+                            if !model.isTomorrow(occurrence) {
+                                option(
+                                    "Move to tomorrow", symbol: "calendar.badge.plus",
+                                    detail: "Only this occurrence moves, keeping its time."
+                                ) {
+                                    await run(success: "Moved to tomorrow. Later occurrences are unchanged.") { await model.moveOccurrenceToTomorrow(occurrence) }
+                                }
                             }
                         }
                     }
@@ -651,12 +654,14 @@ struct RecurrenceSheet: View {
                     SectionHeader(title: "All future occurrences")
                     option(
                         "Shift the series one day later", symbol: "calendar.badge.clock",
-                        detail: "This and every future occurrence move one day later. The past keeps the schedule it had."
+                        detail: occurrence.originalDay < model.todayDay
+                            ? "The next occurrence and every later one move one day later. This one and the past stay as they are."
+                            : "This and every later occurrence move one day later. The past keeps the schedule it had."
                     ) {
                         await run(success: "The series now runs one day later.") { await model.moveFutureOccurrencesOneDayLater(occurrence) }
                     }
                 }
-                .padding(20)
+                .padding(Spacing.screenInset)
                 .animation(Motion.smooth(reduceMotion: reduceMotion), value: message)
             }
             .background(Color.page.ignoresSafeArea())
@@ -668,6 +673,7 @@ struct RecurrenceSheet: View {
                 }
             }
         }
+        .feedbackHost()
     }
 
     private func option(
@@ -677,13 +683,14 @@ struct RecurrenceSheet: View {
         Button {
             Task { await action() }
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Spacing.m) {
                 Image(systemName: symbol)
-                    .font(.title3)
+                    .font(TypeScale.icon(20))
+                    .foregroundStyle(Color.ink)
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.medium))
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(title).font(TypeScale.body.weight(.medium)).foregroundStyle(Color.ink)
+                    Text(detail).font(TypeScale.subhead).foregroundStyle(Color.secondaryText)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
@@ -697,19 +704,22 @@ struct RecurrenceSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(isWorking)
-        .cardSurface(radius: 18)
+        .cardSurface()
     }
 
     private func run(
-        success: String, _ work: () async -> String?
+        success: String, _ work: () async -> AppModel.OccurrenceOutcome
     ) async {
         guard !isWorking else { return }
         isWorking = true
-        let problem = await work()
+        let outcome = await work()
         isWorking = false
         withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
-            message = problem ?? success
-            isError = problem != nil
+            switch outcome {
+            case .done: (message, isError) = (success, false)
+            case .cancelled: message = nil
+            case .failed(let problem): (message, isError) = (problem, true)
+            }
         }
     }
 }
@@ -735,10 +745,12 @@ struct RescheduleSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Spacing.l) {
                 Text(title)
-                    .font(.title3.weight(.semibold))
-                HStack(spacing: 8) {
+                    .font(TypeScale.title)
+                    .tracking(-0.3)
+                    .foregroundStyle(Color.ink)
+                HStack(spacing: Spacing.s) {
                     quickButton("Tomorrow", daysFromToday: 1)
                     quickButton("In a week", daysFromToday: 7)
                     Spacer(minLength: 0)
@@ -752,7 +764,7 @@ struct RescheduleSheet: View {
                 .labelsHidden()
                 Spacer(minLength: 0)
             }
-            .padding(20)
+            .padding(Spacing.screenInset)
             .background(Color.page.ignoresSafeArea())
             .navigationTitle("Reschedule")
             .navigationBarTitleDisplayMode(.inline)

@@ -24,21 +24,30 @@ final class CalenderUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "\(element)", line: line)
     }
 
-    /// Settings is a long list now; scroll it until the row can be tapped.
-    /// No coordinate swipes: the list itself is swiped.
+    /// Settings is a long list now; scroll it until the element is wholly in sight, clear of the bars.
+    /// No coordinate swipes: the list itself is swiped. A heading is never "hittable", so only its place counts.
     private func scrollTo(_ element: XCUIElement, line: UInt = #line) {
-        for _ in 0..<20 {
-            if element.exists, element.isHittable { return }
-            let list = app.collectionViews.firstMatch
-            if list.exists {
-                list.swipeUp()
-            } else {
-                app.swipeUp()
-            }
+        let screen = app.windows.firstMatch.frame
+        func isInSight() -> Bool {
+            element.exists && element.frame.minY > screen.minY + 110 && element.frame.maxY < screen.maxY - 50
         }
-        XCTAssertTrue(element.exists && element.isHittable, "\(element)", line: line)
+        for _ in 0..<30 {
+            if isInSight() { return }
+            let list = app.collectionViews.firstMatch
+            (list.exists ? list : app).swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(isInSight(), "\(element)", line: line)
     }
 
+    /// While a page turns, the old and the new one both have these buttons, switched off.
+    private func tapOncePageRests(_ name: String, line: UInt = #line) {
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", name))
+        let rests = expectation(for: NSPredicate { _, _ in
+            MainActor.assumeIsolated { buttons.count == 1 && buttons.firstMatch.isEnabled }
+        }, evaluatedWith: nil)
+        wait(for: [rests], timeout: 15)
+        buttons.firstMatch.tap()
+    }
 
     /// Settings lives behind the one round Menu button now:
     /// Menu → Settings, and Done returns to the rooms.
@@ -64,7 +73,7 @@ final class CalenderUITests: XCTestCase {
         app.buttons["Save"].tap()
     }
 
-    func testRoomsBySwipeAndByBar() {
+    func testRoomsBySwipeAndByBar() throws {
         wait(app.navigationBars["Today"])
         app.buttons["room-Calendar"].tap()
         wait(app.navigationBars["Calendar"])
@@ -77,6 +86,8 @@ final class CalenderUITests: XCTestCase {
         app.buttons["room-Areas"].tap()
         wait(app.navigationBars["Areas"])
         keepPicture("Areas")
+        XCTAssertLessThan(try roomBrightness("room-Areas"), 0.5, "The selected room does not stand out")
+        XCTAssertGreaterThan(try roomBrightness("room-Today"), 0.5)
         app.swipeLeft()
         XCTAssertTrue(app.buttons["room-Today"].waitForExistence(timeout: 5))
         expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.buttons["room-Today"])
@@ -87,11 +98,10 @@ final class CalenderUITests: XCTestCase {
         wait(app.navigationBars["Today"])
         app.buttons["room-Calendar"].tap()
         wait(app.navigationBars["Calendar"])
-        app.buttons["Next month"].tap()
-        app.buttons["Previous month"].tap()
+        tapOncePageRests("Next month")
+        tapOncePageRests("Previous month")
         app.buttons["Week"].tap()
-        wait(app.buttons["Next week"])
-        app.buttons["Next week"].tap()
+        tapOncePageRests("Next week")
         app.buttons["Go to today"].tap()
         keepPicture("Calendar week")
         app.buttons["Month"].tap()
@@ -114,6 +124,21 @@ final class CalenderUITests: XCTestCase {
         wait(scheduled)
         keepPicture("Quick capture")
         app.buttons["Cancel"].tap()
+    }
+
+    /// A task added while one area is shown belongs to it, and so stays in sight.
+    func testATaskAddedInAnAreaStaysInItsList() {
+        wait(app.navigationBars["Today"])
+        let area = app.buttons["Professional"].firstMatch
+        wait(area)
+        area.tap()
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: area)
+        waitForExpectations(timeout: 10)
+        let title = "Buy stamps \(Int.random(in: 1_000...9_999))"
+        addTask(title)
+        wait(app.buttons["Complete \(title)"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Professional"].firstMatch.exists)
+        keepPicture("Today, one area")
     }
 
     func testATaskIsStillThereAfterTheAppWasEnded() {
@@ -196,7 +221,8 @@ final class CalenderUITests: XCTestCase {
         ] {
             scrollTo(app.buttons[name].firstMatch)
         }
-        scrollTo(app.staticTexts["Coming Later"].firstMatch)
+        // The list shows its headings in capitals, and reports them so.
+        scrollTo(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Coming Later'")).firstMatch)
         scrollTo(app.buttons["Speed Test"].firstMatch)
         // Not-built-yet components are presented and say so.
         let notBuilt = app.staticTexts.matching(
@@ -216,19 +242,33 @@ final class CalenderUITests: XCTestCase {
         wait(app.navigationBars["Today"])
         keepPicture("Dark, large text")
         XCTAssertLessThan(try pageBrightness(), 0.05, "Not dark. Was the simulator switched to dark?")
+        XCTAssertGreaterThan(try roomBrightness("room-Today"), 0.5, "The selected room does not stand out")
+        XCTAssertLessThan(try roomBrightness("room-Areas"), 0.5)
         for name in ["room-Areas", "room-Today", "room-Calendar"] { XCTAssertTrue(app.buttons[name].isHittable, name) }
     }
 
-    /// Of a point at the left edge, halfway down, where only the page is: 0 is black, 1 is white.
+    /// Of a point at the left edge, halfway down, where only the page is.
     private func pageBrightness() throws -> Double {
         let image = try XCTUnwrap(app.screenshot().image.cgImage)
-        let point = try XCTUnwrap(image.cropping(to: CGRect(x: 4, y: image.height / 2, width: 1, height: 1)))
-        var gray: UInt8 = 255
-        let context = try XCTUnwrap(CGContext(
-            data: &gray, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ))
-        context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return Double(gray) / 255
+        return try brightness(XCTUnwrap(image.cropping(to: CGRect(x: 4, y: image.height / 2, width: 1, height: 1))))
+    }
+
+    /// The selected room stands on a filled capsule, black in light mode and white in dark mode.
+    private func roomBrightness(_ name: String) throws -> Double {
+        try brightness(XCTUnwrap(app.buttons[name].screenshot().image.cgImage))
+    }
+
+    /// The average: 0 is black, 1 is white.
+    private func brightness(_ image: CGImage) throws -> Double {
+        let side = 32
+        var grays = [UInt8](repeating: 0, count: side * side)
+        try grays.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        return Double(grays.reduce(0) { $0 + Int($1) }) / Double(side * side * 255)
     }
 }

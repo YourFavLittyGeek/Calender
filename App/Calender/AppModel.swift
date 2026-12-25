@@ -66,6 +66,13 @@ final class AppModel {
     private(set) var backupStatus: String?
     /// For an alert. Nil when there is nothing to say.
     var problem: String?
+    /// A question before something is changed. It keeps its text while the
+    /// alert closes; `asksQuestion` is whether it shows.
+    private(set) var question: Question?
+    var asksQuestion = false
+    private var answer: CheckedContinuation<Bool, Never>?
+    /// The rooms and the open sheets, the one in front last. See Feedback.swift.
+    private(set) var feedbackHosts: [UUID] = []
     /// A swipe action that can still be taken back, shown as a toast with
     /// an Undo button for a few seconds. Backed by the real history entry
     /// the action returned; undoing applies the store's own undo, which
@@ -440,28 +447,31 @@ final class AppModel {
         let hasDuration = entry.parts.contains {
             if case .duration = $0.value { true } else { false }
         }
-        return await reportingProblems {
-            let actions = PlanningActions(store)
-            let history = try await actions.add(
+        var created: UUID?
+        let isSaved = await reportingProblems {
+            let history = try await PlanningActions(store).add(
                 [entry],
                 blockDuration: defaultMinutes > 0 ? TimeInterval(defaultMinutes * 60) : 30 * 60,
                 at: now
             )
+            created = history.changes.first { $0.id.kind == .task && $0.before == nil }?.id.id
+        }
+        // On its own: if only this fails, the task is saved all the same,
+        // and saving again would make a second one.
+        if defaultMinutes > 0, !hasDuration, let created {
             // Settings → Default task duration: the estimate the sheet
             // showed as a "default" pill. The typed entry cannot carry a
             // part the user did not type, so it is set on the created
             // task right after, in its own history entry.
-            if defaultMinutes > 0, !hasDuration,
-               let created = history.changes.first(where: {
-                   $0.id.kind == .task && $0.before == nil
-               }) {
-                let seconds = TimeInterval(defaultMinutes * 60)
-                try await actions.edit(
-                    TaskItem.self, [created.id.id],
+            let seconds = TimeInterval(defaultMinutes * 60)
+            await reportingProblems {
+                try await PlanningActions(store).edit(
+                    TaskItem.self, [created],
                     action: "taskEstimateSet", at: now
                 ) { $0.estimatedDuration = seconds }
             }
         }
+        return isSaved
     }
 
     // MARK: Undo toast
@@ -607,110 +617,147 @@ final class AppModel {
 
     // MARK: Occurrences
 
-    /// Acts on one occurrence. Returns a readable problem, or nil on success,
-    /// so a sheet can show it inline instead of as an alert. With
-    /// `undoMessage`, success also offers the undo toast (swipe actions).
+    enum OccurrenceOutcome: Equatable {
+        case done
+        /// The user did not want to change a past day. Nothing was changed.
+        case cancelled
+        /// A readable problem. Nothing was changed.
+        case failed(String)
+    }
+
+    /// Shows a problem as an alert. A sheet can show it inline instead.
+    func report(_ outcome: OccurrenceOutcome) {
+        if case .failed(let text) = outcome { problem = text }
+    }
+
+    /// Acts on one occurrence. If it was on a past day, this first shows
+    /// the effect and asks. With `undoMessage`, success also offers the
+    /// undo toast (swipe actions).
     func occurrence(
         _ action: PlanningActions.OccurrenceAction, of row: CalendarOccurrence,
         undoMessage: String? = nil
-    ) async -> String? {
-        guard let store else { return "Your data is not open." }
+    ) async -> OccurrenceOutcome {
+        guard let store else { return .failed("Your data is not open.") }
         do {
-            let actions = PlanningActions(store)
-            let day = row.originalDay
-            let entry: HistoryEntry
-            switch row.owner.kind {
-            case .routine:
-                entry = try await actions.occurrence(action, of: Routine.self, row.owner.id, on: day, at: now)
-            case .task:
-                entry = try await actions.occurrence(action, of: TaskItem.self, row.owner.id, on: day, at: now)
-            default:
-                return "That repeating item cannot be changed here."
-            }
+            guard let entry = try await change(action, of: row, in: PlanningActions(store)) else { return .cancelled }
             if let undoMessage {
                 offerUndo(
                     entry, message: undoMessage,
                     feedback: action == .complete ? .success : .selection
                 )
             }
-            return nil
+            return .done
         } catch {
-            return Self.text(for: error)
+            return .failed(Self.text(for: error))
         }
     }
 
-    /// Moves only this occurrence one day later, keeping its time of day.
-    func moveOccurrenceOneDayLater(
+    /// Nil if the user said no.
+    private func change(
+        _ action: PlanningActions.OccurrenceAction, of row: CalendarOccurrence, in actions: PlanningActions
+    ) async throws -> HistoryEntry? {
+        do {
+            switch row.owner.kind {
+            case .routine:
+                return try await actions.occurrence(action, of: Routine.self, row.owner.id, on: row.originalDay, at: now)
+            case .task:
+                return try await actions.occurrence(action, of: TaskItem.self, row.owner.id, on: row.originalDay, at: now)
+            default:
+                throw ActionError.notRepeating(row.owner)
+            }
+        } catch DomainError.occurrenceInPast {
+            let change = try await actions.proposePastChange(action, of: row.owner, on: row.originalDay, at: now)
+            guard await confirm(Self.question(action, row, change)) else { return nil }
+            return try await actions.save(change)
+        }
+    }
+
+    private static func question(
+        _ action: PlanningActions.OccurrenceAction, _ row: CalendarOccurrence, _ change: PastChange
+    ) -> Question {
+        let day = LocalDay(containing: row.effectiveDate, in: .current).shortText
+        var lines = ["“\(row.title)” was on \(day)."]
+        if let before = change.streakBefore, let after = change.streakAfter {
+            lines.append(before == after ? "Your streak stays at \(after)." : "Your streak changes from \(before) to \(after).")
+        }
+        if let before = change.remainingBefore, let after = change.remainingAfter, before != after {
+            lines.append("Occurrences left change from \(before) to \(after).")
+        }
+        let confirmTitle = switch action {
+        case .complete: "Complete"
+        case .skip: "Skip"
+        case .undo: "Reopen"
+        case .move(let start): "Move to \(start.day.shortText)"
+        }
+        return Question(title: "Change a past day?", message: lines.joined(separator: " "), confirmTitle: confirmTitle)
+    }
+
+    func isTomorrow(_ row: CalendarOccurrence) -> Bool {
+        LocalDay(containing: row.effectiveDate, in: .current) == todayDay.adding(days: 1)
+    }
+
+    /// Moves only this occurrence to the day after today, whatever day it
+    /// was on, keeping its time of day.
+    func moveOccurrenceToTomorrow(
         _ row: CalendarOccurrence, undoMessage: String? = nil
-    ) async -> String? {
-        let current = LocalDateTime(row.effectiveDate, in: .current)
-        return await occurrence(
-            .move(current.on(current.day.adding(days: 1))), of: row, undoMessage: undoMessage
-        )
+    ) async -> OccurrenceOutcome {
+        await move(row, to: todayDay.adding(days: 1), undoMessage: undoMessage)
     }
 
     /// Moves only this occurrence to `day`, keeping its time of day. The
     /// rest of the series is unchanged.
-    func moveOccurrence(_ row: CalendarOccurrence, to day: LocalDay) async -> String? {
-        let current = LocalDateTime(row.effectiveDate, in: .current)
-        return await occurrence(
-            .move(current.on(day)), of: row,
-            undoMessage: "“\(row.title)” moved to \(day.shortText)"
-        )
+    func moveOccurrence(_ row: CalendarOccurrence, to day: LocalDay) async -> OccurrenceOutcome {
+        await move(row, to: day, undoMessage: "“\(row.title)” moved to \(day.shortText)")
     }
 
-    /// Shifts this and every future occurrence one day later, by starting a
-    /// new schedule version with the same rule one day on. Only offered for
-    /// daily, weekly and selected-weekday rules, where a one-day shift is
-    /// unambiguous; monthly and yearly anchors would need a choice this
-    /// sheet does not pretend to make. Returns a problem, or nil.
-    func moveFutureOccurrencesOneDayLater(_ row: CalendarOccurrence) async -> String? {
-        guard let store else { return "Your data is not open." }
-        let schedule: RecurrenceSchedule?
-        switch row.owner.kind {
-        case .routine: schedule = routines.first { $0.id == row.owner.id }?.schedule
-        case .task: schedule = taskRow(row.owner.id)?.task.schedule
-        default: schedule = nil
-        }
-        let originalDay = row.originalDay
-        guard let plan = schedule?.version(on: originalDay)?.plan else {
-            return "That series cannot be shifted from here."
-        }
-        var rule = plan.rule
-        switch rule.frequency {
-        case .daily, .everyXDays, .weekly:
-            break
-        case .selectedWeekdays:
-            rule.weekdays = rule.weekdays.map { days in
-                Set(days.map { Weekday(rawValue: $0.rawValue % 7 + 1) ?? $0 })
-            }
-        case .monthly, .quarterly, .yearly, .custom:
-            return "Shifting a monthly or yearly series needs the repetition editor, which is not built yet. Moving only this occurrence works."
-        }
-        let moment = now
-        let effectiveFrom = max(originalDay, moment.today)
-        let wallTime = LocalDateTime(row.effectiveDate, in: moment.timeZone)
-        let start = wallTime.on(effectiveFrom.adding(days: 1))
-        let date = moment.date
-        let today = moment.today
+    private func move(
+        _ row: CalendarOccurrence, to day: LocalDay, undoMessage: String?
+    ) async -> OccurrenceOutcome {
+        let current = LocalDateTime(row.effectiveDate, in: .current)
+        return await occurrence(.move(current.on(day)), of: row, undoMessage: undoMessage)
+    }
+
+    /// Shifts this and every later occurrence one day later, or from the
+    /// next one on if this one is past. Only for rules where one day later
+    /// is unambiguous; the core refuses the others.
+    func moveFutureOccurrencesOneDayLater(_ row: CalendarOccurrence) async -> OccurrenceOutcome {
+        guard let store else { return .failed("Your data is not open.") }
         do {
-            let actions = PlanningActions(store)
-            switch row.owner.kind {
-            case .routine:
-                try await actions.edit(Routine.self, [row.owner.id], action: "scheduleChanged", at: moment) {
-                    try $0.changeSchedule(to: rule, start: start, effectiveFrom: effectiveFrom, today: today, at: date)
-                }
-            case .task:
-                try await actions.edit(TaskItem.self, [row.owner.id], action: "scheduleChanged", at: moment) {
-                    try $0.changeSchedule(to: rule, start: start, effectiveFrom: effectiveFrom, today: today, at: date)
-                }
-            default:
-                return "That repeating item cannot be changed here."
-            }
-            return nil
+            try await PlanningActions(store).shiftSeriesOneDayLater(of: row.owner, from: row.originalDay, at: now)
+            return .done
         } catch {
-            return Self.text(for: error)
+            return .failed(Self.text(for: error))
         }
+    }
+
+    // MARK: Questions, and where messages show
+
+    struct Question: Equatable {
+        let title: String
+        let message: String
+        let confirmTitle: String
+    }
+
+    /// Waits for an answer. A new question answers an open one with no.
+    private func confirm(_ question: Question) async -> Bool {
+        answerQuestion(false)
+        self.question = question
+        asksQuestion = true
+        return await withCheckedContinuation { answer = $0 }
+    }
+
+    func answerQuestion(_ isConfirmed: Bool) {
+        let waiting = answer
+        answer = nil
+        waiting?.resume(returning: isConfirmed)
+    }
+
+    func feedbackHostAppeared(_ id: UUID) {
+        if !feedbackHosts.contains(id) { feedbackHosts.append(id) }
+    }
+
+    func feedbackHostDisappeared(_ id: UUID) {
+        feedbackHosts.removeAll { $0 == id }
     }
 
     // MARK: Projects, areas, milestones
@@ -951,14 +998,21 @@ final class AppModel {
         guard let store else { return nil }
         do {
             let data = try await store.export()
-            let file = FileManager.default.temporaryDirectory
-                .appendingPathComponent("Calender-export.json")
-            try data.write(to: file, options: .atomic)
-            return file
+            try data.write(to: Self.exportURL, options: [.atomic, .completeFileProtection])
+            return Self.exportURL
         } catch {
             problem = Self.text(for: error)
             return nil
         }
+    }
+
+    /// After sharing, since the file holds everything.
+    func removeExportFile() {
+        try? FileManager.default.removeItem(at: Self.exportURL)
+    }
+
+    private static var exportURL: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("Calender-export.json")
     }
 
     /// Settings → Storage used: the database and its backups, on disk.
@@ -1174,6 +1228,14 @@ final class AppModel {
             return "That no longer exists. Nothing was changed."
         case ActionError.notCompleted:
             return "Only a completed task can be archived, and its subtasks must be completed too. Nothing was changed."
+        case ActionError.notRepeating:
+            return "That repeating item cannot be changed here."
+        case SeriesError.cannotShift:
+            return "Shifting a monthly or yearly series needs the repetition editor, which is not built yet. Moving only this occurrence works."
+        case SeriesError.shiftWouldSplitWeek:
+            return "This repeats every few weeks on several days, and Sunday would move into another week. Nothing was changed. Moving only this occurrence works."
+        case SeriesError.nothingAhead:
+            return "No open occurrence is left to move. Nothing was changed."
         case ActionError.cannotTrash:
             return "That cannot be deleted here. Nothing was changed."
         case StoreError.cannotUndo:

@@ -60,3 +60,21 @@ With a free account the app stops opening after 7 days. Press Run again to renew
 - Designed empty states; one-time welcome sheet (welcome.seen.v1, skipped under -uiTesting).
 - Routines wear bookmark ribbons; task-card context line (area dot + project) with tabular meta.
 - Search / Inbox / Archive / Trash surfaces from the menu sheet, real data: archive unarchive and trash restore (with missing-container choice) via AppModel; search covers current + archived, not deleted.
+
+## Design audit plan executed (2026-12-25)
+
+Branch `claude/friendly-rubin-jtdkff` @ fe8f775 functional fixes incorporated
+(tab `Color.ink` readability, swipe spring velocity units, card identity by
+item, feedback hosts, past-day confirmation, tomorrow semantics, capture text
+retention, export on request, Inbox `@MainActor`, peel mask, test reliability).
+Phase 1 tokens in Design.swift: TypeScale (Didot display + SF 22/17/16/15/14/
+12/11, caption = meta only, tabular numbers), warm ink/secondaryText,
+Spacing, Radius (card 20/sheet 28/control 14/tile 10/pill 99), light-only
+tokenShadow, light icon weight. Phase 2 per-screen values applied (tab
+unselected ink 55%, Didot 34 room titles, desk page 232/ring 36, spine lift
+shadow 35%, calendar hero Didot 64/day 16/tile 28, slip radius 12/mono 16/
+stamps, Focus glow ≤0.35, Settings icon tile 30). Phase 3: 72/128/10 swipe
+constants and 220ms capsule delay marked DEVICE-TUNE; Reduce Motion audit.
+Phase 4 (CI screenshots light+dark vs mockup, contrast, Dynamic Type) still
+requires a build/device. App icon assets/wiring remain held locally pending
+binary upload.

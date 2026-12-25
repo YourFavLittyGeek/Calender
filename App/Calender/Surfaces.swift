@@ -18,30 +18,37 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: systemImage)
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(.secondary)
+                .font(TypeScale.icon(30))
+                .foregroundStyle(Color.secondaryText)
                 .frame(width: 76, height: 76)
                 .overlay {
                     Circle().strokeBorder(Color.hairlineStrong, lineWidth: 1)
                 }
                 .accessibilityHidden(true)
             Text(headline)
-                .font(.custom("Didot", size: 28, relativeTo: .title))
+                .font(TypeScale.display(28))
+                .foregroundStyle(Color.ink)
                 .multilineTextAlignment(.center)
             Text(subtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.secondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.bordered)
-                    .frame(minHeight: 44)
-                    .padding(.top, 2)
+                Button(action: action) {
+                    Text(actionTitle)
+                        .font(TypeScale.body.weight(.semibold))
+                        .foregroundStyle(Color.page)
+                        .padding(.horizontal, Spacing.xl)
+                        .frame(minHeight: 44)
+                        .background(Color.ink, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Spacing.xxl)
         .padding(.vertical, 36)
     }
 }
@@ -73,6 +80,7 @@ enum Surface: String, CaseIterable, Identifiable {
 /// core list itself. One approximation: work blocks are only loaded
 /// for about a year either side of today, so a block outside that
 /// window would not keep its task out of the Inbox here.
+@MainActor
 func inboxRows(_ model: AppModel) -> [TaskRow] {
     let blocked = Set(model.workBlocks.compactMap(\.taskID))
     return model.openTasks.filter { row in
@@ -132,6 +140,10 @@ struct SurfaceSheet: View {
         .sheet(item: $selectedProject) { project in
             ProjectDetailView(projectID: project.id)
                 .presentationDragIndicator(.visible)
+        }
+        // Focus opens over the rooms, so make way for it.
+        .onChange(of: model.focusSession?.id) { _, started in
+            if started != nil { dismiss() }
         }
         .alert(
             "Problem",
@@ -303,8 +315,8 @@ struct SurfaceSheet: View {
                             }
                             if matchingTasks.count > 50 {
                                 Text("Showing the first 50 of \(matchingTasks.count). Keep typing to narrow it down.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(TypeScale.caption)
+                                    .foregroundStyle(Color.secondaryText)
                             }
                         }
                     }
@@ -685,6 +697,7 @@ struct SurfaceSheet: View {
             simpleRow(title: title, dotHex: dotHex, detail: detail)
             Button(buttonTitle, action: action)
                 .buttonStyle(.bordered)
+                .tint(Color.ink)
                 .frame(minHeight: 44)
                 .disabled(isBusy)
                 .accessibilityIdentifier(identifier)
@@ -712,11 +725,12 @@ struct SurfaceSheet: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.body)
+                    .font(TypeScale.body)
+                    .foregroundStyle(Color.ink)
                     .lineLimit(2)
                 Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -773,11 +787,12 @@ struct WelcomeSheet: View {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Welcome to Calender")
-                        .font(.custom("Didot", size: 34, relativeTo: .largeTitle))
+                        .font(TypeScale.roomTitle)
+                        .foregroundStyle(Color.ink)
                     Text("Three rooms, side by side. Swipe between them, "
                         + "or use the labelled bar at the bottom.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
                 }
 
                 VStack(spacing: 0) {
@@ -799,33 +814,35 @@ struct WelcomeSheet: View {
                             + "inside your working hours."
                     )
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Spacing.l)
                 .cardSurface()
 
                 Label(
                     "Swipe left or right anywhere to move between rooms.",
                     systemImage: "arrow.left.and.right"
                 )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text(model.workingHours.isEmpty
                         ? "Set your working hours"
                         : "Working hours are set")
-                        .font(.headline)
+                        .font(TypeScale.headline)
+                        .foregroundStyle(Color.ink)
                     Text(model.workingHours.isEmpty
                         ? "Slot suggestions land inside them, and quick capture "
                             + "warns about times outside them. Nothing is set "
                             + "until you save."
                         : "You can change them any time in Settings.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
                     Button(model.workingHours.isEmpty
                         ? "Set working hours" : "Review working hours") {
                         showsWorkingHours = true
                     }
                     .buttonStyle(.bordered)
+                    .tint(Color.ink)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("welcome-working-hours")
                 }
@@ -834,13 +851,15 @@ struct WelcomeSheet: View {
                     dismiss()
                 } label: {
                     Text("Get started")
-                        .font(.headline)
+                        .font(TypeScale.headline)
+                        .foregroundStyle(Color.page)
                         .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.ink, in: Capsule())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("welcome-get-started")
             }
-            .padding(24)
+            .padding(Spacing.xxl)
         }
         .background(Color.page.ignoresSafeArea())
         .presentationDragIndicator(.visible)
@@ -853,6 +872,7 @@ struct WelcomeSheet: View {
                         }
                     }
             }
+            .feedbackHost()
             .presentationDragIndicator(.visible)
         }
     }
@@ -860,15 +880,17 @@ struct WelcomeSheet: View {
     private func roomRow(_ room: Room, text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: room.symbol)
-                .font(.system(size: 20, weight: .light))
+                .font(TypeScale.icon(20))
+                .foregroundStyle(Color.ink)
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(room.rawValue)
-                    .font(.headline)
+                    .font(TypeScale.headline)
+                    .foregroundStyle(Color.ink)
                 Text(text)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
             }
             Spacer(minLength: 0)
         }

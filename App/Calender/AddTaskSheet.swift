@@ -39,7 +39,7 @@ struct AddTaskSheet: View {
 
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Spacing.l) {
                     slip(entry: entry, warnings: warnings)
 
                     if !model.categories.isEmpty || !model.projects.isEmpty {
@@ -64,12 +64,12 @@ struct AddTaskSheet: View {
                     }
 
                     Text("Understood in English: days and times (“tomorrow at 3pm”), “by Friday” for a deadline, “for 30 min”, ! !! !!! for priority, #Project and @Area to file it.")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.secondaryText)
                         .padding(.horizontal, 4)
                 }
-                .padding(20)
-                .padding(.bottom, 12)
+                .padding(Spacing.xl)
+                .padding(.bottom, Spacing.m)
             }
             .background(Color.page.ignoresSafeArea())
             .navigationTitle("Add Task")
@@ -77,14 +77,14 @@ struct AddTaskSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         save(entry)
                     } label: {
                         Text("Save")
-                            .font(.subheadline.weight(.semibold))
+                            .font(TypeScale.subhead.weight(.semibold))
                             .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 7)
@@ -99,6 +99,7 @@ struct AddTaskSheet: View {
             }
         }
         .onAppear { isFocused = true }
+        .feedbackHost()
     }
 
     // MARK: The slip
@@ -110,15 +111,16 @@ struct AddTaskSheet: View {
             perforation
 
             Text("Quick capture")
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(2.2)
+                .font(TypeScale.micro)
+                .tracking(1.4)
                 .textCase(.uppercase)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .padding(.horizontal, 20)
 
             VStack(alignment: .leading, spacing: 10) {
                 TextField("Call Mia tomorrow at 3pm", text: $text, axis: .vertical)
-                    .font(.system(.title3, design: .monospaced).weight(.medium))
+                    .font(.system(size: 16, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color.ink)
                     .focused($isFocused)
                     .submitLabel(.done)
                     .onSubmit { save(entry) }
@@ -152,16 +154,16 @@ struct AddTaskSheet: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Color.overdue)
-                    Text(warning).font(.subheadline.monospaced())
+                    Text(warning).font(.system(size: 15, design: .monospaced)).foregroundStyle(Color.ink)
                     Spacer(minLength: 0)
                 }
                 .padding(14)
                 .background(
                     Color.overdue.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                 )
                 .overlay {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                         .strokeBorder(
                             Color.overdue.opacity(0.55),
                             style: StrokeStyle(lineWidth: 1, dash: [5, 4])
@@ -180,17 +182,17 @@ struct AddTaskSheet: View {
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(LinearGradient(
                     colors: [Color.paperTop, Color.paperBottom],
                     startPoint: .top, endPoint: .bottom
                 ))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.paperBorder, lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.10), radius: 12, x: 0, y: 5)
+        .tokenShadow(.card)
     }
 
     /// The torn edge: a dashed perforation line with a semicircle notch
@@ -222,10 +224,10 @@ struct AddTaskSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             DottedLeader(dash: [6, 5])
             Text("Will be saved as")
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(2.2)
+                .font(TypeScale.micro)
+                .tracking(1.4)
                 .textCase(.uppercase)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 2)
 
@@ -242,15 +244,17 @@ struct AddTaskSheet: View {
     private func receiptRow(label: String, value: String, emphasized: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(1.2)
+                .font(TypeScale.caption.weight(.semibold))
+                .tracking(0.8)
                 .textCase(.uppercase)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryText)
                 .lineLimit(1)
             DottedLeader(dash: [1.5, 3.5])
                 .layoutPriority(-1)
             Text(value)
-                .font(.subheadline.monospaced().weight(emphasized ? .semibold : .regular))
+                .font(.system(size: 15, weight: emphasized ? .semibold : .regular, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(Color.ink)
                 .multilineTextAlignment(.trailing)
                 .contentTransition(.opacity)
         }
@@ -295,7 +299,7 @@ struct AddTaskSheet: View {
     private func defaultDurationPill(_ minutes: Int) -> some View {
         stamp(
             text: "\(minutes) min · default", symbol: "clock",
-            color: .secondary, isWarning: false, rotation: -0.8
+            color: Color.secondaryText, isWarning: false, rotation: -0.8
         )
         .accessibilityLabel(
             "Default duration \(minutes) minutes, from Settings. Type a duration to override it."
@@ -319,10 +323,10 @@ struct AddTaskSheet: View {
         let style = style(for: part)
         return HStack(spacing: 6) {
             Image(systemName: style.symbol)
-                .font(.caption2.weight(.bold))
+                .font(TypeScale.micro.weight(.bold))
             Text(style.text)
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(0.6)
+                .font(TypeScale.caption.weight(.semibold))
+                .tracking(0.8)
                 .textCase(.uppercase)
                 .lineLimit(1)
             if let range = part.range {
@@ -333,7 +337,7 @@ struct AddTaskSheet: View {
                     }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.caption2.weight(.bold))
+                        .font(TypeScale.micro.weight(.bold))
                         .frame(minWidth: 28, minHeight: 28)
                         .contentShape(Rectangle())
                 }
@@ -353,7 +357,7 @@ struct AddTaskSheet: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .strokeBorder(
                     style.color.opacity(style.isWarning ? 0.85 : 0.65),
-                    lineWidth: style.isWarning ? 1.4 : 1.1
+                    lineWidth: 1.5
                 )
         }
         .overlay {
@@ -372,10 +376,10 @@ struct AddTaskSheet: View {
     ) -> some View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.caption2.weight(.bold))
+                .font(TypeScale.micro.weight(.bold))
             Text(text)
-                .font(.caption.monospaced().weight(.semibold))
-                .tracking(0.6)
+                .font(TypeScale.caption.weight(.semibold))
+                .tracking(0.8)
                 .textCase(.uppercase)
                 .lineLimit(1)
         }
@@ -390,7 +394,7 @@ struct AddTaskSheet: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .strokeBorder(
                     color.opacity(isWarning ? 0.85 : 0.65),
-                    lineWidth: isWarning ? 1.4 : 1.1
+                    lineWidth: 1.5
                 )
         }
         .overlay {
@@ -416,23 +420,23 @@ struct AddTaskSheet: View {
                    .date(in: .current) {
                 text += " \(date.timeText)"
             }
-            return PillStyle(text: text, symbol: "calendar", color: .primary, isWarning: false)
+            return PillStyle(text: text, symbol: "calendar", color: Color.ink, isWarning: false)
         case .duration(let seconds):
             return PillStyle(
                 text: durationText(seconds), symbol: "clock",
-                color: .primary, isWarning: false
+                color: Color.ink, isWarning: false
             )
         case .priority(let priority):
             return PillStyle(
                 text: "\(priority.label) priority", symbol: "exclamationmark",
-                color: priority == .urgent ? Color.overdue : .primary,
+                color: priority == .urgent ? Color.overdue : Color.ink,
                 isWarning: false
             )
         case .project(.known(let id)):
             let project = model.project(id)
             return PillStyle(
                 text: "#\(project?.title ?? "Project")", symbol: "folder",
-                color: project.map { Color.text(hex: $0.colorHex) } ?? .primary,
+                color: project.map { Color.text(hex: $0.colorHex) } ?? Color.ink,
                 isWarning: false
             )
         case .project(.unknown(let name)):
@@ -448,7 +452,7 @@ struct AddTaskSheet: View {
                 && id == AppSettings.defaultAreaID
             return PillStyle(
                 text: "@\(category?.name ?? "Area")\(isDefault ? " · default" : "")", symbol: "tag",
-                color: category.map { Color.text(hex: $0.colorHex) } ?? .primary,
+                color: category.map { Color.text(hex: $0.colorHex) } ?? Color.ink,
                 isWarning: false
             )
         case .category(.unknown(let name)):
@@ -470,7 +474,7 @@ struct AddTaskSheet: View {
             isFocused = true
         } label: {
             Text(token)
-                .font(.subheadline.monospaced().weight(.medium))
+                .font(.system(size: 14, weight: .medium, design: .monospaced))
                 .foregroundStyle(color)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 38)
@@ -492,9 +496,9 @@ struct AddTaskSheet: View {
         guard !displayTitle(entry).isEmpty, !isSaving else { return }
         isSaving = true
         Task {
-            // If it fails, the sheet closes so that the message can appear, and nothing was saved.
-            _ = await model.add(entry)
-            dismiss()
+            // If it fails, the sheet stays with its text, and says why.
+            if await model.add(entry) { dismiss() }
+            isSaving = false
         }
     }
 }
@@ -512,7 +516,7 @@ private struct DottedLeader: View {
                 path.addLine(to: CGPoint(x: geometry.size.width, y: 0.5))
             }
             .stroke(
-                Color.secondary.opacity(0.45),
+                Color.secondaryText.opacity(0.45),
                 style: StrokeStyle(lineWidth: 1, dash: dash)
             )
         }

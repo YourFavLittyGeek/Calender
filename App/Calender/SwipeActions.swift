@@ -164,14 +164,20 @@ enum SwipeThresholds {
     /// taps and the start of a scroll are never a swipe.
     static let minimumDistance: CGFloat = 12
     /// Releasing past this runs the short action.
+    /// DEVICE-TUNE: verify 72pt on device (plan Phase 3) — short must
+    /// stay easy without firing while paging between rooms.
     static let short: CGFloat = 72
     /// Releasing past this runs the long action instead.
+    /// DEVICE-TUNE: verify 128pt on device; long (Delete/Focus) must
+    /// stay deliberate but reachable without regripping.
     static let long: CGFloat = 128
     /// How much of the extra travel past `long` the card itself shows:
     /// rubber-band resistance, never a hard cap.
     static let resistance: CGFloat = 0.35
     /// A tier is entered at its threshold and left this far below it, so
     /// the action does not flicker when the finger hovers on a boundary.
+    /// DEVICE-TUNE: verify 10pt hysteresis on device — enough to stop
+    /// flicker/haptic repeats, small enough that backing out feels live.
     static let hysteresis: CGFloat = 10
     /// Release is velocity-aware: the tier is decided by where the swipe
     /// is heading, not only where it stopped. The projection blends the
@@ -217,7 +223,17 @@ enum SwipeMotion {
 
     /// The settle animation, carrying the gesture's velocity into the
     /// spring. Reduce Motion / Reduce Animation get a short ease.
-    static func settle(reduceMotion: Bool, velocity: CGFloat = 0) -> Animation? {
+    /// Reduce Motion audit (Phase 3): settle and pop degrade to eases,
+    /// the peek and drag lift scale are suppressed, the tier icon fades
+    /// instead of scaling; the card still follows the finger 1:1 and a
+    /// committed card still slides out, because both are the direct
+    /// result of the user's own drag.
+    /// - Parameters:
+    ///   - velocity: Of the finger, in points per second.
+    ///   - distance: What is left to travel, in points, with its sign.
+    static func settle(
+        reduceMotion: Bool, velocity: CGFloat = 0, distance: CGFloat = 0
+    ) -> Animation? {
         if reduceMotion || AppSettings.reduceAnimation {
             return .easeOut(duration: 0.18)
         }
@@ -226,9 +242,12 @@ enum SwipeMotion {
         // spring can start at the finger's speed.
         let stiffness = pow(2 * Double.pi / response, 2)
         let damping = 2 * dampingFraction * sqrt(stiffness)
+        // A spring counts its speed in shares of the way it has to go,
+        // not in points.
+        let initialVelocity = abs(distance) < 1 ? 0 : Double(velocity / distance)
         return .interpolatingSpring(
             mass: 1, stiffness: stiffness, damping: damping,
-            initialVelocity: Double(velocity)
+            initialVelocity: initialVelocity
         )
     }
 
@@ -358,7 +377,7 @@ struct TodaySwipeCard<Content: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.seenSwipeHintKey) private var seenSwipeHint = false
-    private var preferences = SwipePreferences()
+    private let preferences = SwipePreferences()
 
     /// Where the card is drawn, horizontally.
     @State private var offset: CGFloat = 0
@@ -384,10 +403,11 @@ struct TodaySwipeCard<Content: View>: View {
                 // 1:1 with the finger: offset is set directly during
                 // the drag, with no animation on it, so there is no lag.
                 .offset(x: offset)
-                .scaleEffect(isDragging ? 1.01 : 1)
+                .scaleEffect(isDragging && !reduceMotion && !AppSettings.reduceAnimation ? 1.01 : 1)
+                // tokenShadow(.lifted) values, only while dragging.
                 .shadow(
-                    color: .black.opacity(isDragging ? 0.18 : 0),
-                    radius: isDragging ? 18 : 0, y: 8
+                    color: .black.opacity(isDragging ? 0.14 : 0),
+                    radius: isDragging ? 24 : 0, y: isDragging ? 10 : 0
                 )
                 .animation(SwipeMotion.settle(reduceMotion: reduceMotion), value: isDragging)
         }
@@ -451,7 +471,7 @@ struct TodaySwipeCard<Content: View>: View {
     private var actionLayer: some View {
         if let kind = currentKind, kind != .none {
             let action = currentAction
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .fill(action?.tint ?? Color.gray.opacity(0.35))
                 // The short and long colours crossfade instead of snapping.
                 .animation(.easeInOut(duration: SwipeMotion.tierCrossfade), value: kind)
@@ -460,13 +480,13 @@ struct TodaySwipeCard<Content: View>: View {
                     // the card. The name lives in VoiceOver, the menu
                     // and Settings, where there is room to read it.
                     Image(systemName: action?.swipeSymbol ?? kind.swipeSymbol)
-                        .font(.system(size: 24, weight: .light))
+                        .font(TypeScale.icon(24))
                         .foregroundStyle(.white.opacity(action == nil ? 0.75 : 1))
                         .padding(.horizontal, 22)
                         // A new tier pops in from 0.8 scale; the identity
                         // change is what replays it on every crossing.
                         .id("\(kind.rawValue)-\(tier)")
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        .transition(reduceMotion || AppSettings.reduceAnimation ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
                         .animation(SwipeMotion.pop(reduceMotion: reduceMotion), value: tier)
                         // Slight parallax with the drag, outside the pop
                         // animation so it tracks the finger directly.
@@ -566,7 +586,9 @@ struct TodaySwipeCard<Content: View>: View {
     }
 
     private func springBack(velocity: CGFloat = 0) {
-        withAnimation(SwipeMotion.settle(reduceMotion: reduceMotion, velocity: velocity)) {
+        withAnimation(SwipeMotion.settle(
+            reduceMotion: reduceMotion, velocity: velocity, distance: -offset
+        )) {
             offset = 0
         }
     }
@@ -583,8 +605,11 @@ struct TodaySwipeCard<Content: View>: View {
     ) {
         isCommitting = true
         if action.removesCard {
-            withAnimation(SwipeMotion.settle(reduceMotion: reduceMotion, velocity: velocity)) {
-                offset = direction.sign * 640
+            let target = direction.sign * 640
+            withAnimation(SwipeMotion.settle(
+                reduceMotion: reduceMotion, velocity: velocity, distance: target - offset
+            )) {
+                offset = target
             }
         } else {
             springBack(velocity: velocity)

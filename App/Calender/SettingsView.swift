@@ -11,16 +11,16 @@ import Domain
 /// Light-outline icon in a tinted rounded square.
 struct SettingsIconBadge: View {
     let systemImage: String
-    var tint: Color = .secondary
+    var tint: Color = Color.secondaryText
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.system(size: 15, weight: .light))
+            .font(TypeScale.icon(15))
             .foregroundStyle(tint)
             .frame(width: 30, height: 30)
-            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(tint.opacity(0.22), lineWidth: 0.5)
             }
             .accessibilityHidden(true)
@@ -31,12 +31,14 @@ struct SettingsIconBadge: View {
 struct SettingsRowLabel: View {
     let title: String
     let systemImage: String
-    var tint: Color = .secondary
+    var tint: Color = Color.secondaryText
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Spacing.m) {
             SettingsIconBadge(systemImage: systemImage, tint: tint)
             Text(title)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.ink)
         }
     }
 }
@@ -51,6 +53,7 @@ extension View {
             .background(Color.page)
             .listRowBackground(Color.card)
             .listRowSeparatorTint(Color.hairline)
+            .listRowInsets(EdgeInsets(top: 6, leading: Spacing.l, bottom: 6, trailing: Spacing.l))
     }
 }
 
@@ -100,7 +103,8 @@ struct SettingsView: View {
     @AppStorage(AppSettings.hapticsKey) private var haptics = true
     @AppStorage(AppSettings.reduceAnimationKey) private var reduceAnimation = false
 
-    @State private var exportURL: URL?
+    @State private var export: ExportFile?
+    @State private var isExporting = false
     @State private var confirmsResetSettings = false
     @State private var confirmsResetHints = false
     @State private var hintResetDone = false
@@ -125,20 +129,15 @@ struct SettingsView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .task { exportURL = await model.exportFile() }
-            // Errors from the manage/backup screens surface here, inside
-            // the sheet, not behind it.
-            .alert(
-                "Problem",
-                isPresented: Binding { model.problem != nil } set: {
-                    if !$0 { model.problem = nil }
-                }
-            ) {
-                Button("OK") { model.problem = nil }
-            } message: {
-                Text(model.problem ?? "")
-            }
         }
+        .sheet(item: $export, onDismiss: { model.removeExportFile() }) { export in
+            ShareSheet(url: export.url)
+                .presentationDetents([.medium, .large])
+                .ignoresSafeArea()
+        }
+        // Problems and Undo from the manage and backup screens show here,
+        // inside the sheet, not behind it.
+        .feedbackHost()
     }
 
     // MARK: 1 General
@@ -169,7 +168,7 @@ struct SettingsView: View {
             Toggle(isOn: $haptics) { SettingsRowLabel(title: "Haptics", systemImage: "waveform", tint: .pink) }
             Toggle(isOn: $reduceAnimation) { SettingsRowLabel(title: "Reduce animation", systemImage: "tortoise", tint: .green) }
         } header: {
-            Text("General")
+            Text("General").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
             Text("Appearance and card density apply at once. The start room applies on next launch. Reduce animation calms the app's own springs and page flips, on top of iOS Reduce Motion. Time and date formats, language, Dynamic Type, VoiceOver, Reduce Motion and Increase Contrast follow iOS, so they are not settings here.")
         }
@@ -222,7 +221,7 @@ struct SettingsView: View {
             }
             Toggle(isOn: $conflictWarnings) { SettingsRowLabel(title: "Conflict warnings in quick capture", systemImage: "exclamationmark.triangle", tint: .orange) }
         } header: {
-            Text("Today & Capture")
+            Text("Today & Capture").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
             Text("The completed section setting applies next time Today opens. Auto-archive runs when the app opens and when you return to it. The default duration and area appear as pills in quick capture; typing a duration or an @Area overrides them. Conflict warnings cover overlaps and times outside working hours; unknown #Project and @Area names always warn, because they change what gets saved. Deleting always goes to Trash with Undo — there is no confirmation setting.")
         }
@@ -272,7 +271,7 @@ struct SettingsView: View {
                 SettingsRowLabel(title: "Buffer between blocks", systemImage: "arrow.left.and.right", tint: .teal)
             }
         } header: {
-            Text("Calendar & Scheduling")
+            Text("Calendar & Scheduling").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
             Text("The default mode applies next time the app opens. A buffer hides suggested slots that would sit closer than that to an existing block or event.")
         }
@@ -310,7 +309,7 @@ struct SettingsView: View {
                 detail: "There is no sound yet; the timer ends silently."
             )
         } header: {
-            Text("Focus")
+            Text("Focus").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         }
     }
 
@@ -335,7 +334,7 @@ struct SettingsView: View {
                 SettingsRowLabel(title: "New project progress", systemImage: "chart.bar", tint: .teal)
             }
         } header: {
-            Text("Areas & Projects")
+            Text("Areas & Projects").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
             Text("New projects count progress this way; each project can be changed in Manage Projects.")
         }
@@ -346,25 +345,31 @@ struct SettingsView: View {
     private var dataAndBackup: some View {
         Section {
             LabeledContent {
-                Text(model.newestBackup?.text ?? "None yet").foregroundStyle(.secondary)
+                Text(model.newestBackup?.text ?? "None yet").font(TypeScale.subhead).foregroundStyle(Color.secondaryText).monospacedDigit()
             } label: {
                 SettingsRowLabel(title: "Newest backup", systemImage: "clock.arrow.circlepath", tint: .blue)
             }
             NavigationLink { BackupRestoreScreen() } label: {
                 SettingsRowLabel(title: "Backups and Restore", systemImage: "arrow.counterclockwise.circle", tint: .blue)
             }
-            if let exportURL {
-                ShareLink(item: exportURL) { SettingsRowLabel(title: "Export Data (JSON)", systemImage: "square.and.arrow.up", tint: .green) }
-            } else {
-                LabeledContent {
-                    Text("Preparing…").foregroundStyle(.secondary)
-                } label: {
-                    SettingsRowLabel(title: "Export Data (JSON)", systemImage: "square.and.arrow.up", tint: .green)
+            // The file holds everything and is not encrypted, so it is
+            // written only when asked for, and removed after sharing.
+            Button {
+                isExporting = true
+                Task {
+                    export = await model.exportFile().map(ExportFile.init)
+                    isExporting = false
                 }
+            } label: {
+                SettingsRowLabel(
+                    title: isExporting ? "Preparing…" : "Export Data (JSON)",
+                    systemImage: "square.and.arrow.up", tint: .green
+                )
             }
+            .disabled(isExporting)
             NotBuiltRow(
                 title: "Import Data",
-                systemImage: "square.and.arrow.down", tint: .gray,
+                systemImage: "square.and.arrow.down", tint: Color.secondaryText,
                 detail: "Export works; importing an export back in is not built yet. Restoring a backup is the way back today."
             )
             Picker(selection: $trashKeepDays) {
@@ -373,13 +378,13 @@ struct SettingsView: View {
                 Text("90 days").tag(90)
                 Text("Never delete").tag(0)
             } label: {
-                SettingsRowLabel(title: "Keep deleted items in Trash", systemImage: "trash", tint: .gray)
+                SettingsRowLabel(title: "Keep deleted items in Trash", systemImage: "trash", tint: Color.secondaryText)
             }
             .onChange(of: trashKeepDays) { _, _ in
                 Task { await model.applyTrashRetention() }
             }
             LabeledContent {
-                Text(model.storageUsedText).foregroundStyle(.secondary)
+                Text(model.storageUsedText).font(TypeScale.subhead).foregroundStyle(Color.secondaryText).monospacedDigit()
             } label: {
                 SettingsRowLabel(title: "Storage used", systemImage: "internaldrive", tint: .indigo)
             }
@@ -389,7 +394,7 @@ struct SettingsView: View {
                 detail: "Not built yet, on purpose: deleting everything needs a careful, complete implementation. Deleting the app removes its data and backups from this iPhone."
             )
         } header: {
-            Text("Data & Backup")
+            Text("Data & Backup").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
             Text("Backups are made once a day when you use the app and live on this iPhone only. Export contains every record, including archived and deleted ones, but not history. A shorter Trash time applies to new deletions; it never brings an existing removal forward.")
         }
@@ -400,38 +405,42 @@ struct SettingsView: View {
     private var comingLater: some View {
         Section {
             HStack(spacing: 8) {
-                SettingsIconBadge(systemImage: "bell", tint: .gray)
+                SettingsIconBadge(systemImage: "bell", tint: Color.secondaryText)
                 Text("Notifications")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.micro)
+                    .tracking(0.8)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.secondaryText)
             }
             NotBuiltRow(title: "Morning planning",
-                systemImage: "sunrise", tint: .gray, value: "Off")
+                systemImage: "sunrise", tint: Color.secondaryText, value: "Off")
             NotBuiltRow(title: "Evening review",
-                systemImage: "sunset", tint: .gray, value: "Off")
+                systemImage: "sunset", tint: Color.secondaryText, value: "Off")
             NotBuiltRow(title: "Deadline reminder",
-                systemImage: "bell.badge", tint: .gray, value: "1 hour before")
+                systemImage: "bell.badge", tint: Color.secondaryText, value: "1 hour before")
             NotBuiltRow(title: "Routine reminders",
-                systemImage: "repeat", tint: .gray, value: "On")
+                systemImage: "repeat", tint: Color.secondaryText, value: "On")
             NotBuiltRow(title: "Badge",
-                systemImage: "app.badge", tint: .gray, value: "Off")
+                systemImage: "app.badge", tint: Color.secondaryText, value: "Off")
             HStack(spacing: 8) {
-                SettingsIconBadge(systemImage: "calendar", tint: .gray)
+                SettingsIconBadge(systemImage: "calendar", tint: Color.secondaryText)
                 Text("Apple Calendar")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.micro)
+                    .tracking(0.8)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.secondaryText)
             }
             NotBuiltRow(
                 title: "Apple Calendar",
-                systemImage: "calendar", tint: .gray,
+                systemImage: "calendar", tint: Color.secondaryText,
                 detail: "Showing your iPhone calendars here is not built yet. Events in the calendar today are the app's own records."
             )
             NotBuiltRow(title: "Calendars shown",
-                systemImage: "eye", tint: .gray, value: "None")
+                systemImage: "eye", tint: Color.secondaryText, value: "None")
             NotBuiltRow(title: "Sync direction",
-                systemImage: "arrow.triangle.2.circlepath", tint: .gray, value: "Read-only")
+                systemImage: "arrow.triangle.2.circlepath", tint: Color.secondaryText, value: "Read-only")
         } header: {
-            Text("Coming Later")
+            Text("Coming Later").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
             Text("Reminders and Apple Calendar access are not built yet, so nothing here can be changed: the app sends no notifications, and the values shown are the planned defaults. Calender is local-first — no account, no sign-in, no cloud sync — and Apple Calendar access, when built, will start read-only. These move up when built.")
         }
@@ -442,9 +451,9 @@ struct SettingsView: View {
     private var aboutAndAdvanced: some View {
         Section {
             LabeledContent {
-                Text(versionText).foregroundStyle(.secondary)
+                Text(versionText).font(TypeScale.subhead).foregroundStyle(Color.secondaryText).monospacedDigit()
             } label: {
-                SettingsRowLabel(title: "Version", systemImage: "info.circle", tint: .gray)
+                SettingsRowLabel(title: "Version", systemImage: "info.circle", tint: Color.secondaryText)
             }
             NavigationLink { SpeedTestView() } label: {
                 SettingsRowLabel(title: "Speed Test", systemImage: "gauge", tint: .orange)
@@ -461,8 +470,8 @@ struct SettingsView: View {
             }
             if hintResetDone {
                 Text("The first card in Today will nudge left once, showing the swipe.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
             }
             Button(role: .destructive) {
                 confirmsResetHints = true
@@ -475,7 +484,7 @@ struct SettingsView: View {
                 SettingsRowLabel(title: "Reset All Settings", systemImage: "arrow.counterclockwise.circle", tint: .red)
             }
         } header: {
-            Text("About & Advanced")
+            Text("About & Advanced").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
             Text("Diagnostics contain counts and versions only, never task titles. Resetting settings returns every preference, swipe actions included, to its default; your data and backups are untouched.")
         }
@@ -513,6 +522,23 @@ struct SettingsView: View {
     }
 }
 
+private struct ExportFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The system's share sheet for a file that exists only after a tap.
+/// `ShareLink` would need the file before.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
 private struct SpeedTestView: View {
     @State private var results: [SpeedTest.Result] = []
     @State private var isRunning = false
@@ -532,19 +558,19 @@ private struct SpeedTestView: View {
                 Text("Uses 10,000 invented tasks in a separate place and removes them afterwards. Your own tasks are not touched. Takes up to a minute.")
             }
             if !SpeedTest.isOptimized {
-                Text("This is a test build. It is much slower than the real app, so the results do not count.").foregroundStyle(.secondary)
+                Text("This is a test build. It is much slower than the real app, so the results do not count.").font(TypeScale.subhead).foregroundStyle(Color.secondaryText)
             }
             if let problem { Text(problem) }
             if !results.isEmpty {
                 Section("Results") {
                     ForEach(results) { result in
                         LabeledContent {
-                            Text(value(result)).monospacedDigit()
+                            Text(value(result)).font(TypeScale.subhead).foregroundStyle(Color.secondaryText).monospacedDigit()
                         } label: {
-                            Text(result.name)
+                            Text(result.name).font(TypeScale.body).foregroundStyle(Color.ink)
                             if let limit = result.limit {
                                 Text(result.isWithinLimit ? "Within the limit of \(Int(limit)) ms" : "Over the limit of \(Int(limit)) ms")
-                                    .foregroundStyle(result.isWithinLimit ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.overdue))
+                                    .foregroundStyle(result.isWithinLimit ? AnyShapeStyle(Color.secondaryText) : AnyShapeStyle(Color.overdue))
                             }
                         }
                     }
@@ -582,8 +608,8 @@ private struct AcknowledgementsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("GRDB").font(.headline)
-                Text(license).font(.footnote).textSelection(.enabled)
+                Text("GRDB").font(TypeScale.headline).foregroundStyle(Color.ink)
+                Text(license).font(TypeScale.subhead).foregroundStyle(Color.ink).textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
@@ -614,8 +640,8 @@ struct SwipeSettingsView: View {
         List {
             Section {
                 Text("Swipe a card in Today and let go: a short swipe does one thing, a longer swipe does another. Nothing is revealed to tap, and letting go early does nothing.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
             }
 
             directionSection(.left, short: $leftShort, long: $leftLong)
@@ -627,7 +653,7 @@ struct SwipeSettingsView: View {
                         "Delete is on a short swipe, which is easy to trigger by accident — including while paging between rooms. It goes to Trash and offers Undo, but a long swipe is the safer place for it.",
                         systemImage: "exclamationmark.triangle"
                     )
-                    .font(.subheadline)
+                    .font(TypeScale.subhead)
                     .foregroundStyle(Color.overdue)
                 }
             }
@@ -678,13 +704,15 @@ struct SwipeSettingsView: View {
         return HStack(spacing: 10) {
             SettingsIconBadge(
                 systemImage: direction == .left ? "arrow.left" : "arrow.right",
-                tint: .secondary
+                tint: Color.secondaryText
             )
             Text(tier.title)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.ink)
                 .frame(width: 96, alignment: .leading)
             Image(systemName: "arrow.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(TypeScale.caption.weight(.semibold))
+                .foregroundStyle(Color.secondaryText)
                 .accessibilityHidden(true)
             Picker(tier.title, selection: selection) {
                 ForEach(SwipeActionKind.allCases) { option in
@@ -693,7 +721,7 @@ struct SwipeSettingsView: View {
                 }
             }
             .labelsHidden()
-            .tint(kind == .none ? .secondary : kind.tint)
+            .tint(kind == .none ? Color.secondaryText : kind.tint)
             Spacer(minLength: 0)
         }
         .frame(minHeight: 44)

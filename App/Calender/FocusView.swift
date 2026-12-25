@@ -40,13 +40,13 @@ struct FocusOverlay: View {
             let progress = session.plannedDuration > 0
                 ? min(1, focused / session.plannedDuration) : 0
 
-            VStack(spacing: 28) {
+            VStack(spacing: Spacing.section) {
                 HStack {
                     Button {
                         minimize()
                     } label: {
                         Image(systemName: "chevron.down")
-                            .font(.body.weight(.semibold))
+                            .font(TypeScale.body.weight(.semibold))
                             .foregroundStyle(Self.warmWhite)
                             .frame(width: 44, height: 44)
                             .background(.ultraThinMaterial, in: Circle())
@@ -71,7 +71,7 @@ struct FocusOverlay: View {
                         // centered frame keeps the numerals from shifting
                         // as digits change width.
                         Text(timeText(remaining))
-                            .font(.custom("Didot", size: 76, relativeTo: .largeTitle))
+                            .font(TypeScale.display(76))
                             .monospacedDigit()
                             .foregroundStyle(Self.warmWhite)
                             .lineLimit(1)
@@ -79,8 +79,8 @@ struct FocusOverlay: View {
                             .frame(width: 230)
                             .contentTransition(.numericText(value: remaining))
                         Text(remaining > 0 ? "remaining" : "planned time done")
-                            .font(.caption.monospaced().weight(.semibold))
-                            .tracking(2.2)
+                            .font(TypeScale.micro)
+                            .tracking(1.4)
                             .textCase(.uppercase)
                             .foregroundStyle(Self.lamp.opacity(0.85))
                     }
@@ -91,18 +91,18 @@ struct FocusOverlay: View {
 
                 VStack(spacing: 6) {
                     Text(taskTitle)
-                        .font(.title3.weight(.semibold))
+                        .font(TypeScale.title)
                         .foregroundStyle(Self.warmWhite)
                         .multilineTextAlignment(.center)
                     Text("\(durationText(session.plannedDuration)) planned · \(durationText(focused)) focused")
-                        .font(.subheadline.monospaced())
+                        .font(.system(size: 14, design: .monospaced))
                         .foregroundStyle(Color.white.opacity(0.60))
                         .monospacedDigit()
                 }
 
                 Spacer(minLength: 0)
 
-                HStack(spacing: 12) {
+                HStack(spacing: Spacing.m) {
                     if session.isPaused {
                         focusButton("Resume", symbol: "play.fill", prominent: true) {
                             Task { await model.focus(.resume) }
@@ -127,8 +127,8 @@ struct FocusOverlay: View {
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
+            .padding(.horizontal, Spacing.xxl)
+            .padding(.vertical, Spacing.xl)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { roomBackground }
         }
@@ -174,7 +174,7 @@ struct FocusOverlay: View {
             Circle()
                 .fill(RadialGradient(
                     colors: [
-                        Self.lamp.opacity(0.42),
+                        Self.lamp.opacity(0.35),
                         Self.lamp.opacity(0.14),
                         Color.clear,
                     ],
@@ -210,7 +210,7 @@ struct FocusOverlay: View {
                     style: StrokeStyle(lineWidth: 3, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-                .shadow(color: Self.lamp.opacity(0.55), radius: 6)
+                .shadow(color: Self.lamp.opacity(0.35), radius: 6)
                 .animation(Motion.number(reduceMotion: reduceMotion), value: progress)
         }
         .frame(width: 272, height: 272)
@@ -223,20 +223,20 @@ struct FocusOverlay: View {
                 .fill(session.isPaused ? Color.white.opacity(0.45) : Self.lamp)
                 .frame(width: 7, height: 7)
                 .shadow(
-                    color: session.isPaused ? Color.clear : Self.lamp.opacity(0.8),
+                    color: session.isPaused ? Color.clear : Self.lamp.opacity(0.35),
                     radius: 5
                 )
             Image(systemName: session.isPaused ? "pause.fill" : "timer")
-                .font(.caption2.weight(.semibold))
+                .font(TypeScale.micro)
             Text(session.isPaused ? "Paused" : "Focusing")
-                .font(.caption.weight(.medium))
+                .font(TypeScale.caption)
                 .lineLimit(1)
         }
         .foregroundStyle(Color.white.opacity(0.85))
         .padding(.horizontal, 11)
         .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay { Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1) }
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1) }
     }
 
     private var glowColor: Color {
@@ -256,23 +256,23 @@ struct FocusOverlay: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: symbol).font(.subheadline.weight(.semibold))
+                Image(systemName: symbol).font(TypeScale.icon(16))
                 Text(title)
-                    .font(.body.weight(.semibold))
+                    .font(TypeScale.body.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
             .foregroundStyle(Self.warmWhite)
             .padding(.horizontal, 18)
             .frame(minHeight: 52)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             .overlay {
-                Capsule().fill(
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(
                     prominent ? Self.lamp.opacity(0.30) : Color.white.opacity(0.05)
                 )
             }
             .overlay {
-                Capsule().strokeBorder(
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(
                     Color.white.opacity(prominent ? 0.45 : 0.18), lineWidth: 1
                 )
             }
@@ -280,7 +280,7 @@ struct FocusOverlay: View {
                 color: prominent ? Self.lamp.opacity(0.35) : Color.black.opacity(0.30),
                 radius: 12, x: 0, y: 4
             )
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -312,38 +312,38 @@ struct FocusPill: View {
                     .fill(session.isPaused ? Color.white.opacity(0.45) : Self.lamp)
                     .frame(width: 8, height: 8)
                     .shadow(
-                        color: session.isPaused ? Color.clear : Self.lamp.opacity(0.9),
+                        color: session.isPaused ? Color.clear : Self.lamp.opacity(0.35),
                         radius: 6
                     )
                     .scaleEffect(pulsing && !session.isPaused ? 1.35 : 1)
                     .opacity(pulsing && !session.isPaused ? 0.60 : 1)
                 Text(model.taskRow(session.taskID)?.task.title ?? "Focus")
-                    .font(.subheadline.weight(.medium))
+                    .font(TypeScale.subhead)
                     .foregroundStyle(Self.warmWhite)
                     .lineLimit(1)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     // Didot, as on the overlay; system font substitutes
                     // if it is ever unavailable.
                     Text(timeText(session.remaining(at: context.date)))
-                        .font(.custom("Didot", size: 19, relativeTo: .subheadline))
+                        .font(TypeScale.display(19))
                         .monospacedDigit()
                         .foregroundStyle(Self.warmWhite)
                         .contentTransition(.numericText(value: session.remaining(at: context.date)))
                 }
                 Image(systemName: session.isPaused ? "pause.fill" : "timer")
-                    .font(.caption.weight(.semibold))
+                    .font(TypeScale.caption.weight(.semibold))
                     .foregroundStyle(Color.white.opacity(0.65))
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 48)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             .overlay {
-                Capsule().fill(Color.black.opacity(0.45))
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Color.black.opacity(0.45))
             }
-            .overlay { Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 1) }
+            .overlay { RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Color.white.opacity(0.20), lineWidth: 1) }
             .shadow(color: Self.lamp.opacity(0.22), radius: 14, x: 0, y: 6)
             .shadow(color: .black.opacity(0.30), radius: 10, x: 0, y: 4)
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .environment(\.colorScheme, .dark)
