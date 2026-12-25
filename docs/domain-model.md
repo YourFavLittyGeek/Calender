@@ -26,7 +26,7 @@ Large binary files are **not** stored inside task or project records. `Attachmen
 
 ## Activity History
 
-`ActivityLogEntry` records lightweight audit metadata (`entityType`, `entityID`, `action`, `summary`, `actor`, `timestamp`). It is attached to source entities by ID rather than implementing full event sourcing. Operations that should generate entries in Phase 2+: task/project creation, status changes, completion/archiving, dependency edits, approved AI/automation changes, and calendar sync conflicts.
+`ActivityLogEntry` records lightweight audit metadata (`entityType`, `entityID`, `action`, `summary`, `actor`, `timestamp`). It is attached to source entities by ID rather than implementing full event sourcing. Past pauses and past resumes already return an entry. Operations that should generate entries in Phase 2+: task/project creation, status changes, completion/archiving, dependency edits, approved AI/automation changes, and calendar sync conflicts.
 
 ## Schedule History
 
@@ -40,8 +40,41 @@ A `Routine` and a repeating `TaskItem` follow the same rules, through the `Repea
 - **A day before today is refused** (`scheduleChangeInPast`), because it would rewrite what happened.
 - The rule's start must be on or after `effectiveFrom`.
 - If another change is already planned for that day or later, the change is refused (`conflictingScheduleChange`) unless `replacingUpcoming` is true. Only versions that have not begun can be replaced.
-- `occurrenceLimit`, `end` and intervals count within one version.
+- `end` and intervals count within one version. `occurrenceLimit` counts for the whole [series](#series-and-occurrence-limits).
 - `.custom` rules cannot be chosen, only kept from older data. History after such a version can still be read.
+
+### Changing the schedule today
+
+`scheduleChangeStart` tells when a change would begin, and why:
+
+| Situation | The new schedule begins |
+|---|---|
+| Something was already completed today, whether planned for today or moved to it | **Tomorrow.** Today stays with the old schedule, even if it is undone later |
+| Today is still open | **Today.** Today's open occurrence is replaced by what the new schedule has today, which may be nothing |
+| A later day was chosen | On that day. Until then, including today, the old schedule applies |
+
+If the new schedule begins tomorrow, its rule may still have today as its start. This keeps the rhythm: "every Monday", chosen on a Monday, stays on Mondays.
+
+### Previewing a change
+
+`RecurrenceEngine.preview(from:to:asOf:)` compares an item with a changed copy. It shows the first day of the new schedule, today's occurrences, the streak and each series, before and after. The interface must show it before the user confirms a schedule change, a new series or a past pause. To confirm, save the copy.
+
+### Series and occurrence limits
+
+| Term | Meaning | In code |
+|---|---|---|
+| Schedule version | One rule and the days it applies to | `ScheduleVersion` |
+| Series | Consecutive versions that count together | `RecurrenceSeries` |
+| Total limit | How many occurrences the whole series can have | `RecurrenceSeries.occurrenceLimit` |
+| Completed | Done, also ahead of time or on a paused day | `SeriesProgress.completed` |
+| Remaining | The limit minus completed, skipped, missed and paused ones | `SeriesProgress.remaining` |
+
+- `changeSchedule` and `stopRepeating` continue the series and its count. With a limit of 10 and 6 completed, 4 remain after any number of changes.
+- Every planned occurrence uses one place, including skipped, missed and paused ones. Moving uses none extra.
+- An occurrence that stays with an old version on a day of the new one counts once.
+- The limit cannot be changed by `changeSchedule` (`occurrenceLimitBelongsToSeries`). Leave it empty in the new rule to keep it.
+- **`startNewSeries` starts counting again at zero**, with the new rule's own limit or none. What was done, and the streak, are kept. What was left of the old limit is given up.
+- Under an older `.custom` rule only completed occurrences are known, so only those are counted.
 
 ### Which version an occurrence belongs to
 
@@ -63,9 +96,16 @@ Older `completionHistory` has no occurrence to tie to a version. A change that c
 - For a moved occurrence, the day it was moved to is what counts.
 - An occurrence completed on a paused day stays visible with `isPaused`, and does not count toward the streak.
 - Overlapping pauses are refused, never combined. Pauses can directly follow each other.
-- A pause cannot begin before today, and `resume` cannot be backdated. Skip single past days instead.
 - `resume(on:)` makes that day active again and keeps the earlier part of the pause on record.
 - Paused days still count toward `occurrenceLimit`, like skipped ones.
+
+**Past pauses.** A pause can also be recorded afterwards.
+
+- `pause` and `resume` refuse a day before today (`pauseInPast`). `confirmPastPause` and `confirmPastResume` accept it. Call them only after the user has seen the preview and agreed.
+- Occurrence records, completion times and schedule versions do not change. Only the streak and what counts as missed are calculated anew.
+- A past pause can join two parts of a streak. It can also shorten one, because a day completed within it no longer counts.
+- Both return an `ActivityLogEntry`, which must be saved together with the item. It names the days and when they were recorded.
+- `confirmPastResume` corrects a mistake: it ends a past pause earlier, or removes it if that is its first day. The log entry keeps the original days.
 
 ### Operations
 
@@ -75,11 +115,15 @@ Older `completionHistory` has no occurrence to tie to a version. A change that c
 | `skipOccurrence` | Leaves one out |
 | `moveOccurrence` | Moves one to another day or time |
 | `undoOccurrence` | Undoes the last of these. A moved occurrence that was then completed or skipped is still moved; undoing again returns it to its original day |
-| `stopRepeating` | Ends the series. The given day, by default today, is the first without occurrences |
+| `changeSchedule` | Uses another rule from a day on. The series and its count go on |
+| `startNewSeries` | The same, but counting starts again |
+| `stopRepeating` | Ends the repetition. The given day, by default today, is the first without occurrences. A later `changeSchedule` continues the series |
+| `pause`, `resume` | From today on |
+| `confirmPastPause`, `confirmPastResume` | For past days, after confirmation |
 | `TaskItem.complete` | Completes the whole task. Refused while it repeats |
 
 - A completed or skipped occurrence must be undone before another action, so that nothing is lost unnoticed.
-- After an undo, the schedule in effect on that day decides what is there.
+- After an undo, the schedule in effect on that day decides what is there. If the change began the day after, that is the old schedule.
 - An operation that is refused changes nothing.
 - These operations cannot tell whether the rule produces a given day. Use days from `RecurrenceEngine.occurrences`. A record for any other day has no effect.
 - A series whose `end` has passed must still be stopped before the task can be completed.
@@ -100,7 +144,7 @@ Older `completionHistory` has no occurrence to tie to a version. A change that c
   - `.lastDay`, the 28th to 31st.
   - `.lastBusinessDay`, the last Monday-to-Friday day. This differs from the last Friday, and ignores public holidays.
 - **`selectedWeekdays`** with an interval above 1 counts calendar weeks from `RecurrenceEngine.firstWeekday` (default Monday). At least one weekday is required.
-- **Skipped occurrences** still count toward `occurrenceLimit`, as `COUNT` does in RFC 5545.
+- **Skipped occurrences** still count toward `occurrenceLimit`, as `COUNT` does in RFC 5545. Schedule changes continue the count.
 - **Limits are explicit.** Asking for more than `maximumOccurrences` (default 10,000) throws `recurrenceExpansionLimitExceeded`. A rule's age costs nothing.
 - **`.custom` is reserved.** It can be stored and round-trips unchanged, but expanding it throws `unsupportedCustomRecurrence`.
 
