@@ -56,8 +56,8 @@ final class SchedulingPropertyTests: XCTestCase {
             }
 
             let windows = engine.workingWindows(within: range, rules: rules)
-            let busy = engine.busyIntervals(within: range, events: events, workBlocks: blocks)
-            let free = engine.availableSlots(within: range, workingHours: rules, events: events, workBlocks: blocks)
+            let busy = try engine.busyIntervals(within: range, events: events, workBlocks: blocks)
+            let free = try engine.availableSlots(within: range, workingHours: rules, events: events, workBlocks: blocks)
             for list in [windows, busy, free] {
                 for (earlier, later) in zip(list, list.dropFirst()) {
                     XCTAssertLessThanOrEqual(earlier.end, later.start, "seed \(seed) \(zone)")
@@ -81,7 +81,7 @@ final class SchedulingPropertyTests: XCTestCase {
             for suggestion in suggestions {
                 XCTAssertEqual(suggestion.interval.duration, duration, accuracy: 0.001)
                 XCTAssertTrue(free.contains { $0.start <= suggestion.interval.start && suggestion.interval.end <= $0.end })
-                XCTAssertTrue(engine.conflicts(for: suggestion.interval, events: events, workBlocks: blocks).isEmpty)
+                XCTAssertTrue(try engine.conflicts(for: suggestion.interval, events: events, workBlocks: blocks).isEmpty)
             }
         }
     }

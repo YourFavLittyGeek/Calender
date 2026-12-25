@@ -1,13 +1,19 @@
 import Foundation
 
 public extension CodingUserInfoKey {
-    /// `TimeZone` used to interpret payloads written before local days existed, when all-day deadlines and
-    /// recurrence dates were stored as instants. Decoding falls back to the current time zone.
+    /// The `TimeZone` in which older data was written. Needed when it holds an instant that stands for a local day, such
+    /// as an all-day deadline. Decoding such a value without it throws `DomainError.legacyTimeZoneRequired`, because
+    /// the device's own time zone may differ and must not be used unnoticed.
     static let legacyTimeZone = CodingUserInfoKey(rawValue: "domain.legacyTimeZone")!
 }
 
 extension Decoder {
-    var legacyTimeZone: TimeZone { userInfo[.legacyTimeZone] as? TimeZone ?? .current }
+    func legacyTimeZone(for field: String) throws -> TimeZone {
+        guard let timeZone = userInfo[.legacyTimeZone] as? TimeZone else {
+            throw DomainError.legacyTimeZoneRequired(field: field)
+        }
+        return timeZone
+    }
 }
 
 /// A Gregorian calendar date with no time or time zone, such as "5 January 2026".

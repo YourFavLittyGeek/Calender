@@ -45,11 +45,11 @@ extension Deadline: Codable {
         if let day = try container.decodeIfPresent(LocalDay.self, forKey: .dueDay) {
             self.init(due: .day(day), isHard: isHard)
         } else {
+            let date = try container.decode(Date.self, forKey: .dueDate)
+            let isAllDay = try container.decode(Bool.self, forKey: .isAllDay)
             self.init(
-                dueDate: try container.decode(Date.self, forKey: .dueDate),
-                isAllDay: try container.decode(Bool.self, forKey: .isAllDay),
-                isHard: isHard,
-                timeZone: decoder.legacyTimeZone
+                due: isAllDay ? .day(LocalDay(containing: date, in: try decoder.legacyTimeZone(for: "dueDate"))) : .moment(date),
+                isHard: isHard
             )
         }
     }
@@ -175,6 +175,12 @@ public struct Category: Identifiable, Equatable, Sendable {
     public func validate() throws {
         try Validation.title(name)
     }
+
+    /// See `Validation`: stricter than `validate()`. Call it before saving.
+    public func validateForSaving() throws {
+        try validate()
+        try Validation.color(colorHex)
+    }
 }
 
 extension Category: Codable {
@@ -212,11 +218,15 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
     public var parentTaskID: UUID?
     public var deadline: Deadline?
     public var estimatedDuration: TimeInterval?
-    public var recurrenceRule: RecurrenceRule?
-    /// First occurrence, in local wall-clock time. Needed to expand `recurrenceRule`.
-    public var recurrenceStart: LocalDateTime?
+    /// The first schedule. Later ones are in `scheduleChanges`; use `schedule` to find the one for a day.
+    public package(set) var recurrenceRule: RecurrenceRule?
+    /// First occurrence, in local wall-clock time. Missing only in data from Phase 1; see `startRepeating`.
+    public package(set) var recurrenceStart: LocalDateTime?
+    /// Schedules after the first one, oldest first.
+    public private(set) var scheduleChanges: [ScheduleVersion]
+    public private(set) var pauses: [PausePeriod]
     /// Completed, skipped and moved occurrences, identified by their original day.
-    public var exceptions: [RecurrenceException]
+    public package(set) var exceptions: [RecurrenceException]
     public var attachments: [AttachmentReference]
     public var sensitivity: SensitivityLevel
     public var sortOrder: Int
@@ -240,6 +250,8 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
         estimatedDuration: TimeInterval? = nil,
         recurrenceRule: RecurrenceRule? = nil,
         recurrenceStart: LocalDateTime? = nil,
+        scheduleChanges: [ScheduleVersion] = [],
+        pauses: [PausePeriod] = [],
         exceptions: [RecurrenceException] = [],
         attachments: [AttachmentReference] = [],
         sensitivity: SensitivityLevel = .standard,
@@ -262,6 +274,8 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
         self.estimatedDuration = estimatedDuration
         self.recurrenceRule = recurrenceRule
         self.recurrenceStart = recurrenceStart
+        self.scheduleChanges = scheduleChanges
+        self.pauses = pauses
         self.exceptions = exceptions
         self.attachments = attachments
         self.sensitivity = sensitivity
@@ -284,7 +298,11 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
     }
 
     /// Keeps the first completion time if the task was already completed.
-    public mutating func complete(at date: Date) {
+    /// Refused while the task repeats: use `completeOccurrence` for one day, or `stopRepeating` first.
+    public mutating func complete(at date: Date, today: LocalDay) throws {
+        if schedule?.repeats(onOrAfter: today) ?? false {
+            throw DomainError.cannotCompleteRepeatingTask(taskID: id)
+        }
         completedAt = isCompleted ? completedAt ?? date : date
         status = .completed
         updatedAt = date
@@ -313,16 +331,75 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
         try Validation.title(title)
         try Validation.duration(estimatedDuration)
         try recurrenceRule?.validate()
+        try schedule?.validate()
+        if schedule == nil, !scheduleChanges.isEmpty || !pauses.isEmpty { throw DomainError.invalidScheduleHistory }
         try exceptions.forEach { try $0.validate() }
         if parentTaskID == id { throw DomainError.selfParent(taskID: id) }
+    }
+
+    /// See `Validation`: stricter than `validate()`. Call it before saving.
+    public func validateForSaving() throws {
+        try validate()
+        try recurrenceRule?.validateForSaving()
+        if recurrenceRule != nil, recurrenceStart == nil { throw DomainError.missingRecurrenceStart(taskID: id) }
+        if completedAt != nil, !isCompleted { throw DomainError.completionTimeWithoutCompletion(id: id) }
+        if isCompleted, schedule?.versions.last?.plan != nil { throw DomainError.cannotCompleteRepeatingTask(taskID: id) }
+        try validateRecords()
+    }
+}
+
+extension TaskItem: RepeatingItem {
+    /// Nil if the task does not repeat, or has a rule from Phase 1 without a start.
+    public var schedule: RecurrenceSchedule? {
+        guard let recurrenceRule, let recurrenceStart else { return nil }
+        let plan = RecurrencePlan(start: recurrenceStart, rule: recurrenceRule)
+        let first = ScheduleVersion(id: id, effectiveFrom: recurrenceStart.day, plan: plan)
+        return RecurrenceSchedule(versions: [first] + scheduleChanges, pauses: pauses)
+    }
+
+    /// Makes an ordinary task repeat, or gives a rule from Phase 1 its missing start.
+    public mutating func startRepeating(_ rule: RecurrenceRule, start: LocalDateTime, at date: Date) throws {
+        guard schedule == nil else { throw DomainError.alreadyRepeating(id: id) }
+        try rule.validateForSaving()
+        if rule.frequency == .custom { throw DomainError.unsupportedCustomRecurrence(key: rule.customRuleKey) }
+        if isCompleted { throw DomainError.cannotCompleteRepeatingTask(taskID: id) }
+        recurrenceRule = rule
+        recurrenceStart = start
+        updatedAt = date
+    }
+
+    public mutating func updateRecurrence(at date: Date, _ change: (inout RecurrenceState) throws -> Void) throws {
+        guard let schedule else {
+            throw recurrenceRule == nil ? DomainError.notRepeating(id: id) : .missingRecurrenceStart(taskID: id)
+        }
+        var state = RecurrenceState(schedule: schedule, records: exceptions, undatedCompletions: [])
+        try change(&state)
+        store(state.schedule)
+        exceptions = state.records
+        updatedAt = date
+    }
+
+    /// See `Routine.convertLegacyRecurrenceEnd(writtenIn:)`. Does nothing without a `recurrenceStart`, which the
+    /// conversion needs.
+    public mutating func convertLegacyRecurrenceEnd(writtenIn timeZone: TimeZone) {
+        guard var schedule else { return }
+        schedule.convertLegacyEnds(writtenIn: timeZone)
+        store(schedule)
+    }
+
+    private mutating func store(_ schedule: RecurrenceSchedule) {
+        recurrenceRule = schedule.versions[0].plan?.rule
+        recurrenceStart = schedule.versions[0].plan?.start
+        scheduleChanges = Array(schedule.versions.dropFirst())
+        pauses = schedule.pauses
     }
 }
 
 extension TaskItem: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, notes, status, priority, categoryID, projectID, parentTaskID, deadline,
-            estimatedDuration, recurrenceRule, recurrenceStart, exceptions, attachments, sensitivity,
-            sortOrder, completedAt, archivedAt, createdAt, updatedAt, deletedAt
+            estimatedDuration, recurrenceRule, recurrenceStart, scheduleChanges, pauses, exceptions, attachments,
+            sensitivity, sortOrder, completedAt, archivedAt, createdAt, updatedAt, deletedAt
     }
 
     /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
@@ -347,6 +424,8 @@ extension TaskItem: Codable {
             estimatedDuration: container.decodeIfPresent(TimeInterval.self, forKey: .estimatedDuration),
             recurrenceRule: container.decodeIfPresent(RecurrenceRule.self, forKey: .recurrenceRule),
             recurrenceStart: container.decodeIfPresent(LocalDateTime.self, forKey: .recurrenceStart),
+            scheduleChanges: container.decodeIfPresent([ScheduleVersion].self, forKey: .scheduleChanges) ?? [],
+            pauses: container.decodeIfPresent([PausePeriod].self, forKey: .pauses) ?? [],
             exceptions: container.decodeIfPresent([RecurrenceException].self, forKey: .exceptions) ?? [],
             attachments: container.decode([AttachmentReference].self, forKey: .attachments),
             sensitivity: container.decode(SensitivityLevel.self, forKey: .sensitivity),
@@ -357,6 +436,32 @@ extension TaskItem: Codable {
             updatedAt: updatedAt,
             deletedAt: container.decodeIfPresent(Date.self, forKey: .deletedAt)
         )
+    }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(notes, forKey: .notes)
+        try container.encode(status, forKey: .status)
+        try container.encode(priority, forKey: .priority)
+        try container.encodeIfPresent(categoryID, forKey: .categoryID)
+        try container.encodeIfPresent(projectID, forKey: .projectID)
+        try container.encodeIfPresent(parentTaskID, forKey: .parentTaskID)
+        try container.encodeIfPresent(deadline, forKey: .deadline)
+        try container.encodeIfPresent(estimatedDuration, forKey: .estimatedDuration)
+        try container.encodeIfPresent(recurrenceRule, forKey: .recurrenceRule)
+        try container.encodeIfPresent(recurrenceStart, forKey: .recurrenceStart)
+        if !scheduleChanges.isEmpty { try container.encode(scheduleChanges, forKey: .scheduleChanges) }
+        if !pauses.isEmpty { try container.encode(pauses, forKey: .pauses) }
+        try container.encode(exceptions, forKey: .exceptions)
+        try container.encode(attachments, forKey: .attachments)
+        try container.encode(sensitivity, forKey: .sensitivity)
+        try container.encode(sortOrder, forKey: .sortOrder)
+        try container.encodeIfPresent(completedAt, forKey: .completedAt)
+        try container.encodeIfPresent(archivedAt, forKey: .archivedAt)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        try container.encodeIfPresent(deletedAt, forKey: .deletedAt)
     }
 }
 
@@ -447,6 +552,12 @@ public struct ScheduledWorkBlock: Identifiable, Equatable, Sendable {
         endDate.timeIntervalSince(startDate)
     }
 
+    /// Throws if the block was edited into an invalid state.
+    public func interval() throws -> DateInterval {
+        try validate()
+        return DateInterval(start: startDate, end: endDate)
+    }
+
     public func validate() throws {
         try Validation.title(title)
         guard endDate > startDate else { throw DomainError.invalidDateRange(start: startDate, end: endDate) }
@@ -480,14 +591,18 @@ extension ScheduledWorkBlock: Codable {
 
 /// Minimal representation of an external calendar event used by the scheduling engine.
 public struct CalendarEventSnapshot: Identifiable, Equatable, Sendable {
+    public enum Timing: Equatable, Hashable, Sendable {
+        case timed(start: Date, end: Date)
+        /// Whole local days, both included. The same days wherever the user is.
+        case allDay(first: LocalDay, last: LocalDay)
+    }
+
     public let id: UUID
     public var calendarSourceID: UUID
     public var provider: CalendarProviderKind
     public var externalEventID: String?
     public var title: String
-    public var startDate: Date
-    public var endDate: Date
-    public var isAllDay: Bool
+    public var timing: Timing
     public var isBusy: Bool
     public var syncState: CalendarSyncState
 
@@ -497,9 +612,7 @@ public struct CalendarEventSnapshot: Identifiable, Equatable, Sendable {
         provider: CalendarProviderKind,
         externalEventID: String? = nil,
         title: String,
-        startDate: Date,
-        endDate: Date,
-        isAllDay: Bool = false,
+        timing: Timing,
         isBusy: Bool = true,
         syncState: CalendarSyncState = .synced
     ) throws {
@@ -508,40 +621,115 @@ public struct CalendarEventSnapshot: Identifiable, Equatable, Sendable {
         self.provider = provider
         self.externalEventID = externalEventID
         self.title = title
-        self.startDate = startDate
-        self.endDate = endDate
-        self.isAllDay = isAllDay
+        self.timing = timing
         self.isBusy = isBusy
         self.syncState = syncState
         try validate()
     }
 
+    /// An event with a start and end time.
+    public init(
+        id: UUID = UUID(),
+        calendarSourceID: UUID,
+        provider: CalendarProviderKind,
+        externalEventID: String? = nil,
+        title: String,
+        startDate: Date,
+        endDate: Date,
+        isBusy: Bool = true,
+        syncState: CalendarSyncState = .synced
+    ) throws {
+        try self.init(
+            id: id, calendarSourceID: calendarSourceID, provider: provider, externalEventID: externalEventID, title: title,
+            timing: .timed(start: startDate, end: endDate), isBusy: isBusy, syncState: syncState
+        )
+    }
+
+    public var isAllDay: Bool {
+        if case .allDay = timing { return true }
+        return false
+    }
+
+    /// The time the event takes up for someone in `timeZone`. Throws if the event was edited into an invalid state.
+    public func interval(in timeZone: TimeZone) throws -> DateInterval {
+        try validate()
+        switch timing {
+        case .timed(let start, let end): return DateInterval(start: start, end: end)
+        case .allDay(let first, let last):
+            return DateInterval(start: first.start(in: timeZone), end: last.adding(days: 1).start(in: timeZone))
+        }
+    }
+
     public func validate() throws {
-        guard endDate >= startDate else { throw DomainError.invalidDateRange(start: startDate, end: endDate) }
+        switch timing {
+        case .timed(let start, let end):
+            // `end >= start` would accept a date that is not a number.
+            guard end.timeIntervalSince(start) >= 0 else { throw DomainError.invalidDateRange(start: start, end: end) }
+        case .allDay(let first, let last):
+            guard last >= first else { throw DomainError.invalidDayRange(first: first, last: last) }
+        }
     }
 }
 
 extension CalendarEventSnapshot: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, calendarSourceID, provider, externalEventID, title, startDate, endDate, isAllDay, isBusy,
-            syncState
+        case id, calendarSourceID, provider, externalEventID, title, startDate, endDate, firstDay, lastDay, isAllDay,
+            isBusy, syncState
     }
 
     /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let timing: Timing
+        if let first = try container.decodeIfPresent(LocalDay.self, forKey: .firstDay) {
+            timing = .allDay(first: first, last: try container.decode(LocalDay.self, forKey: .lastDay))
+        } else {
+            let start = try container.decode(Date.self, forKey: .startDate)
+            let end = try container.decode(Date.self, forKey: .endDate)
+            if try container.decode(Bool.self, forKey: .isAllDay) {
+                timing = Self.allDay(from: start, to: end, writtenIn: try decoder.legacyTimeZone(for: "startDate"))
+            } else {
+                timing = .timed(start: start, end: end)
+            }
+        }
         try self.init(
             id: container.decode(UUID.self, forKey: .id),
             calendarSourceID: container.decode(UUID.self, forKey: .calendarSourceID),
             provider: container.decode(CalendarProviderKind.self, forKey: .provider),
             externalEventID: container.decodeIfPresent(String.self, forKey: .externalEventID),
             title: container.decode(String.self, forKey: .title),
-            startDate: container.decode(Date.self, forKey: .startDate),
-            endDate: container.decode(Date.self, forKey: .endDate),
-            isAllDay: container.decode(Bool.self, forKey: .isAllDay),
+            timing: timing,
             isBusy: container.decode(Bool.self, forKey: .isBusy),
             syncState: container.decode(CalendarSyncState.self, forKey: .syncState)
         )
+    }
+
+    /// Reads older all-day events. An end at the start of a day excludes that day, as calendars commonly store it.
+    private static func allDay(from start: Date, to end: Date, writtenIn timeZone: TimeZone) -> Timing {
+        let first = LocalDay(containing: start, in: timeZone)
+        var last = LocalDay(containing: end, in: timeZone)
+        if last > first, last.start(in: timeZone) == end { last = last.adding(days: -1) }
+        return .allDay(first: first, last: last)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(calendarSourceID, forKey: .calendarSourceID)
+        try container.encode(provider, forKey: .provider)
+        try container.encodeIfPresent(externalEventID, forKey: .externalEventID)
+        try container.encode(title, forKey: .title)
+        try container.encode(isAllDay, forKey: .isAllDay)
+        switch timing {
+        case .timed(let start, let end):
+            try container.encode(start, forKey: .startDate)
+            try container.encode(end, forKey: .endDate)
+        case .allDay(let first, let last):
+            try container.encode(first, forKey: .firstDay)
+            try container.encode(last, forKey: .lastDay)
+        }
+        try container.encode(isBusy, forKey: .isBusy)
+        try container.encode(syncState, forKey: .syncState)
     }
 }
 
@@ -576,7 +764,7 @@ public struct Reminder: Identifiable, Codable, Equatable, Sendable {
         notificationIdentifier: String? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
-    ) {
+    ) throws {
         self.id = id
         self.targetType = targetType
         self.targetID = targetID
@@ -586,5 +774,13 @@ public struct Reminder: Identifiable, Codable, Equatable, Sendable {
         self.notificationIdentifier = notificationIdentifier
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        try validateForSaving()
+    }
+
+    /// Decoding does not call this, because earlier versions accepted a reminder without any time.
+    public func validateForSaving() throws {
+        guard (triggerDate == nil) != (relativeOffset == nil), relativeOffset?.isFinite ?? true else {
+            throw DomainError.invalidReminderTime
+        }
     }
 }

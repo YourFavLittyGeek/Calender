@@ -42,6 +42,13 @@ final class RecurrencePropertyTests: XCTestCase {
         }
         if Bool.random(using: &random) { rule.occurrenceLimit = Int.random(in: 1...40, using: &random) }
         if Bool.random(using: &random) { rule.anchorDayOfMonth = Int.random(in: 1...31, using: &random) }
+        if [.monthly, .quarterly, .yearly].contains(frequency), Bool.random(using: &random) {
+            rule.anchorDayOfMonth = nil
+            let weekday = MonthlyPosition.weekday(
+                WeekdayOrdinal.allCases.randomElement(using: &random)!, Weekday.allCases.randomElement(using: &random)!
+            )
+            rule.monthlyPosition = [weekday, .lastDay, .lastBusinessDay].randomElement(using: &random)!
+        }
         if Int.random(in: 0..<4, using: &random) == 0 {
             let last = day.adding(days: Int.random(in: 0...600, using: &random))
             rule.end = Bool.random(using: &random) ? .onDay(last) : .legacyInstant(last.start(in: timeZone))
@@ -52,6 +59,23 @@ final class RecurrencePropertyTests: XCTestCase {
             timeZone: timeZone,
             firstWeekday: Bool.random(using: &random) ? .monday : .sunday
         )
+    }
+
+    /// Decides one day by looking at its neighbors, unlike `MonthlyPosition`, which computes it from the month's ends.
+    private func matches(_ position: MonthlyPosition, _ day: LocalDay) -> Bool {
+        func laterDaysInMonth() -> [LocalDay] { Array((1...31).lazy.map(day.adding(days:)).prefix { $0.month == day.month }) }
+        switch position {
+        case .lastDay: return laterDaysInMonth().isEmpty
+        case .lastBusinessDay:
+            let weekend: Set<Weekday> = [.saturday, .sunday]
+            return !weekend.contains(day.weekday) && laterDaysInMonth().allSatisfy { weekend.contains($0.weekday) }
+        case .weekday(.last, let weekday):
+            return day.weekday == weekday && !laterDaysInMonth().contains { $0.weekday == weekday }
+        case .weekday(let ordinal, let weekday):
+            guard day.weekday == weekday else { return false }
+            let count = (0..<day.day).filter { day.adding(days: -$0).weekday == weekday }.count
+            return [.first, .second, .third, .fourth].firstIndex(of: ordinal) == count - 1
+        }
     }
 
     /// Tests every day against the rule's definition. Shares no arithmetic with `OccurrenceSequence`.
@@ -68,13 +92,14 @@ final class RecurrencePropertyTests: XCTestCase {
             let day = start.adding(days: offset)
             let months = (day.year - start.year) * 12 + day.month - start.month
             let anchor = min(rule.anchorDayOfMonth ?? start.day, LocalDay.daysInMonth(day.month, year: day.year))
+            let isAnchor = rule.monthlyPosition.map { self.matches($0, day) } ?? (day.day == anchor)
             let matches: Bool
             switch rule.frequency {
             case .daily, .everyXDays: matches = offset % rule.interval == 0
             case .weekly: matches = offset % (7 * rule.interval) == 0
-            case .monthly: matches = months % rule.interval == 0 && day.day == anchor
-            case .quarterly: matches = months % (3 * rule.interval) == 0 && day.day == anchor
-            case .yearly: matches = months % (12 * rule.interval) == 0 && day.day == anchor
+            case .monthly: matches = months % rule.interval == 0 && isAnchor
+            case .quarterly: matches = months % (3 * rule.interval) == 0 && isAnchor
+            case .yearly: matches = months % (12 * rule.interval) == 0 && isAnchor
             case .selectedWeekdays:
                 let weeks = (weekStart(day).daysSinceEpoch - weekStart(start).daysSinceEpoch) / 7
                 matches = weeks % rule.interval == 0 && rule.weekdays!.contains(day.weekday)
@@ -175,6 +200,197 @@ final class RecurrencePropertyTests: XCTestCase {
             }
             let noon = try LocalDateTime(day: today, hour: 12).date(in: test.timeZone)
             XCTAssertEqual(try test.engine.currentStreak(for: routine, asOf: noon), expected, "seed \(seed) \(test)")
+        }
+    }
+
+    // MARK: - Schedule changes, pauses and operations
+
+    /// What the user did to one day, and which version applied at the time.
+    private struct Action {
+        var versionID: UUID
+        var isSkipped = false
+        var isCompleted = false
+        var target: LocalDateTime?
+    }
+
+    /// Lives through half a year of random actions, then compares every occurrence and the streak with plain rules.
+    func testHistoryWithChangesPausesAndUndoMatchesNaiveModel() throws {
+        var seen: [String: Int] = [:]
+        for seed in 5_000..<5_300 {
+            var random = SeededGenerator(state: UInt64(seed))
+            var first = try randomCase(&random)
+            first.rule.end = nil
+            var routine = try Routine(title: "R", recurrenceRule: first.rule, start: first.start)
+            let now = Date(timeIntervalSince1970: 0)
+            var cases: [UUID: Case] = [routine.id: first]
+            var versions: [(id: UUID, from: LocalDay, days: Set<LocalDay>)] = []
+            func days(_ test: Case) -> Set<LocalDay> { Set(modelDays(test, count: 450)) }
+            versions = [(routine.id, first.start.day, days(first))]
+            var pauses: [(first: LocalDay, last: LocalDay?)] = []
+            var actions: [LocalDay: Action] = [:]
+            func current(_ day: LocalDay) -> (id: UUID, from: LocalDay, days: Set<LocalDay>)? { versions.last { $0.from <= day } }
+            func isPaused(_ day: LocalDay) -> Bool { pauses.contains { $0.first <= day && ($0.last.map { day <= $0 } ?? true) } }
+
+            var today = first.start.day
+            let lastDay = today.adding(days: 180)
+            while today < lastDay {
+                today = today.adding(days: 1)
+                // Mostly do what is due today, sometimes something else within a few days.
+                for day in [today, today.adding(days: Int.random(in: -6...6, using: &random))] {
+                    guard let version = current(day), Int.random(in: 0..<10, using: &random) > 0 else { continue }
+                    let before = routine
+                    if let action = actions[day], Int.random(in: 0..<4, using: &random) == 0 {
+                        try routine.undoOccurrence(on: day, at: now)
+                        actions[day] = action.target != nil && (action.isCompleted || action.isSkipped)
+                            ? Action(versionID: action.versionID, target: action.target) : nil
+                        seen["undo", default: 0] += 1
+                    } else if let action = actions[day], action.isCompleted || action.isSkipped {
+                        XCTAssertThrowsError(try routine.skipOccurrence(on: day, at: now))
+                        XCTAssertThrowsError(try routine.moveOccurrence(on: day, to: first.start, at: now))
+                        XCTAssertEqual(routine, before)
+                    } else if version.days.contains(day) {
+                        var action = actions[day] ?? Action(versionID: version.id)
+                        switch Int.random(in: 0..<12, using: &random) {
+                        case 0:
+                            try routine.skipOccurrence(on: day, at: now)
+                            action.isSkipped = true
+                        case 1, 2:
+                            let target = try LocalDateTime(day: day.adding(days: Int.random(in: -9...9, using: &random)), hour: 15)
+                            try routine.moveOccurrence(on: day, to: target, at: now)
+                            action.target = target
+                        default:
+                            try routine.completeOccurrence(on: day, at: now)
+                            action.isCompleted = true
+                        }
+                        actions[day] = action
+                    }
+                }
+                // More often while another change is planned, to test conflicts between the two.
+                let isPlanned = versions.last!.from > today && Int.random(in: 0..<4, using: &random) == 0
+                switch isPlanned ? 0 : Int.random(in: 0..<60, using: &random) {
+                case 0, 1: // Change the schedule, or stop it.
+                    let from = today.adding(days: Int.random(in: 0...5, using: &random))
+                    let removed = versions.filter { $0.from >= from && $0.from > today }
+                    let completedLater = actions.values.contains { action in
+                        action.isCompleted && removed.contains { $0.id == action.versionID }
+                    }
+                    var test = try randomCase(&random)
+                    test.rule.end = nil
+                    test.start = test.start.on(from.adding(days: Int.random(in: 0...3, using: &random)))
+                    test.timeZone = first.timeZone
+                    test.firstWeekday = first.firstWeekday
+                    let stops = Int.random(in: 0..<4, using: &random) == 0
+                    let before = routine
+                    func change(replacing: Bool) throws {
+                        if stops {
+                            try routine.stopRepeating(from: from, today: today, at: now)
+                        } else {
+                            try routine.changeSchedule(
+                                to: test.rule, start: test.start, effectiveFrom: from, today: today,
+                                replacingUpcoming: replacing, at: now
+                            )
+                        }
+                    }
+                    let remaining = versions.filter { version in !removed.contains { $0.id == version.id } }
+                    if stops, versions.indices.allSatisfy({ index in
+                        cases[versions[index].id] == nil || (index + 1 < versions.count && versions[index + 1].from <= from)
+                    }) {
+                        XCTAssertThrowsError(try change(replacing: true), "seed \(seed)")
+                        XCTAssertEqual(routine, before)
+                    } else if completedLater {
+                        XCTAssertThrowsError(try change(replacing: true), "seed \(seed)")
+                        XCTAssertEqual(routine, before, "a failed change must change nothing")
+                        seen["refused", default: 0] += 1
+                    } else {
+                        if !stops, !removed.isEmpty {
+                            XCTAssertThrowsError(try change(replacing: false), "seed \(seed)")
+                            XCTAssertEqual(routine, before)
+                        }
+                        try change(replacing: true)
+                        let id = routine.schedule!.versions.last!.id
+                        versions = remaining + [(id, from, stops ? [] : days(test))]
+                        cases[id] = stops ? nil : test
+                        seen[stops ? "stop" : "change", default: 0] += 1
+                    }
+                case 2, 3: // Pause or resume.
+                    if isPaused(today) {
+                        try routine.resume(on: today, today: today, at: now)
+                        let index = pauses.firstIndex { $0.first <= today && ($0.last.map { today <= $0 } ?? true) }!
+                        if pauses[index].first == today { pauses.remove(at: index) } else { pauses[index].last = today.adding(days: -1) }
+                        seen["resume", default: 0] += 1
+                    } else {
+                        let last = Bool.random(using: &random) ? today.adding(days: Int.random(in: 0...20, using: &random)) : nil
+                        try routine.pause(from: today, through: last, today: today, at: now)
+                        pauses.append((today, last))
+                        seen["pause", default: 0] += 1
+                    }
+                default: break
+                }
+                XCTAssertNoThrow(try routine.validateForSaving(), "seed \(seed)")
+            }
+
+            // Expected occurrences, straight from the documented rules.
+            var expected: [(day: LocalDay, date: LocalDateTime, version: UUID, done: Bool, paused: Bool)] = []
+            for offset in -20...230 {
+                let day = first.start.day.adding(days: offset)
+                let action = actions[day]
+                if action?.isSkipped == true { continue }
+                var version = current(day)
+                if let action, let own = versions.firstIndex(where: { $0.id == action.versionID }) {
+                    let next = own + 1 < versions.count ? versions[own + 1].from : nil
+                    let movedBack = action.target.map { target in next.map { target.day < $0 } ?? true } ?? false
+                    if action.isCompleted || movedBack { version = versions[own] }
+                }
+                guard let version, version.days.contains(day) else { continue }
+                let date = action?.target ?? cases[version.id]!.start.on(day)
+                let done = action?.isCompleted ?? false
+                if isPaused(date.day), !done { continue }
+                expected.append((day, date, version.id, done, isPaused(date.day)))
+            }
+            expected = expected.filter { $0.date.day >= first.start.day && $0.date.day < lastDay.adding(days: 30) }
+                .sorted { ($0.date.date(in: first.timeZone), $0.day) < ($1.date.date(in: first.timeZone), $1.day) }
+
+            // Also survives being saved and loaded.
+            let loaded = try JSONDecoder().decode(Routine.self, from: JSONEncoder().encode(routine))
+            XCTAssertEqual(loaded, routine)
+            let window = DateInterval(
+                start: first.start.day.start(in: first.timeZone),
+                end: lastDay.adding(days: 30).start(in: first.timeZone).addingTimeInterval(-0.5)
+            )
+            let actual = try first.engine.occurrences(for: loaded, within: window)
+            func text(_ day: LocalDay, _ date: Date, _ version: UUID?, _ done: Bool, _ paused: Bool) -> String {
+                "\(day) \(date.timeIntervalSince1970) \(version?.uuidString ?? "-") \(done) \(paused)"
+            }
+            XCTAssertEqual(
+                actual.map { text($0.id.originalDay, $0.effectiveDate, $0.scheduleVersionID, $0.isCompleted, $0.isPaused) },
+                expected.map { text($0.day, $0.date.date(in: first.timeZone), $0.version, $0.done, $0.paused) }, "seed \(seed)"
+            )
+            var streak = 0
+            for item in expected where item.date.day <= today && !item.paused {
+                if item.done { streak += 1 } else if item.date.day < today { streak = 0 }
+            }
+            // Days before the start can only be reached by moving; the window above leaves them out.
+            if !actions.values.contains(where: { $0.target.map { $0.day < first.start.day } ?? false }) {
+                let noon = try LocalDateTime(day: today, hour: 12).date(in: first.timeZone)
+                XCTAssertEqual(try first.engine.currentStreak(for: loaded, asOf: noon), streak, "seed \(seed)")
+            }
+        }
+        for kind in ["undo", "change", "stop", "refused", "pause", "resume"] {
+            XCTAssertGreaterThan(seen[kind, default: 0], 20, "\(kind) was hardly tested: \(seen)")
+        }
+    }
+
+    func testMonthlyPositionsInEveryMonthOfACentury() throws {
+        let positions = [MonthlyPosition.lastDay, .lastBusinessDay]
+            + WeekdayOrdinal.allCases.flatMap { ordinal in Weekday.allCases.map { MonthlyPosition.weekday(ordinal, $0) } }
+        // Every month from 2000 to 2100, and the months around leap days at other century boundaries.
+        let months = (2000...2100).flatMap { year in (1...12).map { (year, $0) } }
+            + [1900, 2200, 2300, 2400].flatMap { year in [(year, 1), (year, 2), (year, 3), (year - 1, 12)] }
+        for (year, month) in months {
+            let days = try (1...LocalDay.daysInMonth(month, year: year)).map { try LocalDay(year: year, month: month, day: $0) }
+            for position in positions {
+                XCTAssertEqual([try position.day(inMonth: month, year: year)], days.filter { matches(position, $0) }, "\(position) \(year)-\(month)")
+            }
         }
     }
 }

@@ -29,6 +29,47 @@ public enum DomainError: Error, Equatable, Sendable {
     case parentCycle(taskID: UUID, parentID: UUID)
     /// A task cannot depend on its own ancestor or descendant.
     case dependencyWithinHierarchy(taskID: UUID, dependsOnTaskID: UUID)
+
+    // Schedules and pauses
+    case scheduleChangeInPast(effectiveFrom: LocalDay, today: LocalDay)
+    /// Another change is already planned to begin on this day.
+    case conflictingScheduleChange(existing: LocalDay)
+    case scheduleStartsBeforeEffectiveDay(start: LocalDay, effectiveFrom: LocalDay)
+    /// Choose a later day, on which nothing has been completed yet.
+    case scheduleChangeWouldHideCompletion
+    case invalidScheduleHistory
+    case unknownScheduleVersion(UUID)
+    case notRepeating(id: UUID)
+    case alreadyRepeating(id: UUID)
+    case alreadyStopped
+    case invalidDayRange(first: LocalDay, last: LocalDay)
+    case overlappingPause(firstDay: LocalDay)
+    case pauseInPast(day: LocalDay, today: LocalDay)
+    case notPaused(day: LocalDay)
+
+    // Single occurrences
+    /// The item does not repeat on this day, for example because the series was stopped.
+    case noOccurrence(originalDay: LocalDay)
+    case noOccurrenceRecord(originalDay: LocalDay)
+    case occurrenceAlreadyCompleted(originalDay: LocalDay)
+    case occurrenceSkipped(originalDay: LocalDay)
+    /// Complete one occurrence, or stop the series first.
+    case cannotCompleteRepeatingTask(taskID: UUID)
+
+    // Older data
+    /// This older value is an instant that stands for a local day. Set `CodingUserInfoKey.legacyTimeZone`.
+    case legacyTimeZoneRequired(field: String)
+
+    // Found only by `validateForSaving()`
+    case weekdaysNotUsed(RecurrenceFrequency)
+    case invalidMonthlyPosition(RecurrenceFrequency)
+    case foreignOccurrenceRecord(ownerID: UUID)
+    case duplicateOccurrenceRecord(originalDay: LocalDay)
+    case completionTimeWithoutCompletion(id: UUID)
+    case missingCurrency
+    case invalidColor(String)
+    /// A reminder needs either a time or an offset, not both.
+    case invalidReminderTime
 }
 
 /// Priority levels supported for tasks.
@@ -59,12 +100,11 @@ public enum TaskStatus: String, Codable, CaseIterable, Sendable {
     case completed
 }
 
-/// Lifecycle status of a project.
+/// Lifecycle status of a project. Archiving is separate: see `Project.archivedAt`.
 public enum ProjectStatus: String, Codable, CaseIterable, Sendable {
     case active
     case onHold
     case completed
-    case archived
 }
 
 /// Privacy classification used to guard cloud AI and external integrations.

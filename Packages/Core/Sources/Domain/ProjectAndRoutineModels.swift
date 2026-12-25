@@ -23,6 +23,8 @@ public struct Project: Identifiable, Equatable, Sendable {
     public var currencyCode: String?
     public var isTemplate: Bool
     public var attachments: [AttachmentReference]
+    /// Set when the project is put away. Independent of `status`, so archiving never hides whether it was completed.
+    public var archivedAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
     public var deletedAt: Date?
@@ -40,6 +42,7 @@ public struct Project: Identifiable, Equatable, Sendable {
         currencyCode: String? = nil,
         isTemplate: Bool = false,
         attachments: [AttachmentReference] = [],
+        archivedAt: Date? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         deletedAt: Date? = nil
@@ -56,6 +59,7 @@ public struct Project: Identifiable, Equatable, Sendable {
         self.currencyCode = currencyCode
         self.isTemplate = isTemplate
         self.attachments = attachments
+        self.archivedAt = archivedAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
@@ -71,32 +75,56 @@ public struct Project: Identifiable, Equatable, Sendable {
             throw DomainError.invalidBudgetAmount(budgetAmount)
         }
     }
+
+    /// See `Validation`: stricter than `validate()`. Call it before saving.
+    public func validateForSaving() throws {
+        try validate()
+        try Validation.color(colorHex)
+        if budgetAmount != nil, currencyCode?.isEmpty ?? true { throw DomainError.missingCurrency }
+    }
+
+    public var isArchived: Bool { archivedAt != nil }
+
+    /// Puts the project away without changing its status.
+    public mutating func archive(at date: Date) {
+        archivedAt = archivedAt ?? date
+        updatedAt = date
+    }
+
+    public mutating func unarchive(at date: Date) {
+        archivedAt = nil
+        updatedAt = date
+    }
 }
 
 extension Project: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, summary, categoryID, colorHex, status, progressMethod, manualProgress, budgetAmount,
-            currencyCode, isTemplate, attachments, createdAt, updatedAt, deletedAt
+            currencyCode, isTemplate, attachments, archivedAt, createdAt, updatedAt, deletedAt
     }
 
     /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        // Older payloads spelled archiving as a status, which erased whether the project was completed. It is not guessed.
+        let legacyArchived = try container.decode(String.self, forKey: .status) == "archived"
+        let updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         try self.init(
             id: container.decode(UUID.self, forKey: .id),
             title: container.decode(String.self, forKey: .title),
             summary: container.decode(String.self, forKey: .summary),
             categoryID: container.decodeIfPresent(UUID.self, forKey: .categoryID),
             colorHex: container.decode(String.self, forKey: .colorHex),
-            status: container.decode(ProjectStatus.self, forKey: .status),
+            status: legacyArchived ? .active : container.decode(ProjectStatus.self, forKey: .status),
             progressMethod: container.decode(ProjectProgressMethod.self, forKey: .progressMethod),
             manualProgress: container.decodeIfPresent(Double.self, forKey: .manualProgress),
             budgetAmount: container.decodeIfPresent(Decimal.self, forKey: .budgetAmount),
             currencyCode: container.decodeIfPresent(String.self, forKey: .currencyCode),
             isTemplate: container.decode(Bool.self, forKey: .isTemplate),
             attachments: container.decode([AttachmentReference].self, forKey: .attachments),
+            archivedAt: container.decodeIfPresent(Date.self, forKey: .archivedAt) ?? (legacyArchived ? updatedAt : nil),
             createdAt: container.decode(Date.self, forKey: .createdAt),
-            updatedAt: container.decode(Date.self, forKey: .updatedAt),
+            updatedAt: updatedAt,
             deletedAt: container.decodeIfPresent(Date.self, forKey: .deletedAt)
         )
     }
@@ -107,8 +135,11 @@ public struct Milestone: Identifiable, Equatable, Sendable {
     public let id: UUID
     public var projectID: UUID
     public var title: String
-    public var targetDate: Date?
+    /// The same day wherever the user is.
+    public var targetDay: LocalDay?
     public var isCompleted: Bool
+    /// Unknown for milestones completed before this was recorded.
+    public var completedAt: Date?
     public var sortOrder: Int
     public var createdAt: Date
     public var updatedAt: Date
@@ -118,8 +149,9 @@ public struct Milestone: Identifiable, Equatable, Sendable {
         id: UUID = UUID(),
         projectID: UUID,
         title: String,
-        targetDate: Date? = nil,
+        targetDay: LocalDay? = nil,
         isCompleted: Bool = false,
+        completedAt: Date? = nil,
         sortOrder: Int = 0,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
@@ -128,8 +160,9 @@ public struct Milestone: Identifiable, Equatable, Sendable {
         self.id = id
         self.projectID = projectID
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.targetDate = targetDate
+        self.targetDay = targetDay
         self.isCompleted = isCompleted
+        self.completedAt = completedAt
         self.sortOrder = sortOrder
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -137,25 +170,52 @@ public struct Milestone: Identifiable, Equatable, Sendable {
         try validate()
     }
 
+    /// Keeps the first completion time if it was already completed.
+    public mutating func complete(at date: Date) {
+        completedAt = isCompleted ? completedAt : date
+        isCompleted = true
+        updatedAt = date
+    }
+
+    public mutating func reopen(at date: Date) {
+        isCompleted = false
+        completedAt = nil
+        updatedAt = date
+    }
+
     public func validate() throws {
         try Validation.title(title)
+    }
+
+    /// See `Validation`: stricter than `validate()`. Call it before saving.
+    public func validateForSaving() throws {
+        try validate()
+        if completedAt != nil, !isCompleted { throw DomainError.completionTimeWithoutCompletion(id: id) }
     }
 }
 
 extension Milestone: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, projectID, title, targetDate, isCompleted, sortOrder, createdAt, updatedAt, deletedAt
+        case id, projectID, title, targetDay, isCompleted, completedAt, sortOrder, createdAt, updatedAt, deletedAt
     }
+    private enum LegacyKeys: String, CodingKey { case targetDate }
 
     /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        var targetDay = try container.decodeIfPresent(LocalDay.self, forKey: .targetDay)
+        // Older payloads stored the day as an instant.
+        if targetDay == nil,
+           let date = try decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(Date.self, forKey: .targetDate) {
+            targetDay = LocalDay(containing: date, in: try decoder.legacyTimeZone(for: "targetDate"))
+        }
         try self.init(
             id: container.decode(UUID.self, forKey: .id),
             projectID: container.decode(UUID.self, forKey: .projectID),
             title: container.decode(String.self, forKey: .title),
-            targetDate: container.decodeIfPresent(Date.self, forKey: .targetDate),
+            targetDay: targetDay,
             isCompleted: container.decode(Bool.self, forKey: .isCompleted),
+            completedAt: container.decodeIfPresent(Date.self, forKey: .completedAt),
             sortOrder: container.decode(Int.self, forKey: .sortOrder),
             createdAt: container.decode(Date.self, forKey: .createdAt),
             updatedAt: container.decode(Date.self, forKey: .updatedAt),
@@ -205,6 +265,8 @@ public struct RecurrenceRule: Equatable, Hashable, Sendable {
     public var occurrenceLimit: Int?
     /// Optional day-of-month anchor (1...31) for monthly/quarterly/yearly rules to avoid month-end drift.
     public var anchorDayOfMonth: Int?
+    /// Optional place in the month, such as the last Friday, for monthly/quarterly/yearly rules. Replaces the anchor.
+    public var monthlyPosition: MonthlyPosition?
     /// Optional human-readable identifier for custom rules.
     public var customRuleKey: String?
 
@@ -215,6 +277,7 @@ public struct RecurrenceRule: Equatable, Hashable, Sendable {
         end: RecurrenceEnd? = nil,
         occurrenceLimit: Int? = nil,
         anchorDayOfMonth: Int? = nil,
+        monthlyPosition: MonthlyPosition? = nil,
         customRuleKey: String? = nil
     ) {
         self.frequency = frequency
@@ -223,6 +286,7 @@ public struct RecurrenceRule: Equatable, Hashable, Sendable {
         self.end = end
         self.occurrenceLimit = occurrenceLimit
         self.anchorDayOfMonth = anchorDayOfMonth
+        self.monthlyPosition = monthlyPosition
         self.customRuleKey = customRuleKey
     }
 
@@ -246,12 +310,25 @@ public struct RecurrenceRule: Equatable, Hashable, Sendable {
                 break
             }
         }
+        if monthlyPosition != nil {
+            guard [.monthly, .quarterly, .yearly].contains(frequency), anchorDayOfMonth == nil else {
+                throw DomainError.invalidMonthlyPosition(frequency)
+            }
+        }
+    }
+
+    /// See `Validation`: stricter than `validate()`. Call it before saving.
+    public func validateForSaving() throws {
+        try validate()
+        // Earlier versions accepted chosen weekdays here and then ignored them.
+        if weekdays != nil, frequency != .selectedWeekdays, frequency != .custom { throw DomainError.weekdaysNotUsed(frequency) }
     }
 }
 
 extension RecurrenceRule: Codable {
     private enum CodingKeys: String, CodingKey {
-        case frequency, interval, weekdays, endDay, endDate, occurrenceLimit, anchorDayOfMonth, customRuleKey
+        case frequency, interval, weekdays, endDay, endDate, occurrenceLimit, anchorDayOfMonth,
+            monthlyPosition, customRuleKey
     }
 
     /// Decodes through the validating initializer, so stored or imported data obeys the same rules as user input.
@@ -269,6 +346,7 @@ extension RecurrenceRule: Codable {
             end: end,
             occurrenceLimit: container.decodeIfPresent(Int.self, forKey: .occurrenceLimit),
             anchorDayOfMonth: container.decodeIfPresent(Int.self, forKey: .anchorDayOfMonth),
+            monthlyPosition: container.decodeIfPresent(MonthlyPosition.self, forKey: .monthlyPosition),
             customRuleKey: container.decodeIfPresent(String.self, forKey: .customRuleKey)
         )
         try validate()
@@ -286,6 +364,7 @@ extension RecurrenceRule: Codable {
         }
         try container.encodeIfPresent(occurrenceLimit, forKey: .occurrenceLimit)
         try container.encodeIfPresent(anchorDayOfMonth, forKey: .anchorDayOfMonth)
+        try container.encodeIfPresent(monthlyPosition, forKey: .monthlyPosition)
         try container.encodeIfPresent(customRuleKey, forKey: .customRuleKey)
     }
 }
@@ -304,8 +383,10 @@ public struct RecurrenceException: Identifiable, Equatable, Hashable, Sendable {
     public var ownerID: UUID
     /// The local day the rule originally produced. Never changes when the occurrence is moved.
     public var originalDay: LocalDay
+    /// The schedule version that produced the occurrence. Nil in older data, where the day alone decides.
+    public package(set) var scheduleVersionID: UUID?
     public var kind: RecurrenceExceptionKind
-    /// New wall-clock time when `kind` is `.rescheduled`.
+    /// New wall-clock time when `kind` is `.rescheduled`. A skipped occurrence that had been moved keeps it, for undo.
     public var overrideStart: LocalDateTime?
     public var completedAt: Date?
     public var note: String?
@@ -317,11 +398,13 @@ public struct RecurrenceException: Identifiable, Equatable, Hashable, Sendable {
         kind: RecurrenceExceptionKind,
         overrideStart: LocalDateTime? = nil,
         completedAt: Date? = nil,
-        note: String? = nil
+        note: String? = nil,
+        scheduleVersionID: UUID? = nil
     ) {
         self.id = id
         self.ownerID = ownerID
         self.originalDay = originalDay
+        self.scheduleVersionID = scheduleVersionID
         self.kind = kind
         self.overrideStart = overrideStart
         self.completedAt = completedAt
@@ -361,62 +444,76 @@ public struct RecurrenceException: Identifiable, Equatable, Hashable, Sendable {
 
 extension RecurrenceException: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, ownerID, originalDay, kind, overrideStart, completedAt, note
+        case id, ownerID, originalDay, scheduleVersionID, kind, overrideStart, completedAt, note
     }
     private enum LegacyKeys: String, CodingKey { case originalDate, overrideDate }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-        let timeZone = decoder.legacyTimeZone
+        func legacyInstant(_ key: LegacyKeys) throws -> (date: Date, timeZone: TimeZone)? {
+            guard let date = try legacy.decodeIfPresent(Date.self, forKey: key) else { return nil }
+            return (date, try decoder.legacyTimeZone(for: key.stringValue))
+        }
+        let originalDay: LocalDay
+        if let day = try container.decodeIfPresent(LocalDay.self, forKey: .originalDay) {
+            originalDay = day
+        } else if let (date, timeZone) = try legacyInstant(.originalDate) {
+            originalDay = LocalDay(containing: date, in: timeZone)
+        } else {
+            originalDay = try container.decode(LocalDay.self, forKey: .originalDay) // Reports the missing key.
+        }
         self.init(
             id: try container.decode(UUID.self, forKey: .id),
             ownerID: try container.decode(UUID.self, forKey: .ownerID),
-            originalDay: try container.decodeIfPresent(LocalDay.self, forKey: .originalDay)
-                ?? LocalDay(containing: legacy.decode(Date.self, forKey: .originalDate), in: timeZone),
+            originalDay: originalDay,
             kind: try container.decode(RecurrenceExceptionKind.self, forKey: .kind),
             overrideStart: try container.decodeIfPresent(LocalDateTime.self, forKey: .overrideStart)
-                ?? legacy.decodeIfPresent(Date.self, forKey: .overrideDate).map { LocalDateTime($0, in: timeZone) },
+                ?? (try legacyInstant(.overrideDate)).map { LocalDateTime($0.date, in: $0.timeZone) },
             completedAt: try container.decodeIfPresent(Date.self, forKey: .completedAt),
-            note: try container.decodeIfPresent(String.self, forKey: .note)
+            note: try container.decodeIfPresent(String.self, forKey: .note),
+            scheduleVersionID: try container.decodeIfPresent(UUID.self, forKey: .scheduleVersionID)
         )
         try validate()
     }
 }
 
-public extension Array where Element == RecurrenceException {
+/// Raw edits without checks. Everything outside this package uses the operations of `RepeatingItem`.
+package extension Array where Element == RecurrenceException {
     /// Marks one occurrence done. A moved occurrence stays moved.
-    mutating func recordCompletion(ownerID: UUID, originalDay: LocalDay, at date: Date) {
-        update(ownerID: ownerID, originalDay: originalDay) { record in
+    mutating func recordCompletion(ownerID: UUID, originalDay: LocalDay, at date: Date, scheduleVersionID: UUID? = nil) {
+        update(ownerID, originalDay, scheduleVersionID) { record in
             if record.kind != .rescheduled { record.kind = .completed }
             record.completedAt = date
         }
     }
 
-    mutating func recordSkip(ownerID: UUID, originalDay: LocalDay) {
-        update(ownerID: ownerID, originalDay: originalDay) { record in
+    mutating func recordSkip(ownerID: UUID, originalDay: LocalDay, scheduleVersionID: UUID? = nil) {
+        update(ownerID, originalDay, scheduleVersionID) { record in
             record.kind = .skipped
-            record.overrideStart = nil
             record.completedAt = nil
         }
     }
 
     /// Moves one occurrence. Moving it again replaces the earlier move and keeps its identity.
-    mutating func recordReschedule(ownerID: UUID, originalDay: LocalDay, to start: LocalDateTime) {
-        update(ownerID: ownerID, originalDay: originalDay) { record in
+    mutating func recordReschedule(ownerID: UUID, originalDay: LocalDay, to start: LocalDateTime, scheduleVersionID: UUID? = nil) {
+        update(ownerID, originalDay, scheduleVersionID) { record in
             record.kind = .rescheduled
             record.overrideStart = start
         }
     }
 
     private mutating func update(
-        ownerID: UUID, originalDay: LocalDay, _ change: (inout RecurrenceException) -> Void
+        _ ownerID: UUID, _ originalDay: LocalDay, _ scheduleVersionID: UUID?, _ change: (inout RecurrenceException) -> Void
     ) {
         // The engine honors the last record for a day, so edit that one.
         if let index = lastIndex(where: { $0.ownerID == ownerID && $0.originalDay == originalDay }) {
             change(&self[index])
+            self[index].scheduleVersionID = self[index].scheduleVersionID ?? scheduleVersionID
         } else {
-            var record = RecurrenceException(ownerID: ownerID, originalDay: originalDay, kind: .completed)
+            var record = RecurrenceException(
+                ownerID: ownerID, originalDay: originalDay, kind: .completed, scheduleVersionID: scheduleVersionID
+            )
             change(&record)
             append(record)
         }
@@ -429,15 +526,18 @@ public struct Routine: Identifiable, Equatable, Sendable {
     public var title: String
     public var notes: String
     public var categoryID: UUID?
-    public var recurrenceRule: RecurrenceRule
+    /// The first schedule. Later ones are in `scheduleChanges`; use `schedule` to find the one for a day.
+    public package(set) var recurrenceRule: RecurrenceRule
     public var estimatedDuration: TimeInterval?
     /// First occurrence in local wall-clock time: a 9:00 routine stays at 9:00 when the user travels.
-    public var start: LocalDateTime
-    public var isActive: Bool
+    public package(set) var start: LocalDateTime
+    /// Schedules after the first one, oldest first.
+    public private(set) var scheduleChanges: [ScheduleVersion]
+    public private(set) var pauses: [PausePeriod]
     /// Completion timestamps without occurrence identity, kept for older data. They are matched by day, so they can
-    /// shift when the time zone changes. Record new completions with `exceptions.recordCompletion`.
-    public var completionHistory: [Date]
-    public var exceptions: [RecurrenceException]
+    /// shift when the time zone changes. Record new completions with `completeOccurrence`.
+    public package(set) var completionHistory: [Date]
+    public package(set) var exceptions: [RecurrenceException]
     public var createdAt: Date
     public var updatedAt: Date
     public var deletedAt: Date?
@@ -450,7 +550,8 @@ public struct Routine: Identifiable, Equatable, Sendable {
         recurrenceRule: RecurrenceRule,
         estimatedDuration: TimeInterval? = nil,
         start: LocalDateTime,
-        isActive: Bool = true,
+        scheduleChanges: [ScheduleVersion] = [],
+        pauses: [PausePeriod] = [],
         completionHistory: [Date] = [],
         exceptions: [RecurrenceException] = [],
         createdAt: Date = Date(),
@@ -464,7 +565,8 @@ public struct Routine: Identifiable, Equatable, Sendable {
         self.recurrenceRule = recurrenceRule
         self.estimatedDuration = estimatedDuration
         self.start = start
-        self.isActive = isActive
+        self.scheduleChanges = scheduleChanges
+        self.pauses = pauses
         self.completionHistory = completionHistory
         self.exceptions = exceptions
         self.createdAt = createdAt
@@ -482,7 +584,6 @@ public struct Routine: Identifiable, Equatable, Sendable {
         recurrenceRule: RecurrenceRule,
         estimatedDuration: TimeInterval? = nil,
         startDate: Date = Date(),
-        isActive: Bool = true,
         completionHistory: [Date] = [],
         exceptions: [RecurrenceException] = [],
         createdAt: Date = Date(),
@@ -498,7 +599,6 @@ public struct Routine: Identifiable, Equatable, Sendable {
             recurrenceRule: recurrenceRule,
             estimatedDuration: estimatedDuration,
             start: LocalDateTime(startDate, in: timeZone),
-            isActive: isActive,
             completionHistory: completionHistory,
             exceptions: exceptions,
             createdAt: createdAt,
@@ -510,15 +610,22 @@ public struct Routine: Identifiable, Equatable, Sendable {
     public func validate() throws {
         try Validation.title(title)
         try Validation.duration(estimatedDuration)
-        try recurrenceRule.validate()
+        try versionedSchedule.validate()
         try exceptions.forEach { try $0.validate() }
+    }
+
+    /// See `Validation`: stricter than `validate()`. Call it before saving.
+    public func validateForSaving() throws {
+        try validate()
+        try recurrenceRule.validateForSaving()
+        try validateRecords()
     }
 }
 
 extension Routine: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, title, notes, categoryID, recurrenceRule, estimatedDuration, start, isActive,
-            completionHistory, exceptions, createdAt, updatedAt, deletedAt
+        case id, title, notes, categoryID, recurrenceRule, estimatedDuration, start, scheduleChanges,
+            pauses, isActive, completionHistory, exceptions, createdAt, updatedAt, deletedAt
     }
     private enum LegacyKeys: String, CodingKey { case startDate }
 
@@ -531,40 +638,91 @@ extension Routine: Codable {
         } else {
             // Older payloads stored the start as an instant.
             let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-            start = LocalDateTime(try legacy.decode(Date.self, forKey: .startDate), in: decoder.legacyTimeZone)
+            let date = try legacy.decode(Date.self, forKey: .startDate)
+            start = LocalDateTime(date, in: try decoder.legacyTimeZone(for: "startDate"))
+        }
+        let updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        var pauses = try container.decodeIfPresent([PausePeriod].self, forKey: .pauses)
+        let id = try container.decode(UUID.self, forKey: .id)
+        if pauses == nil, try !container.decode(Bool.self, forKey: .isActive) {
+            // Older data did not say since when. Pausing was an edit, so the last edit is the latest possible day; an
+            // earlier start would hide missed days without evidence.
+            let day = LocalDay(containing: updatedAt, in: try decoder.legacyTimeZone(for: "isActive"))
+            pauses = [PausePeriod(id: id, firstDay: day)]
         }
         try self.init(
-            id: container.decode(UUID.self, forKey: .id),
+            id: id,
             title: container.decode(String.self, forKey: .title),
             notes: container.decode(String.self, forKey: .notes),
             categoryID: container.decodeIfPresent(UUID.self, forKey: .categoryID),
             recurrenceRule: container.decode(RecurrenceRule.self, forKey: .recurrenceRule),
             estimatedDuration: container.decodeIfPresent(TimeInterval.self, forKey: .estimatedDuration),
             start: start,
-            isActive: container.decode(Bool.self, forKey: .isActive),
+            scheduleChanges: container.decodeIfPresent([ScheduleVersion].self, forKey: .scheduleChanges) ?? [],
+            pauses: pauses ?? [],
             completionHistory: container.decode([Date].self, forKey: .completionHistory),
             exceptions: container.decode([RecurrenceException].self, forKey: .exceptions),
             createdAt: container.decode(Date.self, forKey: .createdAt),
-            updatedAt: container.decode(Date.self, forKey: .updatedAt),
+            updatedAt: updatedAt,
             deletedAt: container.decodeIfPresent(Date.self, forKey: .deletedAt)
         )
     }
 }
 
 public extension Routine {
-    /// Replaces an older end instant with a local end day, keeping the same occurrences as in `timeZone`.
-    /// Call only when the time zone it was written in is known or confirmed by the user. Other ends are unchanged.
-    mutating func convertLegacyRecurrenceEnd(writtenIn timeZone: TimeZone) {
-        recurrenceRule.end = recurrenceRule.end?.converted(start: start, writtenIn: timeZone)
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(notes, forKey: .notes)
+        try container.encodeIfPresent(categoryID, forKey: .categoryID)
+        try container.encode(recurrenceRule, forKey: .recurrenceRule)
+        try container.encodeIfPresent(estimatedDuration, forKey: .estimatedDuration)
+        try container.encode(start, forKey: .start)
+        if !scheduleChanges.isEmpty { try container.encode(scheduleChanges, forKey: .scheduleChanges) }
+        if !pauses.isEmpty { try container.encode(pauses, forKey: .pauses) }
+        // Kept so that a routine without changes or pauses is written exactly as before. Ignored next to `pauses`.
+        try container.encode(pauses.last.map { $0.lastDay != nil } ?? true, forKey: .isActive)
+        try container.encode(completionHistory, forKey: .completionHistory)
+        try container.encode(exceptions, forKey: .exceptions)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        try container.encodeIfPresent(deletedAt, forKey: .deletedAt)
     }
 }
 
-public extension TaskItem {
-    /// See `Routine.convertLegacyRecurrenceEnd(writtenIn:)`. Does nothing without a `recurrenceStart`, which the
-    /// conversion needs.
-    mutating func convertLegacyRecurrenceEnd(writtenIn timeZone: TimeZone) {
-        guard let recurrenceStart, let end = recurrenceRule?.end else { return }
-        recurrenceRule?.end = end.converted(start: recurrenceStart, writtenIn: timeZone)
+extension Routine: RepeatingItem {
+    public var schedule: RecurrenceSchedule? { versionedSchedule }
+
+    /// A routine always has a schedule.
+    package var versionedSchedule: RecurrenceSchedule {
+        let first = ScheduleVersion(id: id, effectiveFrom: start.day, plan: .init(start: start, rule: recurrenceRule))
+        return RecurrenceSchedule(versions: [first] + scheduleChanges, pauses: pauses)
+    }
+
+    public mutating func updateRecurrence(at date: Date, _ change: (inout RecurrenceState) throws -> Void) throws {
+        var state = RecurrenceState(schedule: versionedSchedule, records: exceptions, undatedCompletions: completionHistory)
+        try change(&state)
+        store(state.schedule)
+        exceptions = state.records
+        updatedAt = date
+    }
+
+    /// Replaces an older end instant with a local end day, keeping the same occurrences as in `timeZone`.
+    /// Call only when the time zone it was written in is known or confirmed by the user. Other ends are unchanged.
+    public mutating func convertLegacyRecurrenceEnd(writtenIn timeZone: TimeZone) {
+        var schedule = versionedSchedule
+        schedule.convertLegacyEnds(writtenIn: timeZone)
+        store(schedule)
+    }
+
+    private mutating func store(_ schedule: RecurrenceSchedule) {
+        if let plan = schedule.versions[0].plan {
+            recurrenceRule = plan.rule
+            start = plan.start
+        }
+        scheduleChanges = Array(schedule.versions.dropFirst())
+        pauses = schedule.pauses
     }
 }
 

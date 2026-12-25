@@ -21,24 +21,35 @@ public struct RecurrenceOccurrence: Identifiable, Equatable, Hashable, Sendable 
     public let effectiveDate: Date
     public let isRescheduled: Bool
     public let isCompleted: Bool
+    /// It was completed on a paused day, so it does not count toward a streak. Open ones are left out on such days.
+    public let isPaused: Bool
+    /// The schedule version that produced it. Nil when expanding a bare rule.
+    public let scheduleVersionID: UUID?
 
     public init(
         id: OccurrenceID,
         originalDate: Date,
         effectiveDate: Date,
         isRescheduled: Bool = false,
-        isCompleted: Bool = false
+        isCompleted: Bool = false,
+        isPaused: Bool = false,
+        scheduleVersionID: UUID? = nil
     ) {
         self.id = id
         self.originalDate = originalDate
         self.effectiveDate = effectiveDate
         self.isRescheduled = isRescheduled
         self.isCompleted = isCompleted
+        self.isPaused = isPaused
+        self.scheduleVersionID = scheduleVersionID
     }
 }
 
 /// Expands recurrence rules. Rules work on local calendar days and wall-clock times; `calendar.timeZone` turns them
 /// into instants, so a 9:00 occurrence stays at 9:00 across clock changes and travel.
+///
+/// A routine or task can have several schedule versions. Each day belongs to the version in effect on it, except that an
+/// occurrence completed under an earlier version is never dropped.
 public struct RecurrenceEngine: Sendable {
     /// Only the time zone is used. Rules always follow the Gregorian calendar.
     public let calendar: Calendar
@@ -70,18 +81,13 @@ public struct RecurrenceEngine: Sendable {
         completionHistory: [Date] = [],
         maximumOccurrences: Int = defaultMaximumOccurrences
     ) throws -> [RecurrenceOccurrence] {
-        // One extra day on each side covers times that a clock change pushes across midnight.
-        let firstDay = localDay(range.start).adding(days: -1)
-        let lastDay = localDay(range.end).adding(days: 1)
-        return try resolve(
-            rule: rule,
-            start: start,
-            days: firstDay...lastDay,
+        try resolve(
+            timeline: Timeline(plan: RecurrencePlan(start: start, rule: rule), firstWeekday: firstWeekday),
             ownerID: ownerID,
             exceptions: exceptions,
             completionHistory: completionHistory,
-            maximumOccurrences: maximumOccurrences,
-            isIncluded: range.contains
+            within: range,
+            maximumOccurrences: maximumOccurrences
         )
     }
 
@@ -104,46 +110,48 @@ public struct RecurrenceEngine: Sendable {
         )
     }
 
-    /// Occurrences of a routine. Paused and deleted routines have none.
+    /// Occurrences of a routine, each from the schedule version it belongs to. Deleted routines have none.
     public func occurrences(for routine: Routine, within range: DateInterval) throws -> [RecurrenceOccurrence] {
-        guard routine.isActive && routine.deletedAt == nil else { return [] }
-        return try occurrences(
-            for: routine.recurrenceRule,
-            start: routine.start,
-            within: range,
+        guard routine.deletedAt == nil else { return [] }
+        return try resolve(
+            timeline: Timeline(routine.versionedSchedule, firstWeekday: firstWeekday),
             ownerID: routine.id,
             exceptions: routine.exceptions,
-            completionHistory: routine.completionHistory
+            completionHistory: routine.completionHistory,
+            within: range
         )
     }
 
     /// Occurrences of a recurring task. Non-recurring, archived and deleted tasks have none.
     public func occurrences(for task: TaskItem, within range: DateInterval) throws -> [RecurrenceOccurrence] {
-        guard let rule = task.recurrenceRule, !task.isArchived, task.deletedAt == nil else { return [] }
-        guard let start = task.recurrenceStart else { throw DomainError.missingRecurrenceStart(taskID: task.id) }
-        return try occurrences(
-            for: rule, start: start, within: range, ownerID: task.id, exceptions: task.exceptions
+        guard task.recurrenceRule != nil, !task.isArchived, task.deletedAt == nil else { return [] }
+        guard let schedule = task.schedule else { throw DomainError.missingRecurrenceStart(taskID: task.id) }
+        return try resolve(
+            timeline: Timeline(schedule, firstWeekday: firstWeekday),
+            ownerID: task.id, exceptions: task.exceptions, completionHistory: [], within: range
         )
     }
 
     // MARK: - Streaks
 
-    /// Counts consecutive completed occurrences, ending today.
-    /// A missed day ends the streak. Skipped occurrences are ignored, and today's stay pending until the day ends.
+    /// Counts consecutive completed occurrences, ending today, across schedule changes.
+    /// A missed day ends the streak. Skipped occurrences and paused days are ignored, even if something was completed on
+    /// a paused day, and today's occurrences stay pending until the day ends. Stopping keeps the streak reached.
     public func currentStreak(for routine: Routine, asOf referenceDate: Date) throws -> Int {
-        guard routine.isActive && routine.deletedAt == nil else { return 0 }
+        guard routine.deletedAt == nil else { return 0 }
         let today = localDay(referenceDate)
+        let timeline = Timeline(routine.versionedSchedule, firstWeekday: firstWeekday)
         // An occurrence may have been moved to before the routine's first day.
-        let earliest = routine.exceptions.compactMap(\.overrideStart?.day).reduce(routine.start.day, min)
-
+        var earliest = routine.exceptions.compactMap(\.overrideStart?.day).reduce(routine.start.day, min)
+        // Nothing is known about days under an unsupported custom rule, so counting stops after them.
+        if let end = timeline.lastUnsupportedDay(before: today) { earliest = max(earliest, end.adding(days: 1)) }
         var streak = 0
         var lastDay = today
         // Walk back a year at a time so that old routines cost no more than their streak.
         while lastDay >= earliest {
             let firstDay = max(earliest, lastDay.adding(days: -365))
             let occurrences = try resolve(
-                rule: routine.recurrenceRule,
-                start: routine.start,
+                timeline: timeline,
                 days: firstDay...lastDay,
                 ownerID: routine.id,
                 exceptions: routine.exceptions,
@@ -151,7 +159,7 @@ public struct RecurrenceEngine: Sendable {
                 maximumOccurrences: .max,
                 isIncluded: { _ in true }
             )
-            for occurrence in occurrences.reversed() {
+            for occurrence in occurrences.reversed() where !occurrence.isPaused {
                 if occurrence.isCompleted {
                     streak += 1
                 } else if localDay(occurrence.effectiveDate) < today {
@@ -168,15 +176,34 @@ public struct RecurrenceEngine: Sendable {
 
     private struct Candidate {
         let originalDay: LocalDay
+        /// Where the rule put it.
+        let original: LocalDateTime
         let effective: LocalDateTime
         let isRescheduled: Bool
         let isCompleted: Bool
+        let versionID: UUID?
+    }
+
+    private func resolve(
+        timeline: Timeline,
+        ownerID: UUID?,
+        exceptions: [RecurrenceException],
+        completionHistory: [Date],
+        within range: DateInterval,
+        maximumOccurrences: Int = defaultMaximumOccurrences
+    ) throws -> [RecurrenceOccurrence] {
+        // One extra day on each side covers times that a clock change pushes across midnight.
+        let firstDay = localDay(range.start).adding(days: -1)
+        let lastDay = localDay(range.end).adding(days: 1)
+        return try resolve(
+            timeline: timeline, days: firstDay...lastDay, ownerID: ownerID, exceptions: exceptions,
+            completionHistory: completionHistory, maximumOccurrences: maximumOccurrences, isIncluded: range.contains
+        )
     }
 
     /// Resolves whole local days, so completions without identity match the same occurrence whatever the window.
     private func resolve(
-        rule: RecurrenceRule,
-        start: LocalDateTime,
+        timeline: Timeline,
         days: ClosedRange<LocalDay>,
         ownerID: UUID?,
         exceptions: [RecurrenceException],
@@ -185,22 +212,17 @@ public struct RecurrenceEngine: Sendable {
         isIncluded: (Date) -> Bool
     ) throws -> [RecurrenceOccurrence] {
         let timeZone = calendar.timeZone
-        let sequence = try OccurrenceSequence(rule: rule, start: start.day, firstWeekday: firstWeekday)
-
-        func isBeforeRuleEnd(_ day: LocalDay) -> Bool {
-            switch rule.end {
-            case .onDay(let lastDay): return day <= lastDay
-            case .legacyInstant(let instant): return start.on(day).date(in: timeZone) <= instant
-            case nil: return true
-            }
-        }
-
-        var exceptionByDay: [LocalDay: RecurrenceException] = [:]
-        for exception in exceptions { exceptionByDay[exception.originalDay] = exception }
+        var recordByDay: [LocalDay: RecurrenceException] = [:]
+        for exception in exceptions { recordByDay[exception.originalDay] = exception }
+        var unmatchedCompletions: [LocalDay: Int] = [:]
+        for date in completionHistory { unmatchedCompletions[localDay(date), default: 0] += 1 }
 
         var includedCount = 0
         var candidates: [Candidate] = []
         func append(_ candidate: Candidate) throws {
+            // Nothing is expected on a paused day, and it must not use up the limit.
+            let day = candidate.effective.day
+            if !candidate.isCompleted, unmatchedCompletions[day] == nil, timeline.isPaused(day) { return }
             if isIncluded(candidate.effective.date(in: timeZone)) {
                 includedCount += 1
                 if includedCount > maximumOccurrences {
@@ -210,36 +232,43 @@ public struct RecurrenceEngine: Sendable {
             candidates.append(candidate)
         }
 
-        // Occurrences that stay where the rule put them.
-        if var index = sequence.firstIndex(onOrAfter: days.lowerBound) {
-            while let day = sequence.day(at: index), day <= days.upperBound, isBeforeRuleEnd(day) {
+        // Occurrences that stay where the rule in effect puts them.
+        for segment in timeline.segments {
+            let first = max(days.lowerBound, segment.effectiveFrom)
+            guard let plan = segment.plan, first <= days.upperBound, first <= segment.lastDay else { continue }
+            let sequence = try timeline.sequence(for: plan)
+            guard var index = sequence.firstIndex(onOrAfter: first) else { continue }
+            while let day = sequence.day(at: index), day <= days.upperBound, day <= segment.lastDay,
+                  timeline.isBeforeEnd(day, of: plan, in: timeZone) {
                 index += 1
-                let exception = exceptionByDay[day]
-                if exception?.kind == .skipped { continue }
-                if exception?.kind == .rescheduled, exception?.overrideStart != nil { continue }
+                let record = recordByDay[day]
+                if let record {
+                    if record.kind == .skipped { continue }
+                    if record.kind == .rescheduled, record.overrideStart != nil { continue }
+                    // Completed under an earlier version; added below.
+                    if try timeline.producer(of: record, in: timeZone)?.versionID != segment.versionID { continue }
+                }
+                let time = plan.start.on(day)
                 try append(Candidate(
-                    originalDay: day,
-                    effective: start.on(day),
-                    isRescheduled: false,
-                    isCompleted: exception?.isCompleted ?? false
+                    originalDay: day, original: time, effective: time, isRescheduled: false,
+                    isCompleted: record?.isCompleted ?? false, versionID: segment.versionID
                 ))
             }
         }
-
-        // Occurrences moved into these days, wherever they came from.
-        for exception in exceptionByDay.values where exception.kind == .rescheduled {
-            guard let override = exception.overrideStart, days.contains(override.day),
-                  sequence.contains(exception.originalDay), isBeforeRuleEnd(exception.originalDay) else { continue }
+        // Occurrences moved into these days, wherever they came from, and those completed under a version that no longer
+        // applies to their day.
+        for record in recordByDay.values where record.kind != .skipped {
+            let override = record.kind == .rescheduled ? record.overrideStart : nil
+            guard days.contains(override?.day ?? record.originalDay),
+                  let segment = try timeline.producer(of: record, in: timeZone), let plan = segment.plan,
+                  override != nil || segment.versionID != timeline.segment(on: record.originalDay)?.versionID,
+                  try timeline.produces(record.originalDay, plan, in: timeZone) else { continue }
+            let original = plan.start.on(record.originalDay)
             try append(Candidate(
-                originalDay: exception.originalDay,
-                effective: override,
-                isRescheduled: true,
-                isCompleted: exception.isCompleted
+                originalDay: record.originalDay, original: original, effective: override ?? original,
+                isRescheduled: override != nil, isCompleted: record.isCompleted, versionID: segment.versionID
             ))
         }
-
-        var unmatchedCompletions: [LocalDay: Int] = [:]
-        for date in completionHistory { unmatchedCompletions[localDay(date), default: 0] += 1 }
 
         // Unmoved first, so that completions without identity go to them first; then a fixed order.
         candidates.sort { ($0.isRescheduled ? 1 : 0, $0.originalDay) < ($1.isRescheduled ? 1 : 0, $1.originalDay) }
@@ -251,14 +280,18 @@ public struct RecurrenceEngine: Sendable {
                 unmatchedCompletions[candidate.effective.day] = remaining - 1
                 isCompleted = true
             }
+            let isPaused = timeline.isPaused(candidate.effective.day)
+            if isPaused, !isCompleted { continue }
             let effectiveDate = candidate.effective.date(in: timeZone)
             guard isIncluded(effectiveDate) else { continue }
             results.append(RecurrenceOccurrence(
                 id: OccurrenceID(ownerID: ownerID, originalDay: candidate.originalDay),
-                originalDate: start.on(candidate.originalDay).date(in: timeZone),
+                originalDate: candidate.original.date(in: timeZone),
                 effectiveDate: effectiveDate,
                 isRescheduled: candidate.isRescheduled,
-                isCompleted: isCompleted
+                isCompleted: isCompleted,
+                isPaused: isPaused,
+                scheduleVersionID: candidate.versionID
             ))
         }
         return results.sorted { ($0.effectiveDate, $0.id.originalDay) < ($1.effectiveDate, $1.id.originalDay) }
