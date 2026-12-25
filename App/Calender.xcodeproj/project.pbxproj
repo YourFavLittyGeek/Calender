@@ -17,14 +17,14 @@
 		};
 		330F37D51696AE7F27B89714 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Calender.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		77BC65AA8E41262509197A29 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CalenderUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		9C59FB2C642A68CB177DE608 = {isa = PBXFileSystemSynchronizedRootGroup; path = Calender; sourceTree = "<group>"; };
+		9C59FB2C642A68CB177DE608 /* Calender */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (6BD31263007DD8B0C2A7CB94, ); path = Calender; sourceTree = "<group>"; };
 		74B276E1B9097A6E9D5A38CF = {isa = PBXFileSystemSynchronizedRootGroup; path = CalenderUITests; sourceTree = "<group>"; };
 		86024CAD1E83101D97359D73 = {isa = PBXGroup; children = (330F37D51696AE7F27B89714, 77BC65AA8E41262509197A29, 18EB530B21E9605B1E655D6A, 0D384F0DF36A699C25B57E82); name = Products; sourceTree = "<group>"; };
 		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (9C59FB2C642A68CB177DE608, 82D5C3387CDCFACA1F38E34E, 425FD485D8EB4AE0BC692FED, 42DBCADE8DE260556A116F42, 71851B3C321CABCD42382546, 74B276E1B9097A6E9D5A38CF, 86024CAD1E83101D97359D73); sourceTree = "<group>"; };
 		566562E01DE4EFCB80438CE0 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (3AF2C815ECA61760D0A5EC39);
+			files = (3AF2C815ECA61760D0A5EC39, BCF4914564DBBEF935B0D18C);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B3FAEE2BDB50EB68925373B8 = {
@@ -152,6 +152,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Calender/Info.plist;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -176,6 +177,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Calender/Info.plist;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -251,6 +253,8 @@
 		348B0D18CD4F32D8A63E6861 /* CalenderNotificationContent.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0D384F0DF36A699C25B57E82; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3AF2C815ECA61760D0A5EC39 /* FocusActivityShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 569BC978187D47B619F00941; };
 		81006A282504C7FC09D7134D /* FocusActivityShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 569BC978187D47B619F00941; };
+		BCF4914564DBBEF935B0D18C /* WidgetSnapshotShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = B649E99B7698182EE46970ED; };
+		A22C1ED0C926CB325F0331F6 /* WidgetSnapshotShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = B649E99B7698182EE46970ED; };
 		6D0781C2B9AF74A92C8AD6B4 = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 46F86FAA6BBF9AC94A7E4595;
@@ -268,14 +272,16 @@
 		18EB530B21E9605B1E655D6A /* CalenderWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CalenderWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D384F0DF36A699C25B57E82 /* CalenderNotificationContent.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CalenderNotificationContent.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		569BC978187D47B619F00941 /* FocusActivityShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusActivityShared.swift; sourceTree = "<group>"; };
+		B649E99B7698182EE46970ED /* WidgetSnapshotShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotShared.swift; sourceTree = "<group>"; };
 		36CF5C5534CE5D09EB75BA72 /* Calender.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Calender.entitlements; sourceTree = "<group>"; };
 		44F0496FF23CECE9AEF9DDD7 /* CalenderWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CalenderWidgets.entitlements; sourceTree = "<group>"; };
 		4D67BE6EE200B2D882769FE0 /* CalenderNotificationContent.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CalenderNotificationContent.entitlements; sourceTree = "<group>"; };
+		6BD31263007DD8B0C2A7CB94 /* Exceptions for "Calender" folder in "Calender" target */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 2B07C1D59A819ACAC0E2F7E7; };
 		A066DF0947FAA7211F42CDC3 /* Exceptions for "CalenderWidgets" folder in "CalenderWidgets" target */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = FCC9ED599F198FFD69ACE9E5; };
 		3C32BF0E47ABEB831CA4C00E /* Exceptions for "CalenderNotificationContent" folder in "CalenderNotificationContent" target */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 4F3D2AC46B9B0BBBB388D0EF; };
 		82D5C3387CDCFACA1F38E34E /* CalenderWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A066DF0947FAA7211F42CDC3, ); path = CalenderWidgets; sourceTree = "<group>"; };
 		425FD485D8EB4AE0BC692FED /* CalenderNotificationContent */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (3C32BF0E47ABEB831CA4C00E, ); path = CalenderNotificationContent; sourceTree = "<group>"; };
-		42DBCADE8DE260556A116F42 /* Shared */ = {isa = PBXGroup; children = (569BC978187D47B619F00941, ); path = Shared; sourceTree = "<group>"; };
+		42DBCADE8DE260556A116F42 /* Shared */ = {isa = PBXGroup; children = (569BC978187D47B619F00941, B649E99B7698182EE46970ED, ); path = Shared; sourceTree = "<group>"; };
 		71851B3C321CABCD42382546 /* Entitlements */ = {isa = PBXGroup; children = (36CF5C5534CE5D09EB75BA72, 44F0496FF23CECE9AEF9DDD7, 4D67BE6EE200B2D882769FE0, ); path = Entitlements; sourceTree = "<group>"; };
 		1D57794EE16C737D0446430A /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
@@ -289,7 +295,7 @@
 		A12AABFC62ECE7F1C8DDF788 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (81006A282504C7FC09D7134D);
+			files = (81006A282504C7FC09D7134D, A22C1ED0C926CB325F0331F6);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DC0F54607F7E406AEB58B692 = {

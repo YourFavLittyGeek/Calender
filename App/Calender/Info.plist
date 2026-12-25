@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged with the generated Info.plist (GENERATE_INFOPLIST_FILE
+	     stays on; this file only adds what build settings cannot
+	     express). The calender:// scheme is how widgets deep-link:
+	     calender://today, calender://calendar,
+	     calender://areas?area=<uuid>, calender://focus.
+	     Handled in RootView.onOpenURL; URLs are built in
+	     App/Shared/WidgetSnapshotShared.swift (WidgetLink). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.yourfavlittygeek.calender</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>calender</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

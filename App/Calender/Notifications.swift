@@ -70,77 +70,9 @@ enum NotificationID {
     static let snoozeCountKey = "calender.snoozeCount"
 }
 
-/// One queued notification action, waiting for the model to be open.
-/// Stored as JSON in the App Group defaults (stage 2 added the
-/// extensions and the group entitlement), so actions queued by an
-/// extension land in the same queue the app drains. A queue left in
-/// standard defaults by stage 1 is migrated once, on first read. If
-/// the group is not provisioned for the signing team, the suite does
-/// not round-trip and this falls back to standard defaults — the
-/// stage 1 behaviour — rather than losing actions.
-struct PendingNotificationAction: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, Sendable { case task, occurrence }
-    enum Action: String, Codable, Sendable { case complete, tomorrow, focus, skip }
-
-    var kind: Kind
-    var action: Action
-    var recordID: String
-    var ownerKind: String?
-    var originalDay: String?
-    var queuedAt: Date
-
-    static let queueKey = "notifications.pendingActions.v1"
-
-    /// The App Group suite when it actually persists (entitlement
-    /// provisioned), else standard defaults. Probed once.
-    /// UserDefaults is documented as safe to use from any thread.
-    nonisolated(unsafe) static let defaults: UserDefaults = {
-        guard let suite = UserDefaults(
-            suiteName: "group.com.yourfavlittygeek.calender"
-        ) else { return .standard }
-        let probe = "notifications.groupProbe"
-        suite.set(true, forKey: probe)
-        let roundTrips = suite.bool(forKey: probe)
-        suite.removeObject(forKey: probe)
-        return roundTrips ? suite : .standard
-    }()
-
-    private static func decode(_ data: Data?) -> [PendingNotificationAction] {
-        guard let data,
-              let queue = try? JSONDecoder().decode(
-                  [PendingNotificationAction].self, from: data
-              )
-        else { return [] }
-        return queue
-    }
-
-    static func loadQueue() -> [PendingNotificationAction] {
-        var queue = decode(defaults.data(forKey: queueKey))
-        // One-time migration of a stage 1 queue from standard
-        // defaults into the group suite (only when they differ).
-        if defaults !== UserDefaults.standard {
-            let legacy = decode(UserDefaults.standard.data(forKey: queueKey))
-            if !legacy.isEmpty {
-                queue = legacy + queue
-                saveQueue(queue)
-                UserDefaults.standard.removeObject(forKey: queueKey)
-            }
-        }
-        return queue
-    }
-
-    static func saveQueue(_ queue: [PendingNotificationAction]) {
-        if queue.isEmpty {
-            defaults.removeObject(forKey: queueKey)
-        } else if let data = try? JSONEncoder().encode(queue) {
-            defaults.set(data, forKey: queueKey)
-        }
-    }
-
-    static func enqueue(_ action: PendingNotificationAction) {
-        saveQueue(loadQueue() + [action])
-    }
-}
+// PendingNotificationAction — the queue type — lives in
+// App/Shared/WidgetSnapshotShared.swift, shared with the widget
+// extension so widget completions queue into this same queue.
 
 @MainActor @Observable
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
@@ -1147,6 +1079,8 @@ struct NotificationPreviewB: View {
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .tracking(1.2)
                     .foregroundStyle(Color.overdue)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .offset(x: 0.6)
                 Text("\(day.day)")
                     .font(TypeScale.display(34).weight(.bold))
                     .foregroundStyle(Color.ink)
@@ -1156,7 +1090,10 @@ struct NotificationPreviewB: View {
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .tracking(2)
                     .foregroundStyle(Color.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .offset(x: 1)
             }
+            .frame(width: 64)
         }
         .padding(.horizontal, 16)
         .padding(.top, 18)
