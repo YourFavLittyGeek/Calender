@@ -157,12 +157,10 @@ was preserved untouched.
    falls back to standard defaults rather than losing actions. The
    database itself is still **not** in an App Group.
 4. **Time-sensitive entitlement**
-   `com.apple.developer.usernotifications.time-sensitive` is in the
-   app entitlements, so deadline reminders can break through Focus
-   modes once provisioned; without provisioning iOS delivers them
-   as `.active` (safe, no crash). With a free personal team this
-   capability (and App Groups) may not be provisionable — verify
-   on device and keep the honest wording either way.
+   `com.apple.developer.usernotifications.time-sensitive` is not in
+   the app entitlements: only a paid membership can sign it. iOS
+   delivers deadline reminders as `.active`, so they do not break
+   through Focus modes. App Groups are available to a free account.
 5. Signing: extensions use automatic signing, same team as the
    app; no team IDs committed (public repo — see docs/app.md).
    The developer account must enable the App Group for all three

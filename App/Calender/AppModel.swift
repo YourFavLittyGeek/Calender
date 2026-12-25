@@ -1677,14 +1677,14 @@ final class AppModel {
     /// the title does not change either.
     func updateRoutine(
         _ routine: Routine, title: String, notes: String,
-        categoryID: UUID?, durationMinutes: Int, draft: RepetitionDraft
+        categoryID: UUID?, durationMinutes: Int, draft: RepetitionDraft?
     ) async -> String? {
         guard let store else { return "Your data is not open." }
-        let rule = draft.rule
-        let start = draft.startDateTime
+        let rule = draft?.rule
+        let start = draft?.startDateTime
         let today = todayDay
         let date = now.date
-        let startsNewSeries = draft.startsNewSeries
+        let startsNewSeries = draft?.startsNewSeries ?? false
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let duration: TimeInterval? = durationMinutes > 0
             ? TimeInterval(durationMinutes * 60) : nil
@@ -1696,6 +1696,8 @@ final class AppModel {
                 item.notes = notes
                 item.categoryID = categoryID
                 item.estimatedDuration = duration
+                // Nil: only the details changed, so the days stay.
+                guard let rule, let start else { return }
                 if startsNewSeries {
                     try item.startNewSeries(
                         with: rule, start: start, today: today,

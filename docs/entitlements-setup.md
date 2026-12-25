@@ -1,4 +1,4 @@
-# Entitlements setup (App Group + time-sensitive)
+# Entitlements setup (App Group)
 
 Real values in this repo (verified 2026-12-25):
 
@@ -9,8 +9,9 @@ Real values in this repo (verified 2026-12-25):
 | CalenderNotificationContent | `com.yourfavlittygeek.calender.notificationcontent` | `App/Entitlements/CalenderNotificationContent.entitlements` |
 
 All three declare App Group `group.com.yourfavlittygeek.calender`.
-The app additionally declares
-`com.apple.developer.usernotifications.time-sensitive`.
+Time Sensitive Notifications is not declared: Apple offers it to paid
+memberships only, and with it a free account cannot sign the app
+([Apple's table](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)).
 Signing is Automatic, no team ID committed (public repo), iOS 18.0.
 The files are already wired (`CODE_SIGN_ENTITLEMENTS`); what remains
 is provisioning them under your team.
@@ -25,11 +26,8 @@ is provisioning them under your team.
    `group.com.yourfavlittygeek.calender` ticked. If Xcode shows a
    provisioning error, click the capability's refresh / "Try Again"
    — with a paid team Xcode registers the group and App IDs itself.
-3. On the app target, confirm "Time Sensitive Notifications"
-   capability is present (it is in the entitlements file; add via
-   + Capability if Xcode doesn't surface it).
-4. Build to your iPhone. Signing errors naming the group or
-   time-sensitive mean the team can't provision them (see below).
+3. Build to your iPhone. A signing error naming the group means the
+   team has not registered it (see below).
 
 ## Steps (Apple Developer portal, if Xcode can't)
 
@@ -37,20 +35,15 @@ Paid membership required. developer.apple.com → Certificates,
 Identifiers & Profiles:
 1. Identifiers → App Groups → + → `group.com.yourfavlittygeek.calender`.
 2. Identifiers → App IDs: create/edit each bundle ID above; enable
-   App Groups and assign the group; on the app ID also enable
-   Time Sensitive Notifications.
+   App Groups and assign the group.
 3. Back in Xcode, let automatic signing regenerate profiles
    (Signing & Capabilities → team re-select if stale).
 
 ## Free (personal) team vs paid
 
-- Free: App Groups and time-sensitive generally cannot be
-  provisioned; Xcode may refuse to sign with these entitlements, or
-  sign but the group container is unavailable. Also 7-day expiry,
-  3-app limit. If signing blocks you entirely, temporarily removing
-  the entitlements files from the targets builds a runnable app
-  with the degradations below — don't commit that removal.
-- Paid ($99/yr): both provision; TestFlight/App Store path opens.
+- Free: Apple lists App Groups as available. Not yet tried on a
+  device. Also 7-day expiry, 3-app limit.
+- Paid ($99/yr): Time Sensitive Notifications can be added too; TestFlight/App Store path opens.
 
 ## What degrades without each (by design, no crash)
 
@@ -59,8 +52,8 @@ Identifiers & Profiles:
   may not reach the app session; notification action queue may not
   be read. Everything else (rooms, tasks, notifications themselves)
   works.
-- No time-sensitive: deadline reminders deliver as active
-  notifications — they no longer break through Focus modes. Morning/
+- No time-sensitive (as now): deadline reminders deliver as active
+  notifications — they do not break through Focus modes. Morning/
   evening/routine reminders are unaffected (never time-sensitive).
 
 ## Verify on device
@@ -69,7 +62,5 @@ Identifiers & Profiles:
    app, session shows paused. (Proves group + intents round-trip.)
 2. Notification action (Complete/Tomorrow) from lock screen → task
    state changed in app. (Proves queue.)
-3. Enable a Focus mode, wait for / trigger a deadline reminder →
-   it breaks through. (Proves time-sensitive.)
-4. If 1-2 fail but app runs: group not provisioned — recheck step 2
+3. If 1-2 fail but app runs: group not provisioned — recheck step 2
    on all three targets, same team, group ticked everywhere.

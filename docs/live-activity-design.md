@@ -113,12 +113,8 @@ the team can). If it is not provisioned, the shared-defaults probe
 fails and both queues fall back to standard defaults: the activity
 still starts and buttons still update it optimistically, but
 commands queued outside the app process may not reach the app.
-The app entitlements also carry
-`com.apple.developer.usernotifications.time-sensitive` so deadline
-reminders can break through Focus modes; unprovisioned, iOS
-delivers them as `.active` (safe). With a free personal team,
-App Groups and time-sensitive may not be provisionable at all —
-verify on device. No team IDs are committed (public repo).
+Time Sensitive Notifications is not requested: a free account
+cannot sign it. App Groups are available to a free account. No team IDs are committed (public repo).
 
 ## Known limits
 

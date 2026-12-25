@@ -136,7 +136,8 @@ enum FocusSharedStore {
     private static let mirrorKey = "focus.mirror.v1"
     private static let commandsKey = "focus.commands.v1"
 
-    static let defaults: UserDefaults = {
+    /// UserDefaults is documented as safe to use from any thread.
+    nonisolated(unsafe) static let defaults: UserDefaults = {
         guard let suite = UserDefaults(suiteName: FocusActivityGroup.identifier)
         else { return .standard }
         // Probe: without the entitlement the suite object exists but
@@ -264,7 +265,7 @@ private func performFocusCommand(
 /// Pause while running, resume while paused — one button, labelled
 /// by the state it is drawn in.
 struct ToggleFocusPauseIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Pause or Resume Focus"
+    static let title: LocalizedStringResource = "Pause or Resume Focus"
     static var isDiscoverable: Bool { false }
 
     func perform() async throws -> some IntentResult {
@@ -276,7 +277,7 @@ struct ToggleFocusPauseIntent: LiveActivityIntent {
 
 /// Add the Settings extend step (mirrored; 5 minutes by default).
 struct ExtendFocusIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Extend Focus"
+    static let title: LocalizedStringResource = "Extend Focus"
     static var isDiscoverable: Bool { false }
 
     func perform() async throws -> some IntentResult {
@@ -288,7 +289,7 @@ struct ExtendFocusIntent: LiveActivityIntent {
 /// Finish the session. The activity ends immediately; the record is
 /// finished by the app when it drains the queue, at the tap time.
 struct FinishFocusIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Finish Focus"
+    static let title: LocalizedStringResource = "Finish Focus"
     static var isDiscoverable: Bool { false }
 
     func perform() async throws -> some IntentResult {

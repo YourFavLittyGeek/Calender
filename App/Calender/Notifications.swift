@@ -593,10 +593,10 @@ extension NotificationManager {
     /// have no moment, so they fire at the morning-planning time on the
     /// deadline day (the day before, when the lead is a day or more).
     /// A reminder whose fire time has already passed is not scheduled
-    /// late — no catch-up spam. Time-sensitive: breaks through Focus
-    /// modes with the entitlement in the app target (stage 2); if the
-    /// signing team cannot provision it, iOS delivers these as
-    /// active, which is safe.
+    /// late — no catch-up spam. Time-sensitive needs an entitlement
+    /// that only a paid membership can sign, so the app does not request
+    /// it and iOS delivers these as active: they do not break through
+    /// Focus modes.
     private func deadlineNotifications(
         _ snapshot: NotificationSnapshot, _ prefs: NotificationPreferences,
         now: Date

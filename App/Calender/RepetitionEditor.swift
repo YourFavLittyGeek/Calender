@@ -28,6 +28,11 @@ struct RepetitionDraft: Equatable {
     /// limit starts again. The only way to change the count — the
     /// core keeps the limit with the series otherwise.
     var startsNewSeries: Bool = false
+    /// The day of the month an existing rule repeats on, used while
+    /// the start stays on `anchoredStart`: a rule for the 31st whose
+    /// next date is 28 February is still a rule for the 31st.
+    private var anchorDay: Int?
+    private var anchoredStart: LocalDay?
 
     enum MonthlyMode: String, CaseIterable, Identifiable {
         case sameDay, position, lastDay, lastBusinessDay
@@ -92,6 +97,42 @@ struct RepetitionDraft: Equatable {
         }
     }
 
+    /// An existing schedule as it is, beginning on its next date (or
+    /// today, if it has none left), so that changing one thing about
+    /// it does not move the days it repeats on.
+    static func continuing(
+        _ rule: RecurrenceRule, from start: LocalDateTime,
+        today: LocalDay, firstWeekday: Weekday
+    ) -> RepetitionDraft {
+        var draft = RepetitionDraft(rule: rule, start: start)
+        let anchor = rule.anchorDayOfMonth ?? start.day.day
+        draft.anchorDay = anchor
+        draft.anchoredStart = start.day
+        let next = draft.nextDay(onOrAfter: today, firstWeekday: firstWeekday) ?? today
+        draft.start = start.on(next).date(in: .current)
+        draft.anchoredStart = next
+        return draft
+    }
+
+    private var monthDay: Int {
+        if let anchorDay, anchoredStart == startDay { return anchorDay }
+        return startDay.day
+    }
+
+    private func nextDay(onOrAfter first: LocalDay, firstWeekday: Weekday) -> LocalDay? {
+        if frequency == .selectedWeekdays, weekdays.isEmpty { return nil }
+        let endDay = endMode == .onDate
+            ? LocalDay(containing: endDate, in: .current) : nil
+        var day = max(first, startDay)
+        // Bounded: the longest interval is 99 years.
+        for _ in 0..<(366 * 100) {
+            if let endDay, day > endDay { return nil }
+            if matches(day, firstWeekday: firstWeekday) { return day }
+            day = day.adding(days: 1)
+        }
+        return nil
+    }
+
     var startDay: LocalDay { LocalDay(containing: start, in: .current) }
     var startDateTime: LocalDateTime { LocalDateTime(start, in: .current) }
 
@@ -100,12 +141,13 @@ struct RepetitionDraft: Equatable {
     /// which is the core's own rule for a schedule change.
     var rule: RecurrenceRule {
         let isMonthly = [.monthly, .quarterly, .yearly].contains(frequency)
-        let position: MonthlyPosition? = isMonthly ? switch monthlyMode {
+        let position: MonthlyPosition? = switch monthlyMode {
+        case _ where !isMonthly: nil
         case .sameDay: nil
         case .position: .weekday(ordinal, monthlyWeekday)
         case .lastDay: .lastDay
         case .lastBusinessDay: .lastBusinessDay
-        } : nil
+        }
         return RecurrenceRule(
             frequency: frequency,
             interval: max(1, interval),
@@ -113,7 +155,7 @@ struct RepetitionDraft: Equatable {
             end: endMode == .onDate
                 ? .onDay(LocalDay(containing: endDate, in: .current)) : nil,
             occurrenceLimit: endMode == .afterCount ? max(1, count) : nil,
-            anchorDayOfMonth: isMonthly && monthlyMode == .sameDay ? startDay.day : nil,
+            anchorDayOfMonth: isMonthly && monthlyMode == .sameDay ? monthDay : nil,
             monthlyPosition: position
         )
     }
@@ -207,7 +249,7 @@ struct RepetitionDraft: Equatable {
             let daysInMonth = LocalDay.daysInMonth(day.month, year: day.year)
             switch monthlyMode {
             case .sameDay:
-                return day.day == min(startDay.day, daysInMonth)
+                return day.day == min(monthDay, daysInMonth)
                     && day >= startDay
             case .lastDay:
                 return day.day == daysInMonth
@@ -354,6 +396,8 @@ struct RepetitionEditorSheet: View {
     @State private var categoryID: UUID?
     @State private var durationMinutes: Int
     @State private var draft: RepetitionDraft
+    /// The repetition as the editor opened, to tell whether it changed.
+    @State private var openedDraft: RepetitionDraft?
     @State private var doesNotRepeat: Bool
     @State private var problem: String?
     @State private var isSaving = false
@@ -415,6 +459,7 @@ struct RepetitionEditorSheet: View {
             _draft = State(initialValue: draft)
             _doesNotRepeat = State(initialValue: initial == nil)
         }
+        _openedDraft = State(initialValue: _draft.wrappedValue)
     }
 
     /// Today at the next hour, so a new series starts in the future
@@ -427,10 +472,11 @@ struct RepetitionEditorSheet: View {
         ) ?? now
     }
 
-    /// Editing starts from the rule now in effect, beginning today
-    /// at its time of day: the new schedule replaces it from today
-    /// (or tomorrow, if something was already completed today —
-    /// the core decides, and the footer says so).
+    /// Editing starts from the rule now in effect and its next date,
+    /// so a change keeps the days it repeats on unless the user picks
+    /// others. If something was already completed today, the new
+    /// schedule begins tomorrow — the core decides, and the footer
+    /// says so.
     private static func editDraft(
         schedule: RecurrenceSchedule?, fallbackRule: RecurrenceRule,
         fallbackStart: LocalDateTime
@@ -440,9 +486,10 @@ struct RepetitionEditorSheet: View {
             ?? schedule?.versions.last?.plan
         let rule = plan?.rule ?? fallbackRule
         let time = plan?.start ?? fallbackStart
-        var draft = RepetitionDraft(rule: rule, start: time.on(today))
-        if draft.startDay < today { draft.start = defaultStart() }
-        return draft
+        return .continuing(
+            rule, from: time, today: today,
+            firstWeekday: AppSettings.resolvedFirstWeekday
+        )
     }
 
     private var isRoutine: Bool {
@@ -491,13 +538,20 @@ struct RepetitionEditorSheet: View {
         existingSchedule?.isPaused(on: model.todayDay) ?? false
     }
 
+    /// Whether saving must change the schedule. A new title or area
+    /// alone must not: the days stay exactly as they were.
+    private var changesSchedule: Bool {
+        !isExisting || existingSchedule == nil || isStopped
+            || existingRuleIsCustom || draft != openedDraft
+    }
+
     private var problems: [String] {
         var problems: [String] = []
         if isRoutine,
            title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             problems.append("A routine needs a title.")
         }
-        if !doesNotRepeat {
+        if !doesNotRepeat, changesSchedule {
             problems += draft.problems(
                 today: model.todayDay, isExisting: isExisting && !isStopped,
                 existingLimit: existingLimit
@@ -1144,10 +1198,11 @@ struct RepetitionEditorSheet: View {
                 await model.updateRoutine(
                     routine, title: title, notes: notes,
                     categoryID: categoryID, durationMinutes: durationMinutes,
-                    draft: draft
+                    draft: changesSchedule ? draft : nil
                 )
             }
         case .task(let task):
+            guard changesSchedule else { return dismiss() }
             run { await model.setTaskRepetition(task.id, draft: draft) }
         }
     }
