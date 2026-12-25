@@ -64,8 +64,11 @@ final class WatchSyncManager: NSObject {
         )
     }
 
+    /// Sent as new, although it may equal the last one: the watch
+    /// ignores anything older than its own optimistic change.
     func resendCurrent() {
-        if let snapshot = WidgetSharedStore.snapshot {
+        if var snapshot = WidgetSharedStore.snapshot {
+            snapshot.generatedAt = Date()
             send(snapshot)
         }
     }
@@ -91,13 +94,13 @@ final class WatchSyncManager: NSObject {
         guard claim(command.id) else { return }
         switch command.kind {
         case .focusToggle:
-            // Pause/resume the running session through the Live
-            // Activity command path, so island/lock card move too.
+            // The lamp widget's command: through the Live Activity
+            // if there is one, else straight to the session.
             Task { @MainActor in
                 let paused = FocusSharedStore.mirror?.state.isPaused
                     ?? WidgetSharedStore.snapshot?.focus.isPaused
                     ?? false
-                await performFocusCommand(paused ? .resume : .pause)
+                await performWidgetFocusCommand(paused ? .resume : .pause)
                 await FocusActivityController.shared.drainCommands()
             }
         case .complete, .tomorrow, .focus:
@@ -129,6 +132,10 @@ final class WatchSyncManager: NSObject {
         Task { @MainActor in
             await NotificationManager.shared.drainPendingActions()
             await model?.drainPendingCaptures()
+            // The watch has already shown the change. If the app
+            // refused it, nothing here changed, so nothing else
+            // would tell the watch.
+            if model?.state == .ready { resendCurrent() }
         }
     }
 }

@@ -211,7 +211,7 @@ final class AppModel {
         }
     }
 
-    private func refresh() async {
+    func refresh() async {
         guard let store else { return }
         await reportingProblems { try await read(store) }
     }

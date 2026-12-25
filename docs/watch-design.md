@@ -68,7 +68,8 @@ fresh snapshot lands or an optimistic swipe changes it.
 - Optimistic on the wrist, same arithmetic as the widgets:
   completion moves the ring and drops the spine; tomorrow drops
   today's total, done/spine unchanged. The phone's next snapshot
-  is authoritative; a refused action brings the row back then.
+  is authoritative. It is sent after every watch command, also when
+  nothing changed, so a refused action brings the row back.
   Starting Focus never fakes a timer — it says "Starting on
   iPhone…" until the session snapshot returns.
 - Privacy: the snapshot derives from `WidgetSnapshot`, so with

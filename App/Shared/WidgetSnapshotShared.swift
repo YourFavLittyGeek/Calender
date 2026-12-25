@@ -76,6 +76,12 @@ struct WidgetItem: Codable, Equatable, Sendable, Identifiable {
     var areaID: String?
 }
 
+extension [WidgetItem] {
+    var nextToFocus: WidgetItem? {
+        first { $0.kind == .task } ?? first { $0.ownerKind == "task" }
+    }
+}
+
 /// One shelf spine.
 struct WidgetArea: Codable, Equatable, Sendable, Identifiable {
     var id: String
@@ -161,6 +167,16 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
     var nextItem: WidgetItem? { items.first }
 
+    /// What Focus would start: a task, or a repeating task's turn.
+    /// A routine has no task to focus on.
+    var nextToFocus: WidgetItem? { items.nextToFocus }
+
+    private mutating func advanceFocus(past removed: WidgetItem) {
+        guard focus.nextTaskID == removed.recordID else { return }
+        focus.nextTaskID = nextToFocus?.recordID
+        focus.nextTaskTitle = nextToFocus?.title
+    }
+
     /// The optimistic half of a widget completion: the row leaves,
     /// the ring and counts move, its shelf spine drops by one. The
     /// app's next authoritative snapshot replaces all of this; if
@@ -181,6 +197,7 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
            let index = areas.firstIndex(where: { $0.id == areaID }) {
             areas[index].openCount = max(0, areas[index].openCount - 1)
         }
+        advanceFocus(past: removed)
         generatedAt = Date()
     }
 
@@ -202,10 +219,7 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
             totalCount = max(doneCount, totalCount - 1)
             if removed.isOverdue { overdueCount = max(0, overdueCount - 1) }
         }
-        if focus.nextTaskID == removed.recordID {
-            focus.nextTaskID = items.first?.recordID
-            focus.nextTaskTitle = items.first?.title
-        }
+        advanceFocus(past: removed)
         generatedAt = Date()
     }
 }

@@ -79,8 +79,8 @@ observer.
   (same limit as widgets/Live Activity; nothing crashes).
 - Add Task / share creation waits for the app to run; the dialog
   and slip say "added when Calender next opens" where the user
-  can see it (share slip; Siri dialog says "Added to Calender"
-  for the queued capture).
+  can see it (share slip; Siri says "Sent to Calender", and "Asked
+  Calender to complete…", because the app may still refuse).
 - Control Center tiles must be added by the user in Control
   Center's edit mode; iOS does not let the app place them.
 - Uncompiled locally — App Intents parameter/dialog shapes,

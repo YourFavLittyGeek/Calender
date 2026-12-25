@@ -464,10 +464,9 @@ final class WidgetSnapshotWriter {
                 extendMinutes: AppSettings.focusExtendMinutes
             )
         }
-        // Idle: the play button starts the first open row (a task
-        // if there is one, else an occurrence's owner — the same
-        // target a notification Focus action uses).
-        let next = items.first { $0.kind == .task } ?? items.first
+        // Idle: the play button starts the first open task, else a
+        // repeating task that is due. A routine has no task to focus on.
+        let next = items.nextToFocus
         let estimate = next.flatMap { item in
             model.taskRow(UUID(uuidString: item.recordID))?
                 .task.estimatedDuration

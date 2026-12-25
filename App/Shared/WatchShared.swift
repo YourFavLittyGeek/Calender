@@ -109,6 +109,18 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
     }
     var nextItem: WatchItem? { items.first }
 
+    /// What Focus would start: a task, or a repeating task's turn.
+    /// A routine has no task to focus on.
+    var nextToFocus: WatchItem? {
+        items.first { $0.kind == .task } ?? items.first { $0.ownerKind == "task" }
+    }
+
+    private mutating func advanceFocus(past removed: WatchItem) {
+        guard focus.nextTaskID == removed.recordID else { return }
+        focus.nextTaskID = nextToFocus?.recordID
+        focus.nextTaskTitle = nextToFocus?.title
+    }
+
     func isStale(on day: Date = Date(), calendar: Calendar = .current) -> Bool {
         !calendar.isDate(dayStart, inSameDayAs: day)
     }
@@ -127,10 +139,7 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
            let index = areas.firstIndex(where: { $0.id == areaID }) {
             areas[index].openCount = max(0, areas[index].openCount - 1)
         }
-        if focus.nextTaskID == removed.recordID {
-            focus.nextTaskID = items.first?.recordID
-            focus.nextTaskTitle = items.first?.title
-        }
+        advanceFocus(past: removed)
         generatedAt = Date()
     }
 
@@ -143,10 +152,7 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
         items.removeAll { $0.id == itemID }
         totalCount = max(doneCount, totalCount - 1)
         if removed.isOverdue { overdueCount = max(0, overdueCount - 1) }
-        if focus.nextTaskID == removed.recordID {
-            focus.nextTaskID = items.first?.recordID
-            focus.nextTaskTitle = items.first?.title
-        }
+        advanceFocus(past: removed)
         generatedAt = Date()
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import AppIntents
 
 // MARK: - Shortcuts, Control Center and Share, shared commands
 //
@@ -86,10 +87,15 @@ enum PendingUIRequest {
         "uiRequest.\(kind.rawValue).v1"
     }
 
-    static func post(_ kind: Kind) {
+    /// Posted inside the app too: it may already be in front when
+    /// the request is made.
+    static let posted = Notification.Name("calender.uiRequest")
+
+    @MainActor static func post(_ kind: Kind) {
         FocusSharedStore.defaults.set(
             Date().timeIntervalSince1970, forKey: key(kind)
         )
+        NotificationCenter.default.post(name: posted, object: nil)
     }
 
     /// True once, for a fresh request; consuming clears it.
@@ -152,7 +158,7 @@ enum ShortcutCommands {
         snapshot.applyOptimisticCompletion(of: next.id)
         WidgetSharedStore.snapshot = snapshot
         enqueue(next, action: .complete)
-        return doneText(next, verb: "Completed")
+        return doneText(next, verb: "complete")
     }
 
     /// Schedule the next task/occurrence to tomorrow: the widget
@@ -165,7 +171,7 @@ enum ShortcutCommands {
         snapshot.applyOptimisticSchedule(of: next.id)
         WidgetSharedStore.snapshot = snapshot
         enqueue(next, action: .tomorrow)
-        return doneText(next, verb: "Scheduled for tomorrow")
+        return doneText(next, verb: "move to tomorrow")
     }
 
     /// Start Focus on the next open task. A session is only real
@@ -208,10 +214,44 @@ enum ShortcutCommands {
         WidgetSharedStore.postCommandNudge()
     }
 
+    /// The app does it, now or when it next runs, and may refuse
+    /// (open subtasks), so this does not say that it is done.
     private static func doneText(_ item: WidgetItem, verb: String) -> String {
-        if let title = item.title {
-            return "\(verb): \(title)."
-        }
-        return "\(verb) the next task."
+        "Asked Calender to \(verb): \(item.title ?? "the next task")."
+    }
+}
+
+// MARK: - Control Center intents that open the app
+//
+// Here and not beside the controls: iOS opens the app for an intent
+// only if the app has the intent too.
+
+/// Capture tile tap: open the app onto quick capture.
+struct OpenCaptureControlIntent: AppIntent {
+    static let title: LocalizedStringResource = "Capture Task"
+    static var isDiscoverable: Bool { false }
+    static var openAppWhenRun: Bool { true }
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        PendingUIRequest.post(.capture)
+        return .result()
+    }
+}
+
+/// Today tile tap: open the app onto the Today room.
+struct OpenTodayControlIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Today"
+    static var isDiscoverable: Bool { false }
+    static var openAppWhenRun: Bool { true }
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        PendingUIRequest.post(.today)
+        return .result()
     }
 }

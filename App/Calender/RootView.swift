@@ -285,6 +285,9 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { consumeUIRequests() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: PendingUIRequest.posted)) { _ in
+            consumeUIRequests()
+        }
         .feedbackHost(showsUndo: false)
     }
 

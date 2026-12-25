@@ -35,12 +35,14 @@ struct AddTaskIntent: AppIntent {
     @Parameter(title: "Date")
     var date: Date?
 
-    init() { text = "" }
+    // No text here: an empty one would count as given, and Siri
+    // would not ask for it.
+    init() {}
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return .result(dialog: "I need a task to add.")
+            throw $text.needsValueError("What is the task?")
         }
         var plannedDay: String?
         if let date {
@@ -62,7 +64,7 @@ struct AddTaskIntent: AppIntent {
             source: .shortcut,
             queuedAt: Date()
         ))
-        return .result(dialog: "Added to Calender: \(trimmed).")
+        return .result(dialog: "Sent to Calender: \(trimmed).")
     }
 }
 

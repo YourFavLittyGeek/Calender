@@ -128,7 +128,9 @@ struct RingView: View {
                         Text("\(snapshot.openCount) left")
                             .font(.headline)
                             .monospacedDigit()
-                        Text(snapshot.nextItem?.title
+                        // Without a title only because titles are
+                        // hidden: then there is still a next task.
+                        Text(snapshot.nextItem.map { $0.title ?? "Next task" }
                             ?? (snapshot.totalCount == 0
                                 ? "Nothing planned" : "All done"))
                             .font(.caption)

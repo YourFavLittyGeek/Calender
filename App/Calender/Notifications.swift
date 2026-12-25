@@ -342,10 +342,10 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         for pending in queue {
             await model.applyNotificationAction(pending)
         }
-        // The mutations above refresh the model, which recomputes the
-        // schedule; recompute once more so a queue that changed
-        // nothing still leaves badge/pending correct.
-        recompute(from: model)
+        // Read once more, also when nothing changed: this recomputes
+        // the schedule, and an action the app refused comes back in
+        // the widgets, which had already taken its row away.
+        await model.refresh()
     }
 }
 

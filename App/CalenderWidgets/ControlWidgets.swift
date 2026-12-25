@@ -17,34 +17,6 @@ import AppIntents
 // Focus say Calender needs opening rather than showing
 // yesterday's count. See docs/shortcuts-design.md.
 
-/// Capture tile tap: open the app onto quick capture.
-struct OpenCaptureControlIntent: AppIntent {
-    static let title: LocalizedStringResource = "Capture Task"
-    static var isDiscoverable: Bool { false }
-    static var openAppWhenRun: Bool { true }
-
-    init() {}
-
-    func perform() async throws -> some IntentResult {
-        PendingUIRequest.post(.capture)
-        return .result()
-    }
-}
-
-/// Today tile tap: open the app onto the Today room.
-struct OpenTodayControlIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open Today"
-    static var isDiscoverable: Bool { false }
-    static var openAppWhenRun: Bool { true }
-
-    init() {}
-
-    func perform() async throws -> some IntentResult {
-        PendingUIRequest.post(.today)
-        return .result()
-    }
-}
-
 struct CaptureControl: ControlWidget {
     static let kind = "CalenderCaptureControl"
 
