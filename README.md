@@ -10,10 +10,11 @@ Current plan: [roadmap](docs/DEVELOPMENT_ROADMAP.md) · [testing and CI policy](
 - **Phase 1:** Core Swift Package (`Packages/Core`) with `Domain`, `RecurrenceEngine`, `SchedulingEngine`, `Application`, unit tests, and GitHub Actions macOS CI workflow.
 - **Phase 1.2:** Core repair, merged: [docs/phase-1.2-report.md](docs/phase-1.2-report.md).
 - **Phase C1:** Schedule history, pauses and zone-free days, with the C1.1 policy corrections, awaiting review: [docs/c1-report.md](docs/c1-report.md).
-- **No SwiftUI interface yet:** It is scheduled for a later phase.
+- **App:** a first version with three rooms: [docs/app.md](docs/app.md).
 
 ## Structure
 
+- `App/` — The iPhone app, and how to install it ([app](docs/app.md)).
 - `Packages/Core/` — Swift 6.0 package targeting iOS 18 and macOS 15.
 - `Packages/Persistence/` — The database, backups and export ([S1](docs/s1-storage.md)). Uses GRDB. On Linux it needs `libsqlite3-dev`.
   - `Sources/Domain/` — Pure Swift models, validation, dependency and parent cycle detection, and project progress calculation.
@@ -22,7 +23,8 @@ Current plan: [roadmap](docs/DEVELOPMENT_ROADMAP.md) · [testing and CI policy](
   - `Sources/Application/` — Repository protocols and `PlanningCoordinator`.
   - `Tests/` — `DomainTests`, `RecurrenceEngineTests`, `SchedulingEngineTests`.
 - `docs/` — Architecture, domain model, and phase reports.
-- `.github/workflows/swift-core.yml` — macOS and Linux CI.
+- `.github/workflows/swift-core.yml` — macOS and Linux CI for the packages.
+- `.github/workflows/app.yml` — Builds the app and uses it in the simulator.
 
 ## Running Tests (macOS or Linux)
 
@@ -32,4 +34,4 @@ swift build
 swift test
 ```
 
-> `Packages/Core` also builds and passes its tests on Linux with the swift.org toolchain (checked with Swift 6.2). The app will need macOS with Xcode to build. A Linux pass says nothing about iOS.
+> `Packages/Core` also builds and passes its tests on Linux with the swift.org toolchain (checked with Swift 6.2). The app needs macOS with Xcode to build. A Linux pass says nothing about iOS.

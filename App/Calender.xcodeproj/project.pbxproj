@@ -1,0 +1,246 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		4AF5393B675A3441788CB9F0 /* Domain */ = {isa = PBXBuildFile; productRef = 142D47F03BD04D66009748C0; };
+		E563379A5FC72418CC30190A /* Application */ = {isa = PBXBuildFile; productRef = B4843D3CD207B0F1D268E178; };
+		5369D01043248E3DC21BE19D /* Persistence */ = {isa = PBXBuildFile; productRef = 373986E05CC179D3C494C790; };
+		431387EB7262E1CFC79B125E = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = 2B07C1D59A819ACAC0E2F7E7;
+			remoteInfo = Calender;
+		};
+		330F37D51696AE7F27B89714 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Calender.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		77BC65AA8E41262509197A29 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CalenderUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9C59FB2C642A68CB177DE608 = {isa = PBXFileSystemSynchronizedRootGroup; path = Calender; sourceTree = "<group>"; };
+		74B276E1B9097A6E9D5A38CF = {isa = PBXFileSystemSynchronizedRootGroup; path = CalenderUITests; sourceTree = "<group>"; };
+		86024CAD1E83101D97359D73 = {isa = PBXGroup; children = (330F37D51696AE7F27B89714, 77BC65AA8E41262509197A29); name = Products; sourceTree = "<group>"; };
+		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (9C59FB2C642A68CB177DE608, 74B276E1B9097A6E9D5A38CF, 86024CAD1E83101D97359D73); sourceTree = "<group>"; };
+		566562E01DE4EFCB80438CE0 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B3FAEE2BDB50EB68925373B8 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (4AF5393B675A3441788CB9F0, E563379A5FC72418CC30190A, 5369D01043248E3DC21BE19D);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CF4A6A70AEEDBC0B171A912A = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		18DA344302D0A476D04D2169 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		18C0FA3AA53B8F29CA6E44B6 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3A402B30469CF5DD1B6E0C00 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2B07C1D59A819ACAC0E2F7E7 /* Calender */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DA8FF160C69204A00A1B42A1;
+			buildPhases = (566562E01DE4EFCB80438CE0, B3FAEE2BDB50EB68925373B8, CF4A6A70AEEDBC0B171A912A);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (9C59FB2C642A68CB177DE608);
+			name = Calender;
+			packageProductDependencies = (142D47F03BD04D66009748C0, B4843D3CD207B0F1D268E178, 373986E05CC179D3C494C790);
+			productName = Calender;
+			productReference = 330F37D51696AE7F27B89714;
+			productType = "com.apple.product-type.application";
+		};
+		ECA344E93FDFB543D7E89DED /* CalenderUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2EB102FEB5E944E486276E13;
+			buildPhases = (18DA344302D0A476D04D2169, 18C0FA3AA53B8F29CA6E44B6, 3A402B30469CF5DD1B6E0C00);
+			buildRules = ();
+			dependencies = (2254342BECCEAFBD04538E0A);
+			fileSystemSynchronizedGroups = (74B276E1B9097A6E9D5A38CF);
+			name = CalenderUITests;
+			packageProductDependencies = ();
+			productName = CalenderUITests;
+			productReference = 77BC65AA8E41262509197A29;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		2254342BECCEAFBD04538E0A = {isa = PBXTargetDependency; target = 2B07C1D59A819ACAC0E2F7E7; targetProxy = 431387EB7262E1CFC79B125E; };
+		46F86FAA6BBF9AC94A7E4595 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1640;
+				TargetAttributes = {
+					ECA344E93FDFB543D7E89DED = {
+						TestTargetID = 2B07C1D59A819ACAC0E2F7E7;
+					};
+				};
+			};
+			buildConfigurationList = B70BFAED9452B281FBE6DE10;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = FAD58DE7366495DB4650CFEF;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (4A2381B11E94060630713172, 0F7AB000310D2BDDDF0B48F9);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 86024CAD1E83101D97359D73;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (2B07C1D59A819ACAC0E2F7E7, ECA344E93FDFB543D7E89DED);
+		};
+		4A2381B11E94060630713172 = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/Core; };
+		0F7AB000310D2BDDDF0B48F9 = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/Persistence; };
+		142D47F03BD04D66009748C0 /* Domain */ = {isa = XCSwiftPackageProductDependency; productName = Domain; };
+		B4843D3CD207B0F1D268E178 /* Application */ = {isa = XCSwiftPackageProductDependency; productName = Application; };
+		373986E05CC179D3C494C790 /* Persistence */ = {isa = XCSwiftPackageProductDependency; productName = Persistence; };
+		FA9139DD8B03E3F922556BF8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		FFE2104CCFAB79205AC64460 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		92B3D7F6EAEA3208FB5688D5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender;
+			};
+			name = Debug;
+		};
+		27176A031EA7EF7B346DA309 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender;
+			};
+			name = Release;
+		};
+		0BA9781A3EDFC4109E1E72E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender.uitests;
+				TEST_TARGET_NAME = Calender;
+			};
+			name = Debug;
+		};
+		A0C80D3F2F217E0AD3061E5E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourfavlittygeek.calender.uitests;
+				TEST_TARGET_NAME = Calender;
+			};
+			name = Release;
+		};
+		B70BFAED9452B281FBE6DE10 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (FA9139DD8B03E3F922556BF8, FFE2104CCFAB79205AC64460);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DA8FF160C69204A00A1B42A1 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (92B3D7F6EAEA3208FB5688D5, 27176A031EA7EF7B346DA309);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		2EB102FEB5E944E486276E13 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (0BA9781A3EDFC4109E1E72E5, A0C80D3F2F217E0AD3061E5E);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595;
+}

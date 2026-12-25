@@ -1,6 +1,6 @@
 # S1: the database
 
-**Status:** built, waiting for its check in the iPhone simulator and then your approval to merge. **Speed on a real iPhone is not known yet.**
+**Status:** merged on 25 December 2026, after passing its check in the iPhone simulator. **Speed on a real iPhone is not known yet.**
 
 ## In short
 
