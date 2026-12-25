@@ -10,6 +10,9 @@ public enum StoreError: Error, Equatable, Sendable {
     /// `from` names a record that does not exist, or no longer would.
     case missingReference(from: RecordID, to: RecordID)
     case duplicateWorkingHours(Weekday)
+    /// `from` would be outside Trash although the task or project it belongs to is in it.
+    case belongsToTrash(from: RecordID, to: RecordID)
+    case secondActiveFocusSession(UUID)
     /// Only things in Trash can be deleted permanently.
     case notInTrash(RecordID)
     case unknownHistoryEntry(UUID)
@@ -38,6 +41,7 @@ public protocol PlanningRepository: Sendable {
     @discardableResult
     func undo(_ entryID: UUID, at date: Date) async throws -> HistoryEntry
     /// Deletes things in Trash for good, with their values in the history and every proposal about them. Cannot be undone.
+    /// What only makes sense with them, such as a dependency, goes too. Other things lose the link.
     @discardableResult
     func deletePermanently(_ ids: Set<RecordID>, by actor: ActivityActor, at date: Date) async throws -> HistoryEntry
 
@@ -92,7 +96,7 @@ public enum Place: String, CaseIterable, Sendable {
     }
 }
 
-/// Every condition that is set must hold. Search, sorting and saved filters follow in C4.
+/// Every condition that is set must hold. For what screens show, see `PlanningLists`.
 public struct TaskFilter: Equatable, Sendable {
     public enum Link: Equatable, Sendable {
         case any
@@ -150,14 +154,22 @@ public enum RecordQuery: Equatable, Sendable {
     case categories(Place)
     /// What a task depends on, and what depends on it.
     case dependencies(taskID: UUID)
+    case allDependencies
     /// By start. Those that share time with the interval, not only touch it.
     case workBlocks(DateInterval)
     case workBlocksOfTask(UUID)
+    /// Those that name the project itself.
+    case workBlocksOfProject(UUID)
     /// By start. All-day events take up their days in this time zone.
     case events(DateInterval, TimeZone)
     /// Sunday to Saturday.
     case workingHours
     case reminders(targetID: UUID)
+    /// Newest deletion first.
+    case trash
+    /// Oldest first.
+    case focusSessions(taskID: UUID)
+    case activeFocusSessions
 
     /// Position of `record` in the result, or nil if it does not belong to it.
     public func position(of record: Record) throws -> Double? {
@@ -180,12 +192,23 @@ public enum RecordQuery: Equatable, Sendable {
         case (.dependencies(let taskID), .dependency(let dependency)):
             return dependency.taskID == taskID || dependency.dependsOnTaskID == taskID
                 ? dependency.createdAt.timeIntervalSinceReferenceDate : nil
+        case (.allDependencies, .dependency(let dependency)):
+            return dependency.createdAt.timeIntervalSinceReferenceDate
         case (.workBlocks(let range), .workBlock(let block)):
             return try block.deletedAt == nil && overlaps(block.interval(), range)
                 ? block.startDate.timeIntervalSinceReferenceDate : nil
         case (.workBlocksOfTask(let taskID), .workBlock(let block)):
             return block.deletedAt == nil && block.taskID == taskID
                 ? block.startDate.timeIntervalSinceReferenceDate : nil
+        case (.workBlocksOfProject(let projectID), .workBlock(let block)):
+            return block.deletedAt == nil && block.projectID == projectID
+                ? block.startDate.timeIntervalSinceReferenceDate : nil
+        case (.trash, .trashEntry(let entry)):
+            return -entry.deletedAt.timeIntervalSinceReferenceDate
+        case (.focusSessions(let taskID), .focusSession(let session)):
+            return session.taskID == taskID ? session.startedAt.timeIntervalSinceReferenceDate : nil
+        case (.activeFocusSessions, .focusSession(let session)):
+            return session.isActive ? session.startedAt.timeIntervalSinceReferenceDate : nil
         case (.events(let range, let timeZone), .event(let event)):
             let interval = try event.interval(in: timeZone)
             return event.syncState != .deletedRemotely && overlaps(interval, range)

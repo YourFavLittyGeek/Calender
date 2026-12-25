@@ -14,7 +14,9 @@
 | Phase 2 storage evaluation | Final report on hold. **No database is chosen** |
 | iPhone first | Decided, with the [five decisions](PRODUCT_PLATFORM_STRATEGY.md#decisions-of-25-december-2026) of 25 December 2026 |
 | I1 iOS job | Built ([report](I1_IMPLEMENTATION_REPORT.md)). **Merged** |
-| C2 contracts | Built ([contracts](c2-contracts.md)). Merging awaits your approval |
+| C2 contracts | **Merged** ([contracts](c2-contracts.md)) |
+| C3 task lifecycle, focus | Built ([rules](c3-lifecycle.md)). Merging approved once the simulator check passes |
+| C4 lists, search, typed entries | Built ([rules](c4-lists-and-entry.md)). Merging awaits your approval |
 | Interface | **Three rooms,** decided on 25 December 2026: Areas, Today, Calendar. See [decisions](CORE_UI_BINDING_MATRIX.md#decisions-of-25-december-2026) |
 
 ## The order
@@ -198,7 +200,6 @@ Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked
 
 ## Next steps
 
-1. Your decision about merging C2.
-2. C3, then C4.
-3. The storage decision, before S1.
-4. Whether you have a [paid developer membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.
+1. Your decision about merging C4.
+2. The storage decision, before S1.
+3. Whether you have a [paid developer membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.

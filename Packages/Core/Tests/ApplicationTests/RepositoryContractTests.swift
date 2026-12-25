@@ -68,16 +68,18 @@ class RepositoryContractTests: XCTestCase {
         )
         let hours = try WorkingHoursRule(weekday: .monday, startMinutes: 540, endMinutes: 1080)
         let reminder = try Reminder(targetType: .routine, targetID: routine.id, triggerDate: now, createdAt: now, updatedAt: now)
+        let session = try FocusSession(taskID: first.id, plannedDuration: 1500, startingAt: now)
         // Each comes before what it refers to: the order within a change set does not matter.
         let all: [any Storable] = [
-            reminder, hours, block, event, routine, dependency, second, first, milestone, project, category
+            session, reminder, hours, block, event, routine, dependency, second, first, milestone, project, category
         ]
         try await store.apply(ChangeSet(action: "test", edits: all.map { Edit.create($0) }, at: now))
         for value in all {
             let found = try await store.record(value.recordID)
             XCTAssertEqual(found?.value, value.record)
         }
-        XCTAssertEqual(Set(all.map(\.recordID.kind)), Set(Record.Kind.allCases))
+        // Trash entries only come from deleting something.
+        XCTAssertEqual(Set(all.map(\.recordID.kind)).union([.trashEntry]), Set(Record.Kind.allCases))
     }
 
     func testAFailedChangeSetLeavesNothingBehind() async throws {
@@ -220,8 +222,40 @@ class RepositoryContractTests: XCTestCase {
             }
             XCTAssertEqual(accepted, 1)
             let kept = try await store.page(TaskDependency.self, .dependencies(taskID: a.id))
+            let every = try await store.page(TaskDependency.self, .allDependencies)
+            XCTAssertEqual(Set(every.items.map(\.value.id)).isSuperset(of: kept.items.map(\.value.id)), true)
             XCTAssertEqual(kept.items.count, 1)
         }
+    }
+
+    // MARK: Trash
+
+    func testNothingStaysOutsideTrashWithoutWhatItBelongsTo() async throws {
+        let store = try await makeStore()
+        let project = try Project(title: "P", createdAt: now, updatedAt: now)
+        let task = try TaskItem(title: "A", projectID: project.id, createdAt: now, updatedAt: now)
+        try await save(project, task, in: store)
+        var trashedProject = try await get(project, in: store), trashedTask = try await get(task, in: store)
+        trashedProject.value.deletedAt = now
+        trashedTask.value.deletedAt = now
+        let alone = change(.update(trashedProject))
+        await assertThrows(StoreError.belongsToTrash(from: task.recordID, to: project.recordID)) { try await store.apply(alone) }
+        try await store.apply(change(.update(trashedProject), .update(trashedTask)))
+        await assertThrows(StoreError.belongsToTrash(from: task.recordID, to: project.recordID)) {
+            var back = try await self.get(task, in: store)
+            back.value.deletedAt = nil
+            try await store.apply(self.change(.update(back)))
+        }
+    }
+
+    func testOnlyOneFocusSessionIsActive() async throws {
+        let store = try await makeStore()
+        let first = try FocusSession(plannedDuration: 60, startingAt: now), second = try FocusSession(plannedDuration: 60, startingAt: now)
+        try await save(first, in: store)
+        await assertThrows(StoreError.secondActiveFocusSession(first.id)) { try await self.save(second, in: store) }
+        var stored = try await get(first, in: store)
+        try stored.value.finish(at: now)
+        try await store.apply(change(.update(stored), .create(second)))
     }
 
     // MARK: Undo and history
@@ -236,11 +270,9 @@ class RepositoryContractTests: XCTestCase {
         changed.value.updatedAt = now + 60
         let new = try task("New")
         let entry = try await store.apply(change(.update(changed), .remove(other), .create(new), action: "mixed"))
-        XCTAssertEqual(entry.changes, [
-            RecordChange(id: a.recordID, before: .task(a), after: .task(changed.value)),
-            RecordChange(id: b.recordID, before: .task(b), after: nil),
-            RecordChange(id: new.recordID, before: nil, after: .task(new))
-        ])
+        XCTAssertEqual(entry.changes.map(\.id), [a.recordID, b.recordID, new.recordID])
+        XCTAssertEqual(entry.changes.map(\.before), [.task(a), .task(b), nil])
+        XCTAssertEqual(entry.changes.map(\.after), [.task(changed.value), nil, .task(new)])
 
         let undone = try await store.undo(entry.id, at: now + 120)
         XCTAssertEqual(undone.undoes, entry.id)
@@ -260,6 +292,37 @@ class RepositoryContractTests: XCTestCase {
         let history = try await store.history(of: nil, before: nil, limit: 50)
         XCTAssertEqual(history.count, 4)
         XCTAssertEqual(history.map(\.version), history.map(\.version).sorted(by: >))
+    }
+
+    func testStepsAreUndoneAndRedoneOneByOne() async throws {
+        let store = try await makeStore()
+        let a = try task("0")
+        var entries = [try await save(a, in: store)]
+        for number in 1...3 {
+            var item = try await get(a, in: store)
+            item.value.title = "\(number)"
+            entries.append(try await store.apply(change(.update(item))))
+        }
+        func title() async throws -> String? { try await store.find(TaskItem.self, a.id)?.value.title }
+        var undone: [HistoryEntry] = []
+        for (entry, expected) in zip(entries.reversed(), ["2", "1", "0", nil]) {
+            undone.append(try await store.undo(entry.id, at: now))
+            let found = try await title()
+            XCTAssertEqual(found, expected)
+        }
+        for (entry, expected) in zip(undone.reversed(), ["0", "1", "2", "3"]) {
+            try await store.undo(entry.id, at: now)
+            let found = try await title()
+            XCTAssertEqual(found, expected)
+        }
+        // Out of order, a step in the middle is refused.
+        await assertThrows(StoreError.cannotUndo(entries[1].id, .changedSince)) { try await store.undo(entries[1].id, at: self.now) }
+        // After undoing, a new change cuts off what was undone.
+        let back = try await store.undo(entries[3].id, at: now)
+        var item = try await get(a, in: store)
+        item.value.title = "new"
+        try await store.apply(change(.update(item)))
+        await assertThrows(StoreError.cannotUndo(back.id, .changedSince)) { try await store.undo(back.id, at: self.now) }
     }
 
     func testUndoIsRefusedOnceAnythingInItChanged() async throws {

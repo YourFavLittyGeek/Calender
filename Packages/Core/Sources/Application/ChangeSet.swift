@@ -87,11 +87,17 @@ public struct RecordChange: Equatable, Sendable {
     public internal(set) var after: Record?
     /// True once the record was deleted permanently. Its values are then gone from the history as well.
     public internal(set) var isErased = false
+    /// Which state the record was in, and is in now. A state is named after the change set that first led to it, and nil
+    /// means that the record did not exist yet. Undoing returns to the earlier state, so several steps can be undone.
+    public let stateBefore: UUID?
+    public let stateAfter: UUID?
 
-    public init(id: RecordID, before: Record?, after: Record?) {
+    public init(id: RecordID, before: Record?, after: Record?, stateBefore: UUID?, stateAfter: UUID?) {
         self.id = id
         self.before = before
         self.after = after
+        self.stateBefore = stateBefore
+        self.stateAfter = stateAfter
     }
 }
 
@@ -135,7 +141,7 @@ public struct HistoryEntry: Identifiable, Equatable, Sendable {
 
 public enum UndoState: Equatable, Sendable {
     case available
-    /// Something in it was changed later, also by undoing it.
+    /// Something in it is no longer as this entry left it: it was changed later, or the entry was undone.
     case changedSince
     /// Something in it was deleted permanently.
     case erased
