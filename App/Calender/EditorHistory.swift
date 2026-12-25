@@ -505,6 +505,30 @@ struct TaskEditorSheet: View {
 
     // MARK: Pickers (the tap alternative)
 
+    // Apart from the sheet and with their types written out: together
+    // they take the compiler too long.
+    private var areaOptions: [(String, UUID?)] {
+        var options: [(String, UUID?)] = [("None", nil)]
+        for category in model.categories { options.append((category.name, category.id)) }
+        return options
+    }
+
+    private var projectOptions: [(String, UUID?)] {
+        var options: [(String, UUID?)] = [("None", nil)]
+        for project in model.projects { options.append((project.title, project.id)) }
+        return options
+    }
+
+    private var estimateOptions: [(String, TimeInterval?)] {
+        var options: [(String, TimeInterval?)] = [("None", nil)]
+        for length in EstimateSteps.all { options.append((durationText(length), length)) }
+        return options
+    }
+
+    private var priorityOptions: [(String, Priority)] {
+        Priority.allCases.map { priority in (priority.label, priority) }
+    }
+
     @ViewBuilder
     private func pickerSheet(_ kind: PickerKind) -> some View {
         NavigationStack {
@@ -512,14 +536,12 @@ struct TaskEditorSheet: View {
                 switch kind {
                 case .area:
                     choiceList(
-                        options: [("None", UUID?.none)]
-                            + model.categories.map { ($0.name, Optional($0.id)) },
+                        options: areaOptions,
                         selected: categoryID
                     ) { categoryID = $0 }
                 case .project:
                     choiceList(
-                        options: [("None", UUID?.none)]
-                            + model.projects.map { ($0.title, Optional($0.id)) },
+                        options: projectOptions,
                         selected: projectID
                     ) { projectID = $0 }
                 case .planned:
@@ -528,16 +550,12 @@ struct TaskEditorSheet: View {
                     deadlinePicker
                 case .estimate:
                     choiceList(
-                        options: [("None", TimeInterval?.none),
-                                  ("15m", 15 * 60), ("30m", 30 * 60),
-                                  ("45m", 45 * 60), ("1h", 60 * 60),
-                                  ("1h 30m", 90 * 60), ("2h", 120 * 60),
-                                  ("3h", 180 * 60)],
+                        options: estimateOptions,
                         selected: estimate
                     ) { estimate = $0 }
                 case .priority:
                     choiceList(
-                        options: Priority.allCases.map { ($0.label, $0) },
+                        options: priorityOptions,
                         selected: priority
                     ) { priority = $0 }
                 }
