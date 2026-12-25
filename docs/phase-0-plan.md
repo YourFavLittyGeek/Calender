@@ -2,6 +2,8 @@
 
 **Status: architecture approved 2026-12-24, with the decisions in section 11.** Audited 2026-12-24 at `main` = `0c107aa`. Section 1 describes the code before the Phase 1.2 repair.
 
+> **Platforms and roadmap were changed on 2026-12-25:** the first release is for iPhone only. The [platform strategy](PRODUCT_PLATFORM_STRATEGY.md), the [roadmap](DEVELOPMENT_ROADMAP.md) and the [testing policy](IOS_TESTING_AND_CI_POLICY.md) replace what this plan says about iPad, Mac, testing and order. The text below is kept as the record of what was decided then.
+
 Where this document and the older docs disagree, this one is the proposal. `architecture.md` and `domain-model.md` still describe the code as it exists, and get updated in the same commit as each change.
 
 Contents: [1 Audit](#1-repository-and-environment-audit) · [2 Architecture](#2-architecture) · [3 Structure](#3-directory-structure) · [4 Domain model](#4-domain-model) · [5 Persistence](#5-persistence) · [6 Calendars](#6-calendar-integration) · [7 AI](#7-ai-and-automation) · [8 Security](#8-security-and-privacy) · [9 Testing](#9-testing) · [10 Roadmap](#10-roadmap) · [11 Open decisions](#11-open-decisions)
@@ -263,7 +265,7 @@ Decided by the user on 2026-12-24 unless marked open.
 
 | # | Question | Decision |
 |---|---|---|
-| Q1 | Minimum OS | iOS/iPadOS 18, macOS 15 |
+| Q1 | Minimum OS | iOS/iPadOS 18, macOS 15. *Changed 2026-12-25: iOS 18, iPhone only* |
 | Q2 | Mac with Xcode, paid Apple Developer membership? | **Open.** Needed for Phase 3 |
 | Q3 | Repository visibility | Private is recommended; the user will change it or authorize the change |
 | Q4 | App name and bundle ID | Deferred to Phase 3 |
