@@ -112,7 +112,7 @@ On `SchedulingEngine(calendar:)`; nothing here saves.
 | Working hours to draw | `workingWindows(within:rules:)` | Off-hours are the rest of the day |
 | Busy time | `busyIntervals(within:events:workBlocks:)` | |
 | Free time | `availableSlots(within:workingHours:events:workBlocks:minimumDuration:)` | |
-| Suggestions | `suggestSlots(forTaskID:duration:within:…maxSuggestions:)` | First free places, in order |
+| Suggestions | `suggestSlots(forTaskID:duration:within:…maxSuggestions:)` | First free places, in order. Better for a task: `PlanningLists.suggestTimes` and `PlanningActions.schedule` ([rules](c7-suggested-times.md)) |
 | Conflicts | `conflicts(for:events:workBlocks:)` | Overlaps with events and blocks |
 
 Three limits that matter on screen:

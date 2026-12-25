@@ -1,6 +1,6 @@
 # C6, first half: which reminder comes next
 
-**Status:** built on the branch, not merged. Logic only: nothing appears on the iPhone until the app asks for permission and hands these to iOS (N4).
+**Status:** merged. Logic only: nothing appears on the iPhone until the app asks for permission and hands these to iOS (N4).
 
 `ReminderPlanner.next` reads the stored data and returns the nearest notifications. iOS accepts at most 64 at a time, so the app asks for 60, replaces the ones it handed over before, and asks again **after every change, when the time zone changes, and before `coveredUntil`**.
 
