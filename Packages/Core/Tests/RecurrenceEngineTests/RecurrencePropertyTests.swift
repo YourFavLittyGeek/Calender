@@ -220,15 +220,46 @@ final class RecurrencePropertyTests: XCTestCase {
             var random = SeededGenerator(state: UInt64(seed))
             var first = try randomCase(&random)
             first.rule.end = nil
+            let firstLimit = first.rule.occurrenceLimit
             var routine = try Routine(title: "R", recurrenceRule: first.rule, start: first.start)
             let now = Date(timeIntervalSince1970: 0)
             var cases: [UUID: Case] = [routine.id: first]
             var versions: [(id: UUID, from: LocalDay, days: Set<LocalDay>)] = []
-            func days(_ test: Case) -> Set<LocalDay> { Set(modelDays(test, count: 450)) }
+            func days(_ test: Case) -> Set<LocalDay> {
+                var test = test
+                test.rule.occurrenceLimit = nil
+                return Set(modelDays(test, count: 280))
+            }
             versions = [(routine.id, first.start.day, days(first))]
             var pauses: [(first: LocalDay, last: LocalDay?)] = []
             var actions: [LocalDay: Action] = [:]
+            var series = [(first: routine.id, limit: firstLimit)]
             func current(_ day: LocalDay) -> (id: UUID, from: LocalDay, days: Set<LocalDay>)? { versions.last { $0.from <= day } }
+            /// Whether an earlier version keeps this day.
+            func isKept(_ action: Action, by index: Int) -> Bool {
+                let next = index + 1 < versions.count ? versions[index + 1].from : nil
+                return action.isCompleted || (!action.isSkipped && action.target.map { target in next.map { target.day < $0 } ?? true } ?? false)
+            }
+            /// The days each version really has: walks through every series, spending its limit one occurrence at a time.
+            func allowedDays() -> [UUID: Set<LocalDay>] {
+                var result: [UUID: Set<LocalDay>] = [:]
+                var taken: Set<LocalDay> = []
+                var left: Int?
+                for (index, version) in versions.enumerated() {
+                    if let begun = series.first(where: { $0.first == version.id }) { left = begun.limit }
+                    let next = index + 1 < versions.count ? versions[index + 1].from : nil
+                    func isInEffect(_ day: LocalDay) -> Bool { next.map { day < $0 } ?? true }
+                    var allowed = version.days.filter { $0 >= version.from }.sorted().filter { !(isInEffect($0) && taken.contains($0)) }
+                    if let left { allowed = Array(allowed.prefix(left)) }
+                    result[version.id] = Set(allowed)
+                    let kept = allowed.filter { day in
+                        !isInEffect(day) && actions[day].map { $0.versionID == version.id && isKept($0, by: index) } ?? false
+                    }
+                    left = left.map { $0 - allowed.filter(isInEffect).count - kept.count }
+                    taken.formUnion(kept)
+                }
+                return result
+            }
             func isPaused(_ day: LocalDay) -> Bool { pauses.contains { $0.first <= day && ($0.last.map { day <= $0 } ?? true) } }
 
             var today = first.start.day
@@ -248,7 +279,8 @@ final class RecurrencePropertyTests: XCTestCase {
                         XCTAssertThrowsError(try routine.skipOccurrence(on: day, at: now))
                         XCTAssertThrowsError(try routine.moveOccurrence(on: day, to: first.start, at: now))
                         XCTAssertEqual(routine, before)
-                    } else if version.days.contains(day) {
+                    } else if version.days.contains(day),
+                              series.allSatisfy({ $0.limit == nil }) || allowedDays()[version.id]!.contains(day) {
                         var action = actions[day] ?? Action(versionID: version.id)
                         // A moved occurrence now belongs to the version in effect, unless it was moved to before its own ended.
                         let next = versions.firstIndex { $0.id == action.versionID }.map { versions.dropFirst($0 + 1).first?.from }
@@ -279,13 +311,20 @@ final class RecurrencePropertyTests: XCTestCase {
                     }
                     var test = try randomCase(&random)
                     test.rule.end = nil
+                    let restarts = Int.random(in: 0..<3, using: &random) == 0
+                    if !restarts { test.rule.occurrenceLimit = nil }
                     test.start = test.start.on(from.adding(days: Int.random(in: 0...3, using: &random)))
                     test.timeZone = first.timeZone
                     test.firstWeekday = first.firstWeekday
                     let stops = Int.random(in: 0..<4, using: &random) == 0
                     let before = routine
                     func change(replacing: Bool) throws {
-                        if stops {
+                        if restarts, !stops {
+                            try routine.startNewSeries(
+                                with: test.rule, start: test.start, effectiveFrom: from, today: today,
+                                replacingUpcoming: replacing, at: now
+                            )
+                        } else if stops {
                             try routine.stopRepeating(from: from, today: today, at: now)
                         } else {
                             try routine.changeSchedule(
@@ -311,7 +350,16 @@ final class RecurrencePropertyTests: XCTestCase {
                         }
                         try change(replacing: true)
                         let id = routine.schedule!.versions.last!.id
-                        versions = remaining + [(id, from, stops ? [] : days(test))]
+                        // What was done today keeps the old schedule for today.
+                        let isDone = actions.contains { $1.isCompleted && ($0 == today || $1.target?.day == today) }
+                        let begins = !stops && from == today && isDone ? today.adding(days: 1) : from
+                        versions = remaining + [(id, begins, stops ? [] : days(test))]
+                        series.removeAll { planned in removed.contains { $0.id == planned.first } }
+                        if restarts, !stops {
+                            series.append((id, test.rule.occurrenceLimit))
+                            seen["restart", default: 0] += 1
+                        }
+                        if begins != from { seen["tomorrow", default: 0] += 1 }
                         cases[id] = stops ? nil : test
                         seen[stops ? "stop" : "change", default: 0] += 1
                     }
@@ -327,6 +375,30 @@ final class RecurrencePropertyTests: XCTestCase {
                         pauses.append((today, last))
                         seen["pause", default: 0] += 1
                     }
+                case 4, 5, 6: // Record a pause or its end afterwards.
+                    let day = today.adding(days: -Int.random(in: 1...12, using: &random))
+                    let before = routine
+                    if let index = pauses.firstIndex(where: { $0.first <= day && ($0.last.map { day <= $0 } ?? true) }) {
+                        XCTAssertThrowsError(try routine.resume(on: day, today: today, at: now))
+                        _ = try routine.confirmPastResume(on: day, today: today, at: now)
+                        if pauses[index].first == day { pauses.remove(at: index) } else { pauses[index].last = day.adding(days: -1) }
+                        seen["past resume", default: 0] += 1
+                    } else {
+                        let last = Bool.random(using: &random) ? day.adding(days: Int.random(in: 0...8, using: &random)) : nil
+                        let overlaps = pauses.contains { pause in
+                            pause.first >= day && last.map { pause.first <= $0 } ?? true
+                        }
+                        XCTAssertThrowsError(try routine.pause(from: day, through: last, today: today, at: now))
+                        if overlaps {
+                            XCTAssertThrowsError(try routine.confirmPastPause(from: day, through: last, today: today, at: now))
+                            XCTAssertEqual(routine, before)
+                        } else {
+                            _ = try routine.confirmPastPause(from: day, through: last, today: today, at: now)
+                            pauses.append((day, last))
+                            seen["past pause", default: 0] += 1
+                        }
+                    }
+                    XCTAssertEqual(routine.exceptions, before.exceptions, "records must not change")
                 default: break
                 }
                 XCTAssertNoThrow(try routine.validateForSaving(), "seed \(seed)")
@@ -334,19 +406,26 @@ final class RecurrencePropertyTests: XCTestCase {
 
             // Expected occurrences, straight from the documented rules.
             var expected: [(day: LocalDay, date: LocalDateTime, version: UUID, done: Bool, paused: Bool)] = []
+            let allowed = allowedDays()
+            var progress: [UUID: [Int]] = [:]
             for offset in -20...230 {
                 let day = first.start.day.adding(days: offset)
                 let action = actions[day]
-                if action?.isSkipped == true { continue }
                 var version = current(day)
                 if let action, let own = versions.firstIndex(where: { $0.id == action.versionID }) {
-                    let next = own + 1 < versions.count ? versions[own + 1].from : nil
-                    let movedBack = action.target.map { target in next.map { target.day < $0 } ?? true } ?? false
-                    if action.isCompleted || movedBack { version = versions[own] }
+                    if isKept(action, by: own) { version = versions[own] }
                 }
-                guard let version, version.days.contains(day) else { continue }
+                guard let version, allowed[version.id]!.contains(day) else { continue }
                 let date = action?.target ?? cases[version.id]!.start.on(day)
                 let done = action?.isCompleted ?? false
+                let isSkipped = action?.isSkipped ?? false
+                let kind = done ? 0 : isSkipped ? 1 : date.day >= today ? nil : isPaused(date.day) ? 3 : 2
+                if let kind {
+                    let position = versions.firstIndex { $0.id == version.id }!
+                    let owner = versions[...position].last { item in series.contains { $0.first == item.id } }!.id
+                    progress[owner, default: [0, 0, 0, 0]][kind] += 1
+                }
+                if isSkipped { continue }
                 if isPaused(date.day), !done { continue }
                 expected.append((day, date, version.id, done, isPaused(date.day)))
             }
@@ -368,6 +447,16 @@ final class RecurrencePropertyTests: XCTestCase {
                 actual.map { text($0.id.originalDay, $0.effectiveDate, $0.scheduleVersionID, $0.isCompleted, $0.isPaused) },
                 expected.map { text($0.day, $0.date.date(in: first.timeZone), $0.version, $0.done, $0.paused) }, "seed \(seed)"
             )
+            let evening = try LocalDateTime(day: today, hour: 12).date(in: first.timeZone)
+            XCTAssertEqual(
+                try first.engine.seriesProgress(for: loaded, asOf: evening).map {
+                    [$0.completed, $0.skipped, $0.missed, $0.paused, $0.occurrenceLimit ?? -1, $0.remaining ?? -1]
+                },
+                series.map { item in
+                    let counts = progress[item.first] ?? [0, 0, 0, 0]
+                    return counts + [item.limit ?? -1, item.limit.map { $0 - counts.reduce(0, +) } ?? -1]
+                }, "seed \(seed)"
+            )
             var streak = 0
             for item in expected where item.date.day <= today && !item.paused {
                 if item.done { streak += 1 } else if item.date.day < today { streak = 0 }
@@ -378,7 +467,7 @@ final class RecurrencePropertyTests: XCTestCase {
                 XCTAssertEqual(try first.engine.currentStreak(for: loaded, asOf: noon), streak, "seed \(seed)")
             }
         }
-        for kind in ["undo", "change", "stop", "refused", "pause", "resume"] {
+        for kind in ["undo", "change", "stop", "refused", "pause", "resume", "restart", "tomorrow", "past pause", "past resume"] {
             XCTAssertGreaterThan(seen[kind, default: 0], 20, "\(kind) was hardly tested: \(seen)")
         }
     }

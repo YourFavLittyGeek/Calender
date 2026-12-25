@@ -349,6 +349,8 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
 }
 
 extension TaskItem: RepeatingItem {
+    public static let entityType = "task"
+
     /// Nil if the task does not repeat, or has a rule from Phase 1 without a start.
     public var schedule: RecurrenceSchedule? {
         guard let recurrenceRule, let recurrenceStart else { return nil }

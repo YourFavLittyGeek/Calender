@@ -44,7 +44,12 @@ public enum DomainError: Error, Equatable, Sendable {
     case alreadyStopped
     case invalidDayRange(first: LocalDay, last: LocalDay)
     case overlappingPause(firstDay: LocalDay)
+    /// It would change past days, and so perhaps a streak. Ask first, then use `confirmPastPause` or `confirmPastResume`.
     case pauseInPast(day: LocalDay, today: LocalDay)
+    /// Only a past day needs confirmation.
+    case notInPast(day: LocalDay, today: LocalDay)
+    /// The limit counts for the whole series and cannot change with the schedule. See `startNewSeries`.
+    case occurrenceLimitBelongsToSeries(limit: Int?)
     case notPaused(day: LocalDay)
 
     // Single occurrences

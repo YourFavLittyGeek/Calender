@@ -204,10 +204,10 @@ final class ScheduleHistoryTests: XCTestCase {
         XCTAssertEqual(moved.map(\.scheduleVersionID), [item.id, item.id])
     }
 
-    func testOccurrenceLimitCountsPerVersion() throws {
+    func testOccurrenceLimitCountsForTheWholeSeries() throws {
         var item = try Routine(title: "R", recurrenceRule: .init(frequency: .daily, occurrenceLimit: 5), start: at(1))
-        try item.changeSchedule(to: .init(frequency: .daily, occurrenceLimit: 3), start: at(4), today: day(4), at: now)
-        XCTAssertEqual(try occurrences(item, 1, 31).count, 3 + 3)
+        try item.changeSchedule(to: daily, start: at(4), today: day(4), at: now)
+        XCTAssertEqual(try occurrences(item, 1, 31).map(\.id.originalDay), try (1...5).map { try day($0) })
     }
 
     func testHistoryBehindACustomRuleStaysReadable() throws {
@@ -391,8 +391,9 @@ final class ScheduleHistoryTests: XCTestCase {
         try item.undoOccurrence(on: day(9), at: now)
         try item.undoOccurrence(on: day(10), at: now)
         try item.undoOccurrence(on: day(11), at: now)
+        // The 10th was completed before the change, so it keeps the old schedule even now. The 11th has the new one.
         let found = try occurrences(item, 9, 12)
-        XCTAssertEqual(found.map(\.effectiveDate), [try at(9), try at(10, 18), try at(12, 18)].map { $0.date(in: .gmt) })
+        XCTAssertEqual(found.map(\.effectiveDate), [try at(9), try at(10), try at(12, 18)].map { $0.date(in: .gmt) })
         XCTAssertFalse(found.contains(where: \.isCompleted))
     }
 

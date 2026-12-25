@@ -3,7 +3,7 @@ import Foundation
 /// A rule together with its first occurrence in local wall-clock time.
 public struct RecurrencePlan: Codable, Hashable, Sendable {
     public let start: LocalDateTime
-    public let rule: RecurrenceRule
+    public internal(set) var rule: RecurrenceRule
 
     public init(start: LocalDateTime, rule: RecurrenceRule) {
         self.start = start
@@ -18,12 +18,60 @@ public struct ScheduleVersion: Identifiable, Codable, Hashable, Sendable {
     public let effectiveFrom: LocalDay
     /// Nil means that the item does not repeat from this day on.
     public let plan: RecurrencePlan?
+    /// Whether counting toward `occurrenceLimit` starts again here. Always the case for an item's first version, where
+    /// this is not set.
+    public let startsNewSeries: Bool
 
-    public init(id: UUID = UUID(), effectiveFrom: LocalDay, plan: RecurrencePlan?) {
+    public init(id: UUID = UUID(), effectiveFrom: LocalDay, plan: RecurrencePlan?, startsNewSeries: Bool = false) {
         self.id = id
         self.effectiveFrom = effectiveFrom
         self.plan = plan
+        self.startsNewSeries = startsNewSeries
     }
+
+    private enum CodingKeys: String, CodingKey { case id, effectiveFrom, plan, startsNewSeries }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(UUID.self, forKey: .id),
+            effectiveFrom: try container.decode(LocalDay.self, forKey: .effectiveFrom),
+            plan: try container.decodeIfPresent(RecurrencePlan.self, forKey: .plan),
+            startsNewSeries: try container.decodeIfPresent(Bool.self, forKey: .startsNewSeries) ?? false
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(effectiveFrom, forKey: .effectiveFrom)
+        try container.encodeIfPresent(plan, forKey: .plan)
+        if startsNewSeries { try container.encode(true, forKey: .startsNewSeries) }
+    }
+}
+
+/// Consecutive schedule versions that count together toward one occurrence limit.
+public struct RecurrenceSeries: Identifiable, Hashable, Sendable {
+    /// The ID of its first version.
+    public let id: UUID
+    public let versionIDs: [UUID]
+    /// Total for the whole series, however often its schedule changes. Nil means unlimited.
+    public let occurrenceLimit: Int?
+}
+
+/// When a new schedule would begin, and why. Show this before the user confirms the change.
+public struct ScheduleChangeStart: Equatable, Sendable {
+    public enum Reason: String, Sendable {
+        /// Begins today. An open occurrence today is replaced by whatever the new schedule has today.
+        case today
+        /// Something was already completed today, so today keeps the old schedule and the new one begins tomorrow.
+        case todayAlreadyCompleted
+        /// Begins on the later day that was asked for. Until then the old schedule applies.
+        case laterDay
+    }
+
+    public let day: LocalDay
+    public let reason: Reason
 }
 
 /// Days on which nothing is expected. Both ends are included; no last day means paused until further notice.
@@ -67,6 +115,22 @@ public struct RecurrenceSchedule: Equatable, Sendable {
         pauses.contains { $0.contains(day) }
     }
 
+    /// Every series, in order. Changing or stopping the schedule continues a series; only `startNewSeries` begins one.
+    public var series: [RecurrenceSeries] {
+        var groups: [[ScheduleVersion]] = []
+        for version in versions {
+            if groups.isEmpty || version.startsNewSeries { groups.append([]) }
+            groups[groups.count - 1].append(version)
+        }
+        return groups.map { group in
+            RecurrenceSeries(
+                id: group[0].id,
+                versionIDs: group.map(\.id),
+                occurrenceLimit: group.lazy.compactMap(\.plan).first?.rule.occurrenceLimit
+            )
+        }
+    }
+
     /// Whether a rule applies on `day` or will apply later. False once the series was stopped.
     public func repeats(onOrAfter day: LocalDay) -> Bool {
         versions.indices.contains { index in
@@ -82,8 +146,19 @@ public struct RecurrenceSchedule: Equatable, Sendable {
         for version in versions {
             guard let plan = version.plan else { continue }
             try plan.rule.validate()
-            if plan.start.day < version.effectiveFrom {
+            // One day earlier is right if today was already completed when the change was made. The start still sets the
+            // rhythm, such as every second day, but has no occurrence itself.
+            if plan.start.day < version.effectiveFrom.adding(days: -1) {
                 throw DomainError.scheduleStartsBeforeEffectiveDay(start: plan.start.day, effectiveFrom: version.effectiveFrom)
+            }
+        }
+        for version in versions where version.startsNewSeries && version.plan == nil {
+            throw DomainError.invalidScheduleHistory
+        }
+        let limits = Dictionary(uniqueKeysWithValues: series.flatMap { series in series.versionIDs.map { ($0, series.occurrenceLimit) } })
+        for version in versions {
+            if let plan = version.plan, let limit = limits[version.id], plan.rule.occurrenceLimit != limit {
+                throw DomainError.occurrenceLimitBelongsToSeries(limit: limit)
             }
         }
         for pause in pauses {
@@ -108,23 +183,38 @@ public struct RecurrenceSchedule: Equatable, Sendable {
 
     // MARK: Changes
 
+    /// See `ScheduleChangeStart`. An occurrence is today's if it was planned for today or moved to today.
+    func changeStart(requested: LocalDay?, today: LocalDay, records: [RecurrenceException]) -> ScheduleChangeStart {
+        if let requested, requested != today { return ScheduleChangeStart(day: requested, reason: .laterDay) }
+        let isDone = records.contains { record in
+            record.isCompleted
+                && (record.originalDay == today || (record.kind == .rescheduled && record.overrideStart?.day == today))
+        }
+        return isDone
+            ? ScheduleChangeStart(day: today.adding(days: 1), reason: .todayAlreadyCompleted)
+            : ScheduleChangeStart(day: today, reason: .today)
+    }
+
     /// Adds a version, or replaces planned ones that have not begun. `plan` nil stops the series.
     mutating func change(
-        to plan: RecurrencePlan?,
+        to requestedPlan: RecurrencePlan?,
         effectiveFrom requestedDay: LocalDay,
         today: LocalDay,
         replacingUpcoming: Bool,
+        startsNewSeries: Bool = false,
         records: inout [RecurrenceException],
         undatedCompletions: [Date]
     ) throws {
         guard requestedDay >= today else { throw DomainError.scheduleChangeInPast(effectiveFrom: requestedDay, today: today) }
         var day = requestedDay
+        var plan = requestedPlan
         if let plan {
             try plan.rule.validateForSaving()
             if plan.rule.frequency == .custom { throw DomainError.unsupportedCustomRecurrence(key: plan.rule.customRuleKey) }
             guard plan.start.day >= day else {
                 throw DomainError.scheduleStartsBeforeEffectiveDay(start: plan.start.day, effectiveFrom: day)
             }
+            day = changeStart(requested: day, today: today, records: records).day
         } else {
             guard repeats(onOrAfter: day) else { throw DomainError.alreadyStopped }
             // A series that has not begun is stopped on its first day.
@@ -152,24 +242,33 @@ public struct RecurrenceSchedule: Equatable, Sendable {
             }
             versions.removeAll { removed.contains($0.id) }
         }
+        if let rule = plan?.rule, !startsNewSeries {
+            // The count goes on, so the limit does too.
+            let limit = versions.isEmpty ? upcoming[0].plan?.rule.occurrenceLimit : series.last?.occurrenceLimit
+            guard rule.occurrenceLimit == nil || rule.occurrenceLimit == limit else {
+                throw DomainError.occurrenceLimitBelongsToSeries(limit: limit)
+            }
+            plan?.rule.occurrenceLimit = limit
+        }
         if versions.isEmpty, let plan {
             // Nothing had begun yet, so this becomes the first version.
             versions = [ScheduleVersion(id: upcoming[0].id, effectiveFrom: plan.start.day, plan: plan)]
         } else {
-            versions.append(ScheduleVersion(effectiveFrom: day, plan: plan))
+            versions.append(ScheduleVersion(effectiveFrom: day, plan: plan, startsNewSeries: startsNewSeries))
         }
         try validate()
     }
 
-    mutating func pause(from firstDay: LocalDay, through lastDay: LocalDay?, today: LocalDay) throws {
-        guard firstDay >= today else { throw DomainError.pauseInPast(day: firstDay, today: today) }
+    mutating func pause(from firstDay: LocalDay, through lastDay: LocalDay?, today: LocalDay, isConfirmed: Bool) throws {
+        guard firstDay >= today || isConfirmed else { throw DomainError.pauseInPast(day: firstDay, today: today) }
         pauses.append(PausePeriod(firstDay: firstDay, lastDay: lastDay))
         pauses.sort { $0.firstDay < $1.firstDay }
         try validate()
     }
 
-    mutating func resume(on day: LocalDay, today: LocalDay) throws {
-        guard day >= today else { throw DomainError.pauseInPast(day: day, today: today) }
+    @discardableResult
+    mutating func resume(on day: LocalDay, today: LocalDay, isConfirmed: Bool) throws -> PausePeriod {
+        guard day >= today || isConfirmed else { throw DomainError.pauseInPast(day: day, today: today) }
         guard let index = pauses.firstIndex(where: { $0.contains(day) }) else { throw DomainError.notPaused(day: day) }
         let pause = pauses[index]
         if pause.firstDay == day {
@@ -178,6 +277,7 @@ public struct RecurrenceSchedule: Equatable, Sendable {
         } else {
             pauses[index] = PausePeriod(id: pause.id, firstDay: pause.firstDay, lastDay: day.adding(days: -1))
         }
+        return pause
     }
 
     /// See `Routine.convertLegacyRecurrenceEnd(writtenIn:)`.
@@ -186,7 +286,10 @@ public struct RecurrenceSchedule: Equatable, Sendable {
             guard let plan = version.plan, let end = plan.rule.end else { return version }
             var rule = plan.rule
             rule.end = end.converted(start: plan.start, writtenIn: timeZone)
-            return ScheduleVersion(id: version.id, effectiveFrom: version.effectiveFrom, plan: .init(start: plan.start, rule: rule))
+            return ScheduleVersion(
+                id: version.id, effectiveFrom: version.effectiveFrom, plan: .init(start: plan.start, rule: rule),
+                startsNewSeries: version.startsNewSeries
+            )
         }
     }
 }

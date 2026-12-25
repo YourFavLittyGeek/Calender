@@ -692,6 +692,8 @@ public extension Routine {
 }
 
 extension Routine: RepeatingItem {
+    public static let entityType = "routine"
+
     public var schedule: RecurrenceSchedule? { versionedSchedule }
 
     /// A routine always has a schedule.

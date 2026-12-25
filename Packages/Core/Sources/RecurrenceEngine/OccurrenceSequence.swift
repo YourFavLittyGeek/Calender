@@ -15,10 +15,11 @@ struct OccurrenceSequence {
     private let limit: Int?
     private let pattern: Pattern
 
-    init(rule: RecurrenceRule, start: LocalDay, firstWeekday: Weekday) throws {
+    /// `limit` is passed separately from the rule, because it belongs to the whole series. See `Timeline`.
+    init(rule: RecurrenceRule, start: LocalDay, firstWeekday: Weekday, limit: Int?) throws {
         try rule.validate()
         self.start = start
-        limit = rule.occurrenceLimit
+        self.limit = limit
 
         func months(_ multiplier: Int) throws -> Pattern {
             if let position = rule.monthlyPosition {
@@ -101,8 +102,13 @@ struct OccurrenceSequence {
         return nil
     }
 
+    /// The index of `target`, or nil if it is not one of the days.
+    func index(of target: LocalDay) -> Int? {
+        firstIndex(onOrAfter: target).flatMap { day(at: $0) == target ? $0 : nil }
+    }
+
     func contains(_ target: LocalDay) -> Bool {
-        firstIndex(onOrAfter: target).flatMap(day(at:)) == target
+        index(of: target) != nil
     }
 
     /// An index at or slightly before the answer, never after it.
