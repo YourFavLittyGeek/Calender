@@ -11,9 +11,10 @@ import WatchKit
 //   one light outline icon, nothing revealed to press, exactly
 //   the phone's four-swipe look at wrist scale (44pt threshold).
 //   Tap opens the same actions as a menu (the visible
-//   alternative); VoiceOver carries them too. Below: Focus tap
-//   row (start, or pause/resume with the real timer) and a mic
-//   capture button — buttons, so they tap.
+//   alternative); VoiceOver carries them too. Below, one quiet
+//   row (design B): scope + minutes (start, or pause/resume with
+//   the real timer) beside a mic capture button — buttons, so
+//   they tap. The count/status line sits above that row.
 // - Desk: FRI / 25 / DEC like the desk page and notification B,
 //   progress ring below with % centred inside it. Date is always
 //   today's; counts only when the snapshot is fresh.
@@ -186,12 +187,13 @@ struct NextPage: View {
                 } else {
                     doneCard(snapshot)
                 }
-                focusRow(snapshot)
             } else {
                 Spacer(minLength: 0)
                 StaleNote()
                 Spacer(minLength: 0)
             }
+            // Count/status above the one quiet bottom row (B):
+            // scope + minutes beside the mic, nothing else.
             HStack(spacing: 8) {
                 if let status = store.status {
                     Text(status)
@@ -206,12 +208,17 @@ struct NextPage: View {
                         .monospacedDigit()
                 }
                 Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                if store.isFresh, let snapshot = store.snapshot {
+                    focusRow(snapshot)
+                }
                 Button {
                     capturing = true
                 } label: {
                     Image(systemName: "mic")
                         .font(.system(size: 15, weight: .light))
-                        .frame(width: 36, height: 28)
+                        .frame(width: 36, height: 32)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityLabel("Capture a task")
@@ -251,12 +258,9 @@ struct NextPage: View {
                             .monospacedDigit()
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "scope")
-                        .font(.system(size: 13, weight: .light))
-                        .foregroundStyle(.secondary)
                 }
                 .watchFont(14, .medium)
-                .frame(minHeight: 32)
+                .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.bordered)
             .accessibilityLabel(focus.isPaused
@@ -270,15 +274,12 @@ struct NextPage: View {
                     Image(systemName: "scope")
                         .font(.system(size: 13, weight: .light))
                         .foregroundStyle(Color.watchAmber)
-                    Text("Focus \(focus.startMinutes)m")
+                    Text("\(focus.startMinutes)m")
                         .monospacedDigit()
                     Spacer(minLength: 0)
-                    Image(systemName: "play")
-                        .font(.system(size: 12, weight: .light))
-                        .foregroundStyle(.secondary)
                 }
                 .watchFont(14, .medium)
-                .frame(minHeight: 32)
+                .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.bordered)
             .accessibilityLabel("Start Focus")
@@ -359,6 +360,13 @@ struct SwipeTaskCard: View {
         .accessibilityIdentifier("watch-next-task")
     }
 
+    /// Area name for the meta line; nil when titles are hidden
+    /// (then the area icon stands in, as on the shelf).
+    private var areaName: String? {
+        guard let areaID = item.areaID else { return nil }
+        return store.snapshot?.areas.first { $0.id == areaID }?.name
+    }
+
     private var accessibilityText: String {
         var text = item.title ?? "Next task"
         if let time = item.timeText { text += ", \(time)" }
@@ -380,10 +388,18 @@ struct SwipeTaskCard: View {
                         .monospacedDigit()
                         .lineLimit(1)
                 }
+                if let areaName {
+                    Text("· \(areaName)")
+                        .watchFont(11, design: .monospaced)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
-                Image(systemName: item.iconName)
-                    .font(.system(size: 12, weight: .light))
-                    .foregroundStyle(.secondary)
+                if areaName == nil {
+                    Image(systemName: item.iconName)
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundStyle(.secondary)
+                }
             }
             Text(item.title ?? "Task")
                 .watchFont(17, .semibold)
