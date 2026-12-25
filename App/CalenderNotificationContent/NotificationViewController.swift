@@ -55,7 +55,7 @@ final class NotificationViewController: UIViewController,
         let view = NotificationContentB(
             title: (info[PayloadKey.title] as? String) ?? content.title,
             context: (info[PayloadKey.context] as? String) ?? content.subtitle,
-            body: content.body,
+            message: content.body,
             weekday: info[PayloadKey.weekday] as? String,
             dayNumber: info[PayloadKey.dayNumber] as? String,
             month: info[PayloadKey.month] as? String,
@@ -93,7 +93,7 @@ final class NotificationViewController: UIViewController,
 private struct NotificationContentB: View {
     var title: String
     var context: String
-    var body: String
+    var message: String
     var weekday: String?
     var dayNumber: String?
     var month: String?
@@ -134,7 +134,7 @@ private struct NotificationContentB: View {
                     .font(.system(.headline, weight: .semibold))
                     .foregroundStyle(ink)
                     .lineLimit(2)
-                Text(context.isEmpty ? body : context)
+                Text(context.isEmpty ? message : context)
                     .font(.system(.caption, weight: .medium))
                     .foregroundStyle(secondary)
                     .lineLimit(2)
@@ -184,7 +184,7 @@ private struct NotificationContentB: View {
         // already wrap to 2 lines and truncate gracefully.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title). \(context). \(body)")
+        .accessibilityLabel("\(title). \(context). \(message)")
     }
 
     private func icon(_ symbol: String) -> some View {

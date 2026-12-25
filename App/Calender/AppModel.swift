@@ -1134,6 +1134,7 @@ final class AppModel {
                 .min(by: { $0.originalDay < $1.originalDay }) else {
                 throw SeriesError.nothingAhead
             }
+            let shiftedRule = rule
             let start = LocalDateTime(next.originalDate, in: .current)
                 .on(next.originalDay.adding(days: 1))
             let effectiveFrom = next.originalDay
@@ -1147,7 +1148,7 @@ final class AppModel {
                     action: "seriesShiftedOneDayLater", at: now
                 ) {
                     try $0.changeSchedule(
-                        to: rule, start: start, effectiveFrom: effectiveFrom,
+                        to: shiftedRule, start: start, effectiveFrom: effectiveFrom,
                         today: today, replacingUpcoming: true, at: date
                     )
                 }
@@ -1157,7 +1158,7 @@ final class AppModel {
                     action: "seriesShiftedOneDayLater", at: now
                 ) {
                     try $0.changeSchedule(
-                        to: rule, start: start, effectiveFrom: effectiveFrom,
+                        to: shiftedRule, start: start, effectiveFrom: effectiveFrom,
                         today: today, replacingUpcoming: true, at: date
                     )
                 }

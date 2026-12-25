@@ -452,7 +452,8 @@ final class FocusEndSoundPlayer {
             }
             guard let buffer = Self.chimeBuffer() else { return }
             if !engine.isRunning { try engine.start() }
-            player.scheduleBuffer(buffer) { [weak self] in
+            // Called on an audio thread, so not on the main actor.
+            player.scheduleBuffer(buffer) { @Sendable [weak self] in
                 Task { @MainActor in
                     self?.engine.stop()
                     try? AVAudioSession.sharedInstance()

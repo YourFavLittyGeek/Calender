@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
-import UserNotifications
+@preconcurrency import UserNotifications
 import Domain
 import Application
 
@@ -93,7 +93,8 @@ struct PendingNotificationAction: Codable, Equatable, Sendable {
 
     /// The App Group suite when it actually persists (entitlement
     /// provisioned), else standard defaults. Probed once.
-    static let defaults: UserDefaults = {
+    /// UserDefaults is documented as safe to use from any thread.
+    nonisolated(unsafe) static let defaults: UserDefaults = {
         guard let suite = UserDefaults(
             suiteName: "group.com.yourfavlittygeek.calender"
         ) else { return .standard }
@@ -294,7 +295,11 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             categoryID: content.categoryIdentifier,
             threadID: content.threadIdentifier,
             interruptionLevel: content.interruptionLevel,
-            userInfo: info.compactMapValues { $0 as? String },
+            userInfo: info.reduce(into: [:]) { result, entry in
+                if let key = entry.key as? String, let value = entry.value as? String {
+                    result[key] = value
+                }
+            },
             snoozeCount: (info[NotificationID.snoozeCountKey] as? NSNumber)?.intValue ?? 0
         )
         await handle(extracted)

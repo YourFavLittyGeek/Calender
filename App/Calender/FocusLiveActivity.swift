@@ -126,7 +126,7 @@ final class FocusActivityController {
         )
     }
 
-    private static func content(
+    private nonisolated static func content(
         for mirror: FocusMirror
     ) -> ActivityContent<FocusActivityAttributes.ContentState> {
         ActivityContent(
@@ -139,7 +139,7 @@ final class FocusActivityController {
         )
     }
 
-    private static func reconcile(with mirror: FocusMirror) async {
+    private nonisolated static func reconcile(with mirror: FocusMirror) async {
         let ours = Activity<FocusActivityAttributes>.activities
         var matching: Activity<FocusActivityAttributes>?
         for activity in ours {
@@ -166,7 +166,7 @@ final class FocusActivityController {
         }
     }
 
-    private static func endAllActivities() async {
+    private nonisolated static func endAllActivities() async {
         for activity in Activity<FocusActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
