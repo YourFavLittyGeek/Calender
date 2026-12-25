@@ -40,14 +40,39 @@ jobs:
           app="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/Calender.app"
           xcrun vtool -show-build "$app/Calender" | tee /dev/stderr | grep -q 'minos 18.0'
           test -s "$app/GRDB-license.txt"
-      - name: Use the app in the simulator
-        run: >
-          xcodebuild test -project Calender.xcodeproj -scheme Calender -derivedDataPath "$RUNNER_TEMP/derived"
-          -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' -parallel-testing-enabled NO
-          -resultBundlePath "$RUNNER_TEMP/app.xcresult"
+      - name: Prepare the simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              if runtime.endswith("iOS-18-5"):
+                  for device in devices:
+                      if device["name"] == "iPhone 16": print(device["udid"])
+          ' | head -1)
+          test -n "$id"
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$id" -b
+          xcodebuild build-for-testing -project Calender.xcodeproj -scheme Calender \
+            -derivedDataPath "$RUNNER_TEMP/derived" -destination "id=$id"
+      - name: Use the app, light
+        run: |
+          xcrun simctl ui "$SIMULATOR" appearance light
+          xcodebuild test-without-building -project Calender.xcodeproj -scheme Calender \
+            -derivedDataPath "$RUNNER_TEMP/derived" -destination "id=$SIMULATOR" -parallel-testing-enabled NO \
+            -skip-testing:CalenderUITests/CalenderUITests/testDarkModeAndLargeText -resultBundlePath "$RUNNER_TEMP/light.xcresult"
+      - name: Use the app, dark
+        if: always() && env.SIMULATOR != ''
+        run: |
+          xcrun simctl ui "$SIMULATOR" appearance dark
+          xcodebuild test-without-building -project Calender.xcodeproj -scheme Calender \
+            -derivedDataPath "$RUNNER_TEMP/derived" -destination "id=$SIMULATOR" -parallel-testing-enabled NO \
+            -only-testing:CalenderUITests/CalenderUITests/testDarkModeAndLargeText -resultBundlePath "$RUNNER_TEMP/dark.xcresult"
       - name: Pictures
         if: always()
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/app.xcresult" --output-path "$RUNNER_TEMP/pictures"
+        run: |
+          for look in light dark; do
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$look.xcresult" --output-path "$RUNNER_TEMP/pictures/$look"
+          done
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v6

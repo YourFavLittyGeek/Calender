@@ -80,17 +80,14 @@ final class CalenderUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Invented task'")).count, 0)
     }
 
+    /// The simulator has to be dark already, as app.yml does it: switching it from here had no effect.
     func testDarkModeAndLargeText() throws {
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
         wait(app.navigationBars["Today"])
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        let end = Date(timeIntervalSinceNow: 30)
-        while try pageBrightness() > 0.05, Date() < end { Thread.sleep(forTimeInterval: 1) }
         keepPicture("Dark, large text")
-        XCTAssertLessThan(try pageBrightness(), 0.05)
+        XCTAssertLessThan(try pageBrightness(), 0.05, "Not dark. Was the simulator switched to dark?")
         for name in ["room-Areas", "room-Today", "room-Calendar"] { XCTAssertTrue(app.buttons[name].isHittable, name) }
     }
 
