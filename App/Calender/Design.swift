@@ -1,17 +1,427 @@
 import SwiftUI
 
-/// The surface colors of the handover: true black, or warm paper. Text and separators use the system's colors.
+// MARK: - Theme tokens
+//
+// Two themes from the mockup: AMOLED black in the dark, warm paper in the
+// light. Text and separators otherwise use the system's semantic colors, so
+// Increase Contrast and Dynamic Type keep working. Category and project
+// colors are stored as one hex value; `Color.text(hex:)` derives the darker
+// (light theme) or lighter (dark theme) partner that text and icons need to
+// reach 4.5:1, while `Color.fill(hex:)` keeps the stored color for dots,
+// rings and other non-text marks.
+
 extension Color {
-    static let page = adaptive(light: 0xF8F7F4, dark: 0x000000)
-    static let card = adaptive(light: 0xFFFFFF, dark: 0x0D0D0F)
+    /// The page behind everything. True black in the dark.
+    static let page = adaptive(light: 0xF7F5F0, dark: 0x000000)
+    static let card = adaptive(light: 0xFFFFFF, dark: 0x0E0E11)
+    static let elevated = adaptive(light: 0xFFFFFF, dark: 0x121216)
+    static let cardHover = adaptive(light: 0xF2EFE9, dark: 0x16161B)
+    /// Hairline borders on cards and pads.
+    static let hairline = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
+    static let hairlineStrong = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.16, darkAlpha: 0.16)
+    /// The quiet fill behind an unselected pill.
+    static let pill = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
+    /// Diagonal hatching for time outside working hours.
+    static let hatch = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.05)
     /// Only for what is overdue or destructive.
     static let overdue = adaptive(light: 0xB42318, dark: 0xFF8A80)
+    /// Milestones and other "mark of note" badges.
+    static let milestone = adaptive(light: 0x92400E, dark: 0xFBBF24)
 
-    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+    private static func adaptive(
+        light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1
+    ) -> Color {
         Color(uiColor: UIColor { traits in
-            let value = traits.userInterfaceStyle == .dark ? dark : light
+            let isDark = traits.userInterfaceStyle == .dark
+            let value = isDark ? dark : light
             func part(_ shift: UInt32) -> CGFloat { CGFloat((value >> shift) & 0xFF) / 255 }
-            return UIColor(red: part(16), green: part(8), blue: part(0), alpha: 1)
+            return UIColor(
+                red: part(16), green: part(8), blue: part(0),
+                alpha: isDark ? darkAlpha : lightAlpha
+            )
         })
+    }
+
+    /// A stored color as-is, for dots, rings, glows and fills. Falls back to
+    /// a neutral gray for a value that is not `#RRGGBB`.
+    static func fill(hex: String) -> Color {
+        guard let rgb = RGB(hex: hex) else { return .gray }
+        return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+    }
+
+    /// A stored color made readable as text or an icon: darkened against the
+    /// warm paper, lightened against the black, until it reaches 4.5:1.
+    static func text(hex: String) -> Color {
+        guard let rgb = RGB(hex: hex) else { return .primary }
+        return Color(uiColor: UIColor { traits in
+            let isDark = traits.userInterfaceStyle == .dark
+            let adjusted = rgb.adjustedForContrast(onDark: isDark)
+            return UIColor(
+                red: CGFloat(adjusted.red), green: CGFloat(adjusted.green),
+                blue: CGFloat(adjusted.blue), alpha: 1
+            )
+        })
+    }
+}
+
+/// An sRGB triple in 0...1, with the contrast maths the design needs.
+struct RGB: Equatable {
+    var red: Double
+    var green: Double
+    var blue: Double
+
+    init(red: Double, green: Double, blue: Double) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+
+    init?(hex: String) {
+        var text = hex.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
+        red = Double((value >> 16) & 0xFF) / 255
+        green = Double((value >> 8) & 0xFF) / 255
+        blue = Double(value & 0xFF) / 255
+    }
+
+    /// WCAG relative luminance.
+    var luminance: Double {
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+
+    /// Moves toward black (light theme) or white (dark theme) in small steps
+    /// until the contrast against the page reaches 4.5:1. The hue survives
+    /// because every channel moves by the same factor.
+    func adjustedForContrast(onDark: Bool) -> RGB {
+        // Page luminance: warm paper #F7F5F0, or true black.
+        let pageLuminance = onDark
+            ? 0.0
+            : RGB(red: 247.0 / 255, green: 245.0 / 255, blue: 240.0 / 255).luminance
+        func contrast(_ color: RGB) -> Double {
+            let lighter = max(color.luminance, pageLuminance)
+            let darker = min(color.luminance, pageLuminance)
+            return (lighter + 0.05) / (darker + 0.05)
+        }
+        var result = self
+        var steps = 0
+        while contrast(result) < 4.5, steps < 60 {
+            if onDark {
+                result = RGB(
+                    red: result.red + (1 - result.red) * 0.08,
+                    green: result.green + (1 - result.green) * 0.08,
+                    blue: result.blue + (1 - result.blue) * 0.08
+                )
+            } else {
+                result = RGB(red: result.red * 0.92, green: result.green * 0.92, blue: result.blue * 0.92)
+            }
+            steps += 1
+        }
+        return result
+    }
+}
+
+// MARK: - Motion
+//
+// Interruptible springs everywhere; nothing here blocks a touch. Every
+// helper takes the Reduce Motion setting and degrades to a short fade or
+// no movement at all.
+
+enum Motion {
+    /// The system Reduce Motion, or the app's own Reduce Animation
+    /// setting on top of it. Either one calms every animation here.
+    private static func reduced(_ reduceMotion: Bool) -> Bool {
+        reduceMotion || AppSettings.reduceAnimation
+    }
+
+    /// Room changes, sheets, card entrances. The mockup's smooth curve.
+    static func smooth(reduceMotion: Bool) -> Animation? {
+        reduced(reduceMotion) ? .easeOut(duration: 0.18) : .spring(response: 0.42, dampingFraction: 0.86)
+    }
+
+    /// Selection pills, segmented control, checkbox. Quick, slight overshoot.
+    static func snappy(reduceMotion: Bool) -> Animation? {
+        reduced(reduceMotion) ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 0.78)
+    }
+
+    /// The calendar page flip and other large, physical moves.
+    static func page(reduceMotion: Bool) -> Animation? {
+        reduced(reduceMotion) ? .easeInOut(duration: 0.2) : .spring(response: 0.52, dampingFraction: 0.82)
+    }
+
+    /// Odometer digits and progress rings.
+    static func number(reduceMotion: Bool) -> Animation? {
+        reduced(reduceMotion) ? nil : .spring(response: 0.5, dampingFraction: 0.9)
+    }
+}
+
+/// Haptic feedback that obeys Settings → Interaction → Haptics. Use this
+/// instead of `.sensoryFeedback` directly, so the toggle gates every site.
+struct AppSensoryFeedback<Trigger: Equatable>: ViewModifier {
+    let feedback: SensoryFeedback
+    let trigger: Trigger
+    @AppStorage(AppSettings.hapticsKey) private var haptics = true
+
+    func body(content: Content) -> some View {
+        if haptics {
+            content.sensoryFeedback(feedback, trigger: trigger)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func appSensoryFeedback<Trigger: Equatable>(
+        _ feedback: SensoryFeedback, trigger: Trigger
+    ) -> some View {
+        modifier(AppSensoryFeedback(feedback: feedback, trigger: trigger))
+    }
+}
+
+// MARK: - Shared components
+
+/// A card on the page: fill, hairline, soft shadow, generous corners.
+struct CardSurface: ViewModifier {
+    var radius: CGFloat = 20
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color.card, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.hairline, lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.10), radius: 12, x: 0, y: 5)
+    }
+}
+
+extension View {
+    func cardSurface(radius: CGFloat = 20) -> some View {
+        modifier(CardSurface(radius: radius))
+    }
+}
+
+/// Small caps mono section label, as in the mockup ("ALL PROJECTS").
+struct SectionHeader: View {
+    let title: String
+    var detail: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title.uppercased())
+                .font(.caption.monospaced().weight(.semibold))
+                .tracking(1.4)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A ring showing a share done, with an optional center label.
+struct ProgressRing: View {
+    /// 0...1.
+    let progress: Double
+    var color: Color = .primary
+    var size: CGFloat = 44
+    var lineWidth: CGFloat = 4
+    var label: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.pill, lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: max(0.001, min(1, progress)))
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(Motion.number(reduceMotion: reduceMotion), value: progress)
+            if let label {
+                Text(label)
+                    .font(.caption2.monospaced().weight(.semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(label == nil)
+    }
+}
+
+/// A number that rolls like an odometer when it changes.
+struct OdometerNumber: View {
+    let value: Double
+    var fractionDigits: Int = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text(value.formatted(.number.precision(.fractionLength(fractionDigits))))
+            .monospacedDigit()
+            .contentTransition(.numericText(value: value))
+            .animation(Motion.number(reduceMotion: reduceMotion), value: value)
+    }
+}
+
+/// One filter pill. The selected pill's background slides between pills in
+/// the same row through `namespace`; the touch target stays 44pt tall even
+/// though the visible pill is shorter.
+struct FilterPill: View {
+    let title: String
+    var dotColor: Color?
+    let isSelected: Bool
+    let namespace: Namespace.ID
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(Motion.snappy(reduceMotion: reduceMotion)) { action() }
+        } label: {
+            HStack(spacing: 6) {
+                if let dotColor {
+                    Circle().fill(dotColor).frame(width: 7, height: 7)
+                }
+                Text(title)
+                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isSelected ? Color.page : Color.primary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(Color.primary)
+                        .matchedGeometryEffect(id: "filter-pill-selection", in: namespace)
+                } else {
+                    Capsule().fill(Color.pill)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The animated round checkbox. The fill springs in and the tick pops;
+/// with Reduce Motion it simply appears.
+struct AnimatedCheckbox: View {
+    let isDone: Bool
+    var color: Color = .primary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .strokeBorder(isDone ? color : Color.hairlineStrong, lineWidth: 1.6)
+                .frame(width: 24, height: 24)
+            Circle()
+                .fill(color)
+                .frame(width: 24, height: 24)
+                .scaleEffect(isDone ? 1 : 0.2)
+                .opacity(isDone ? 1 : 0)
+            Image(systemName: "checkmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.page)
+                .scaleEffect(isDone ? 1 : 0.4)
+                .opacity(isDone ? 1 : 0)
+        }
+        .animation(Motion.snappy(reduceMotion: reduceMotion), value: isDone)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Diagonal hatching, for time outside working hours.
+struct HatchPattern: View {
+    var spacing: CGFloat = 9
+
+    var body: some View {
+        Canvas { context, size in
+            var path = Path()
+            var x = -size.height
+            while x < size.width {
+                path.move(to: CGPoint(x: x, y: size.height))
+                path.addLine(to: CGPoint(x: x + size.height, y: 0))
+                x += spacing
+            }
+            context.stroke(path, with: .color(Color.hatch), lineWidth: 1)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A soft colored glow behind a header, tinted by the selected area.
+struct AmbientGlow: View {
+    let color: Color
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Ellipse()
+            .fill(color)
+            .frame(width: 320, height: 170)
+            .blur(radius: 52)
+            .opacity(colorScheme == .dark ? 0.16 : 0.10)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Cards rise and fade in, staggered by position, once. Reduce Motion gets
+/// a plain fade; later data changes do not replay the entrance.
+struct StaggeredAppear: ViewModifier {
+    let index: Int
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 14)
+            .onAppear {
+                guard !shown else { return }
+                let delay = reduceMotion ? 0 : Double(min(index, 8)) * 0.045
+                withAnimation(Motion.smooth(reduceMotion: reduceMotion)?.delay(delay)) {
+                    shown = true
+                }
+            }
+    }
+}
+
+extension View {
+    func staggeredAppear(index: Int) -> some View {
+        modifier(StaggeredAppear(index: index))
+    }
+}
+
+/// A small tag: an area, a project, a priority, a streak.
+struct TagPill: View {
+    let text: String
+    var systemImage: String?
+    var color: Color = .secondary
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let systemImage {
+                Image(systemName: systemImage).font(.caption2.weight(.semibold))
+            }
+            Text(text).font(.caption.weight(.medium)).lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color.pill, in: Capsule())
     }
 }
