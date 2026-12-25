@@ -135,9 +135,9 @@ Three limits that matter on screen:
 | 4 | **Closed in C2.** An in-memory store, for previews and tests | Prompt 2 | Application (C2) |
 | 5 | A real store on the device | Any use of the app | Not decided (GRDB or SwiftData) |
 | 6 | Defer date. The planned day came with C2 | Inspector | Domain |
-| 7 | **For one task in C3,** for lists in C4. "Blocked" and "ready" as a query; `dependsOnTaskID` alone does not say it | Rooms 0 and 1 | Domain |
-| 8 | Lists for Today, Inbox and Overdue as tested functions, not in views | Prompt 3 | Application |
-| 9 | Parser for typed entries | Quick capture | Application |
+| 7 | **Closed in C3 and C4.** "Blocked" and "ready" as a query; `dependsOnTaskID` alone does not say it | Rooms 0 and 1 | Domain |
+| 8 | **Closed in C4.** Lists for Today, Inbox and Overdue as tested functions, not in views | Prompt 3 | Application |
+| 9 | **Closed in C4.** Parser for typed entries | Quick capture | Application |
 | 10 | **Closed in C3.** Focus sessions | Prompts 3 and 5 | Domain and Application |
 | 11 | A light and a dark color for each stored color | Both themes | Design system |
 | 12 | App project, and a CI job that builds it | Prompt 2 | Repository |
@@ -174,8 +174,8 @@ The light theme needs darker partners for text and icons (gap 11).
 
 ## Order
 
-1. C2 and C3, built.
-2. C4 (Today, Inbox, search, entry rules).
+1. C2, C3 and C4, built.
+2. The storage decision.
 3. App project with a CI build (gap 12), then the prompts.
 
 A build in CI can show that the interface compiles. How swipes, movement and haptics feel needs a Mac or an iPhone.

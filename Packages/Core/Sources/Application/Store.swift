@@ -96,7 +96,7 @@ public enum Place: String, CaseIterable, Sendable {
     }
 }
 
-/// Every condition that is set must hold. Search, sorting and saved filters follow in C4.
+/// Every condition that is set must hold. For what screens show, see `PlanningLists`.
 public struct TaskFilter: Equatable, Sendable {
     public enum Link: Equatable, Sendable {
         case any
@@ -154,6 +154,7 @@ public enum RecordQuery: Equatable, Sendable {
     case categories(Place)
     /// What a task depends on, and what depends on it.
     case dependencies(taskID: UUID)
+    case allDependencies
     /// By start. Those that share time with the interval, not only touch it.
     case workBlocks(DateInterval)
     case workBlocksOfTask(UUID)
@@ -191,6 +192,8 @@ public enum RecordQuery: Equatable, Sendable {
         case (.dependencies(let taskID), .dependency(let dependency)):
             return dependency.taskID == taskID || dependency.dependsOnTaskID == taskID
                 ? dependency.createdAt.timeIntervalSinceReferenceDate : nil
+        case (.allDependencies, .dependency(let dependency)):
+            return dependency.createdAt.timeIntervalSinceReferenceDate
         case (.workBlocks(let range), .workBlock(let block)):
             return try block.deletedAt == nil && overlaps(block.interval(), range)
                 ? block.startDate.timeIntervalSinceReferenceDate : nil

@@ -222,6 +222,8 @@ class RepositoryContractTests: XCTestCase {
             }
             XCTAssertEqual(accepted, 1)
             let kept = try await store.page(TaskDependency.self, .dependencies(taskID: a.id))
+            let every = try await store.page(TaskDependency.self, .allDependencies)
+            XCTAssertEqual(Set(every.items.map(\.value.id)).isSuperset(of: kept.items.map(\.value.id)), true)
             XCTAssertEqual(kept.items.count, 1)
         }
     }

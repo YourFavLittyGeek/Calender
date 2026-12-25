@@ -27,6 +27,8 @@ public enum ActionError: Error, Equatable, Sendable {
     /// Only a neighbor in the same list can be named.
     case notInSameList(UUID)
     case focusAlreadyActive(UUID)
+    /// Projects or categories that a typed entry names and that do not exist. Ask first.
+    case unknownNames([String])
 }
 
 /// Everything a person, a rule or an approved suggestion can do. Each action is one change set, so each can be undone
@@ -41,10 +43,18 @@ public struct PlanningActions: Sendable {
     /// Adds a task at the end of its list. A subtask belongs to its parent's project.
     @discardableResult
     public func create(_ task: TaskItem, at now: Moment) async throws -> HistoryEntry {
+        try await apply("taskCreated", [.create(placed(task))], now)
+    }
+
+    /// At the end of its list, or after `order` if that was just used there.
+    func placed(_ task: TaskItem, after order: Int? = nil) async throws -> TaskItem {
         var task = task
         if let parentID = task.parentTaskID { task.projectID = try await get(TaskItem.self, parentID).value.projectID }
-        if let last = try await siblings(of: task).last { task.sortOrder = last.value.sortOrder + Self.gap }
-        return try await apply("taskCreated", [.create(task)], now)
+        let last = try await max(order ?? .min, siblings(of: task).last?.value.sortOrder ?? .min)
+        if last > .min {
+            task.sortOrder = last + Self.gap
+        }
+        return task
     }
 
     @discardableResult
@@ -458,7 +468,7 @@ public struct PlanningActions: Sendable {
 
     // MARK: Helpers
 
-    private func apply(
+    func apply(
         _ action: String, _ edits: [Edit], _ now: Moment, by actor: ActivityActor = .user
     ) async throws -> HistoryEntry {
         try await store.apply(ChangeSet(action: action, edits: edits, by: actor, at: now.date))
@@ -475,14 +485,7 @@ public struct PlanningActions: Sendable {
     }
 
     private func all<Value: Storable>(_ type: Value.Type, _ query: RecordQuery) async throws -> [Versioned<Value>] {
-        var items: [Versioned<Value>] = []
-        var cursor: PageCursor?
-        repeat {
-            let page = try await store.page(type, query, after: cursor, limit: Page<Value>.maximumLimit)
-            items += page.items
-            cursor = page.next
-        } while cursor != nil
-        return items
+        try await store.all(type, query)
     }
 
     /// Outside Trash, also from the archive.
