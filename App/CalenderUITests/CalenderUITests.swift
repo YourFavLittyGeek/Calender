@@ -24,21 +24,30 @@ final class CalenderUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "\(element)", line: line)
     }
 
-    /// Settings is a long list now; scroll it until the row can be tapped.
-    /// No coordinate swipes: the list itself is swiped.
+    /// Settings is a long list now; scroll it until the element is wholly in sight, clear of the bars.
+    /// No coordinate swipes: the list itself is swiped. A heading is never "hittable", so only its place counts.
     private func scrollTo(_ element: XCUIElement, line: UInt = #line) {
-        for _ in 0..<20 {
-            if element.exists, element.isHittable { return }
-            let list = app.collectionViews.firstMatch
-            if list.exists {
-                list.swipeUp()
-            } else {
-                app.swipeUp()
-            }
+        let screen = app.windows.firstMatch.frame
+        func isInSight() -> Bool {
+            element.exists && element.frame.minY > screen.minY + 110 && element.frame.maxY < screen.maxY - 50
         }
-        XCTAssertTrue(element.exists && element.isHittable, "\(element)", line: line)
+        for _ in 0..<30 {
+            if isInSight() { return }
+            let list = app.collectionViews.firstMatch
+            (list.exists ? list : app).swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(isInSight(), "\(element)", line: line)
     }
 
+    /// While a page turns, the old and the new one both have these buttons, switched off.
+    private func tapOncePageRests(_ name: String, line: UInt = #line) {
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", name))
+        let rests = expectation(for: NSPredicate { _, _ in
+            MainActor.assumeIsolated { buttons.count == 1 && buttons.firstMatch.isEnabled }
+        }, evaluatedWith: nil)
+        wait(for: [rests], timeout: 15)
+        buttons.firstMatch.tap()
+    }
 
     /// Settings lives behind the one round Menu button now:
     /// Menu → Settings, and Done returns to the rooms.
@@ -87,11 +96,10 @@ final class CalenderUITests: XCTestCase {
         wait(app.navigationBars["Today"])
         app.buttons["room-Calendar"].tap()
         wait(app.navigationBars["Calendar"])
-        app.buttons["Next month"].tap()
-        app.buttons["Previous month"].tap()
+        tapOncePageRests("Next month")
+        tapOncePageRests("Previous month")
         app.buttons["Week"].tap()
-        wait(app.buttons["Next week"])
-        app.buttons["Next week"].tap()
+        tapOncePageRests("Next week")
         app.buttons["Go to today"].tap()
         keepPicture("Calendar week")
         app.buttons["Month"].tap()
@@ -119,13 +127,15 @@ final class CalenderUITests: XCTestCase {
     /// A task added while one area is shown belongs to it, and so stays in sight.
     func testATaskAddedInAnAreaStaysInItsList() {
         wait(app.navigationBars["Today"])
-        let personal = app.buttons["Personal"].firstMatch
-        wait(personal)
-        personal.tap()
+        let area = app.buttons["Professional"].firstMatch
+        wait(area)
+        area.tap()
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: area)
+        waitForExpectations(timeout: 10)
         let title = "Buy stamps \(Int.random(in: 1_000...9_999))"
         addTask(title)
         wait(app.buttons["Complete \(title)"].firstMatch)
-        XCTAssertTrue(app.staticTexts["Personal"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Professional"].firstMatch.exists)
         keepPicture("Today, one area")
     }
 
