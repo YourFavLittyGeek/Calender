@@ -11,7 +11,7 @@ These are intentionally separate models:
 
 `LocalDay` (a date) and `LocalDateTime` (a date and wall-clock time) carry no time zone. They are used wherever travel must not change the meaning: all-day deadlines, recurrence starts, and occurrence identity. They are also used for milestone days, all-day events, schedule versions and pauses. `Date` remains the type for real instants such as `completedAt`, timed deadlines and timed events.
 
-The core never asks the device which day it is. Operations that depend on it take `today`.
+Decoding never uses the device's time zone, and schedule operations take `today` from the caller. `isOverdue`, the engines and a few initializers that take an instant do default to the device's time zone, because they describe where the user is now.
 
 ## Deadline Representation
 
