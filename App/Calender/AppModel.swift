@@ -128,7 +128,7 @@ final class AppModel {
         return values
     }
 
-    private func reading<Value>(_ empty: Value, _ read: (DatabaseStore) async throws -> Value) async -> Value {
+    private func reading<Value: Sendable>(_ empty: Value, _ read: (DatabaseStore) async throws -> Value) async -> Value {
         guard let store else { return empty }
         do {
             return try await read(store)
