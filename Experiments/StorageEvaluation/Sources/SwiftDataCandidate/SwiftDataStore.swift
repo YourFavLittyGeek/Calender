@@ -16,12 +16,12 @@ public final class SwiftDataStore: EvaluationStore {
     public static let name = "SwiftData"
     public static let databaseFile = "store.sqlite"
     private let container: ModelContainer
-    private let lockPath: String
+    private let lockURL: URL
     private let busyTimeout: TimeInterval
 
     public init(directory: URL, options: StoreOptions) throws {
         MigrationPlan.legacyTimeZone = options.legacyTimeZone
-        lockPath = directory.appendingPathComponent("write.lock").path
+        lockURL = directory.appendingPathComponent("write.lock")
         busyTimeout = options.busyTimeout
         let schema = Schema(versionedSchema: SchemaV3.self)
         container = try ModelContainer(for: schema, migrationPlan: MigrationPlan.self, configurations: [Self.configuration(schema, directory)])
@@ -37,20 +37,9 @@ public final class SwiftDataStore: EvaluationStore {
         return context
     }
 
-    private struct LockTimeout: Error {}
-
     /// Only protects against writers that also use this lock. Without the variant it does nothing.
     private func writing<T>(_ body: () throws -> T) throws -> T {
-        guard Variant.usesFileLock else { return try body() }
-        let file = open(lockPath, O_CREAT | O_RDWR, 0o600)
-        guard file >= 0 else { throw CocoaError(.fileWriteUnknown) }
-        defer { close(file) }
-        let deadline = Date().addingTimeInterval(busyTimeout)
-        while flock(file, LOCK_EX | LOCK_NB) != 0 {
-            if Date() > deadline { throw LockTimeout() }
-            usleep(1_000)
-        }
-        return try body()
+        try Variant.usesFileLock ? withFileLock(lockURL, timeout: busyTimeout, body) : body()
     }
 
     // MARK: Reading
@@ -172,15 +161,70 @@ public final class SwiftDataStore: EvaluationStore {
             guard let record = try fetchTask(taskID, in: context) else { throw StoreError.notFound(taskID) }
             guard record.version == version else { throw StoreError.conflict(id: taskID, expected: version, found: record.version) }
             let parent = try parentID.flatMap { try fetchTask($0, in: context) }
-            var ancestor = parent
+            var ancestor = parent, above: Set<UUID> = []
             while let current = ancestor {
                 if current.uuid == taskID { throw DomainError.parentCycle(taskID: taskID, parentID: current.uuid) }
+                above.insert(current.uuid)
                 ancestor = current.parent
+            }
+            var level = [record]
+            while !level.isEmpty {
+                for link in level.flatMap({ $0.dependencies + $0.dependents }) where above.contains(link.taskUUID) || above.contains(link.dependsOnUUID) {
+                    throw DomainError.dependencyWithinHierarchy(taskID: link.taskUUID, dependsOnTaskID: link.dependsOnUUID)
+                }
+                level = level.flatMap(\.children)
             }
             try Failpoint.hit("before-write")
             record.parent = parent
             record.parentUUID = parentID
             record.version += 1
+            try context.save()
+        }
+    }
+
+    public func insert(_ task: TaskItem) throws {
+        try writing {
+            try task.validate()
+            let context = newContext(), record = try TaskRecord(task)
+            context.insert(record)
+            record.category = try findCategory(task.categoryID, in: context)
+            record.project = try findProject(task.projectID, in: context)
+            record.parent = try task.parentTaskID.flatMap { try fetchTask($0, in: context) }
+            try replaceOccurrences(of: record, with: task.exceptions, in: context)
+            try context.save()
+        }
+    }
+
+    public func addDependency(_ dependency: TaskDependency) throws {
+        try writing {
+            let context = newContext(), fromID = dependency.taskID, toID = dependency.dependsOnTaskID
+            guard let from = try fetchTask(fromID, in: context), let to = try fetchTask(toID, in: context) else { throw StoreError.notFound(fromID) }
+            var stack = [to], visited: Set<UUID> = []
+            while let task = stack.popLast() {
+                if task.uuid == fromID { throw DomainError.dependencyCycle(from: fromID, to: toID) }
+                if visited.insert(task.uuid).inserted { stack += task.dependencies.compactMap(\.dependsOn) }
+            }
+            for (task, other) in [(from, toID), (to, fromID)] {
+                var ancestor = task.parent
+                while let current = ancestor {
+                    if current.uuid == other { throw DomainError.dependencyWithinHierarchy(taskID: fromID, dependsOnTaskID: toID) }
+                    ancestor = current.parent
+                }
+            }
+            try Failpoint.hit("before-write")
+            let record = DependencyRecord(dependency)
+            context.insert(record)
+            record.task = from
+            record.dependsOn = to
+            try context.save()
+        }
+    }
+
+    public func deleteTree(root: UUID) throws {
+        try writing {
+            let context = newContext()
+            guard let record = try fetchTask(root, in: context) else { throw StoreError.notFound(root) }
+            context.delete(record)
             try context.save()
         }
     }
@@ -292,6 +336,27 @@ public final class SwiftDataStore: EvaluationStore {
 
     // MARK: Probes
 
+    /// What happens when a screen keeps its context, as `@Query` and `mainContext` do, and saves after someone else has.
+    public static func editThroughLongLivedContext(directory: URL, task id: UUID) throws -> String? {
+        let first = try SwiftDataStore(directory: directory, options: StoreOptions()), second = try SwiftDataStore(directory: directory, options: StoreOptions())
+        let screen = first.newContext()
+        guard let shown = try first.fetchTask(id, in: screen) else { throw StoreError.notFound(id) }
+        let versionShown = shown.version, titleShown = shown.title
+        var other = try second.task(id)!
+        other.value.notes = "saved by the other connection"
+        try second.update(other.value, expecting: other.version)
+        return try withFileLock(first.lockURL, timeout: 5) {
+            let versionInContext = try first.fetchTask(id, in: screen)?.version ?? -1
+            guard versionInContext == versionShown else { return "conflict seen: the context now shows version \(versionInContext)" }
+            shown.title = titleShown + " edited"
+            shown.notes = "saved by the screen"
+            shown.version = versionShown + 1
+            do { try screen.save() } catch { return "refused: \(error)" }
+            let stored = try second.task(id)!
+            return "LOST: under the lock the context still showed version \(versionInContext), and saving replaced the other edit. Stored \"\(stored.value.notes)\" at version \(stored.version)"
+        }
+    }
+
     public func deleteThenRollBack(root: UUID, unrelated: UUID) throws {
         let context = newContext()
         guard let record = try fetchTask(root, in: context) else { throw StoreError.notFound(root) }
@@ -321,11 +386,12 @@ public final class SwiftDataStore: EvaluationStore {
                 let context = store.newContext()
                 try body(store, context)
                 try context.save()
+            } catch { return report(rule, "rejected: \(String("\(error)".prefix(200)))") }
+            do {
                 let after = try store.exportArchive()
                 if after == before { report(rule, "ignored") }
-                else if after.recordCount == before.recordCount { report(rule, "ACCEPTED, record count unchanged") }
-                else { report(rule, "ACCEPTED, \(after.recordCount - before.recordCount) records") }
-            } catch { report(rule, "rejected: \(error)") }
+                else { report(rule, "ACCEPTED, records \(before.recordCount) before and \(after.recordCount) after") }
+            } catch { report(rule, "ACCEPTED by the store, which our code can then no longer read: \(error)") }
         }
         try attempt("Second record for one occurrence") { store, context in
             var copy = record; copy = RecurrenceException(ownerID: record.ownerID, originalDay: record.originalDay, kind: .skipped, note: "second")

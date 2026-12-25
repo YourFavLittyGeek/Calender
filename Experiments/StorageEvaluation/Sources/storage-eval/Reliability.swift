@@ -23,15 +23,21 @@ enum Reliability {
         ("R5-export-import-export", roundTrip), ("R6-import-invalid-records", importInvalid),
         ("R7-conflict-two-connections", conflictTwoConnections), ("R7-conflict-inside-write", conflictInsideWrite),
         ("R7-four-processes", fourProcesses), ("R7-cycle-from-two-connections", cycleFromTwoConnections),
-        ("R8-delete-rollback-save", deleteRollback), ("R9-old-payloads", oldPayloads), ("R9-time-zones", timeZones),
-        ("S1-search-equivalence", searchEquivalence), ("I1-database-constraints", constraints), ("X1-backup-while-writing", backup)
+        ("R7-dependency-rules", dependencyRules), ("R7-dependency-cycle-from-two-connections", dependencyCycleFromTwoConnections),
+        ("R7-parent-against-dependency", parentAgainstDependency),
+        ("R8-delete-rollback-save", deleteRollback), ("R8-delete-tree", deleteTree), ("R9-old-payloads", oldPayloads), ("R9-time-zones", timeZones),
+        ("S1-search-equivalence", searchEquivalence), ("I1-database-constraints", constraints), ("X1-backup-while-writing", backup),
+        ("C1-race-to-create", raceToCreate), ("C2-race-to-migrate", { try raceToMigrate($0, $1, killing: false) }),
+        ("C3-killed-while-initializing", { try raceToMigrate($0, $1, killing: true) }),
+        ("C4-schema-changed-before-first-write", schemaChanged), ("C5-store-from-newer-version", newerVersion),
+        ("L1-lock-not-used-by-everyone", lockBypassed), ("L2-long-lived-context", longLivedContext)
     ]
 
     static func run(candidateName: String, scale: Scale, output: URL, only: String?) throws {
         var rows = ["candidate\tscale\tcheck\tresult\tseconds\tdetail"]
         for (name, _) in checks where only.map(name.hasPrefix) ?? true {
             var result: ChildResult!
-            let time = try milliseconds { result = try Child.run(["check", candidateName, name, scale.rawValue]) } / 1_000
+            let time = try milliseconds { result = try Child.run(["check", candidateName, name, scale.rawValue], timeout: 10_800) } / 1_000
             let notes = result.lines.filter { $0.hasPrefix("note\t") }.map { String($0.dropFirst(5)) }
             var detail = notes
             if !result.succeeded {
@@ -431,6 +437,7 @@ enum Reliability {
             let final = try store!.task(data.bigTreeRoot)!
             note("counter \(final.value.notes) of 1000, version \(final.version)")
             try require(results.allSatisfy(\.succeeded), "A writer failed")
+            try require(!results.contains { $0.lines.contains { $0.hasPrefix("error ") } }, "Writes were refused for a reason other than a conflict")
             try require(final.value.notes == "1000" && final.version == 1_001, "Confirmed edits were lost: counter \(final.value.notes) after 1000 confirmed edits")
         }
     }
@@ -457,7 +464,210 @@ enum Reliability {
         }
     }
 
+    /// Runs two writes on two connections, the second starting after the first has checked but not yet saved.
+    private static func interleave(_ type: any EvaluationStore.Type, _ first: (any EvaluationStore) throws -> Void, _ second: @escaping (any EvaluationStore) throws -> Void) throws -> (saved: Int, archive: Archive) {
+        let data = try Dataset(.typical)
+        return try withDirectory { directory in
+            let one = try filled(type, data, in: directory), two = try type.init(directory: directory, options: StoreOptions(busyTimeout: 0.2))
+            var saved = 0, refusals: [String] = []
+            func attempt(_ body: () throws -> Void) { do { try body(); saved += 1 } catch { refusals.append(String("\(error)".prefix(160))) } }
+            Failpoint.arm { _, _ in
+                Failpoint.disarm()
+                attempt { try second(two) }
+            }
+            attempt { try first(one) }
+            Failpoint.disarm()
+            // Once the first has finished, the refused one must fail on the rule itself, not only on the lock.
+            if saved == 1 { attempt { try second(two) } }
+            note("\(saved) saved, refused: \(refusals)")
+            return (saved, try type.init(directory: directory, options: StoreOptions()).exportArchive())
+        }
+    }
+
+    private static func looseRoots() throws -> [UUID] {
+        let archive = try Dataset(.typical).archive, linked = Set(archive.dependencies.flatMap { [$0.taskID, $0.dependsOnTaskID] })
+        let parents = Set(archive.tasks.compactMap(\.parentTaskID))
+        return archive.tasks.filter { $0.parentTaskID == nil && !linked.contains($0.id) && !parents.contains($0.id) }.map(\.id)
+    }
+
+    private static func dependencyRules(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        let data = try Dataset(.typical), ids = try looseRoots()
+        try withDirectory { directory in
+            let store = try filled(type, data, in: directory)
+            func link(_ from: Int, _ to: Int) throws { try store.addDependency(TaskDependency(taskID: ids[from], dependsOnTaskID: ids[to])) }
+            func refused(_ what: String, _ body: () throws -> Void) throws {
+                do { try body() } catch let error as DomainError { return note("\(what): refused, \(String("\(error)".prefix(24)))") }
+                throw Failed("\(what) was accepted")
+            }
+            try link(0, 1); try link(1, 2); try link(2, 3)
+            try refused("Cycle of four") { try link(3, 0) }
+            try store.setParent(ids[4], of: ids[5], expecting: 1)
+            try refused("Dependency on own parent") { try link(5, 4) }
+            try refused("Dependency on own child") { try link(4, 5) }
+            try refused("Moving a task under one it depends on") { try store.setParent(ids[1], of: ids[0], expecting: 1) }
+            try refused("Moving a task under itself") { try store.setParent(ids[5], of: ids[4], expecting: 1) }
+            try require(try store.exportArchive().dependencies.count == data.archive.dependencies.count + 3, "A refused dependency was stored")
+        }
+    }
+
+    private static func dependencyCycleFromTwoConnections(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        let ids = try looseRoots()
+        let result = try interleave(type) { try $0.addDependency(TaskDependency(taskID: ids[0], dependsOnTaskID: ids[1])) }
+            _: { try $0.addDependency(TaskDependency(taskID: ids[1], dependsOnTaskID: ids[0])) }
+        try require(result.saved == 1, "Both were saved: each task now depends on the other")
+    }
+
+    private static func parentAgainstDependency(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        let ids = try looseRoots()
+        let result = try interleave(type) { try $0.addDependency(TaskDependency(taskID: ids[0], dependsOnTaskID: ids[1])) }
+            _: { try $0.setParent(ids[1], of: ids[0], expecting: 1) }
+        try require(result.saved == 1, "Both were saved: a task now depends on its own parent")
+    }
+
+    // MARK: Opening from many processes
+
+    /// Starts processes that all wait at a gate, then opens it.
+    private static func raceAtGate(_ type: any EvaluationStore.Type, _ directory: URL, count: Int, task: UUID?, times: Int, killing: Int = 0, seed: UInt64 = 0) throws -> [ChildResult] {
+        let gate = directory.appendingPathComponent("gate").path
+        let children = try (1...count).map { try Child(["race", type.name, directory.path, gate, "\($0)", task?.uuidString ?? "-", "\(times)"]) }
+        while children.contains(where: { $0.isRunning && !$0.output.contains("waiting") }) { usleep(1_000) }
+        FileManager.default.createFile(atPath: gate, contents: nil)
+        var random = SeededGenerator(seed)
+        for child in children.prefix(killing) {
+            usleep(UInt32.random(in: 0...60_000, using: &random))
+            child.kill()
+        }
+        return children.map { $0.wait(timeout: 300) }
+    }
+
+    private static func problems(_ results: [ChildResult]) -> [String] {
+        results.filter { !$0.succeeded && $0.signal != SIGKILL }.map { "\($0.summary) \($0.output.replacingOccurrences(of: "waiting\n", with: "").suffix(220))" }
+    }
+
+    /// Eight processes find no store at all, create it together, and each writes at once.
+    private static func raceToCreate(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        var failures: [String] = []
+        for _ in 1...25 {
+            try withDirectory { directory in
+                failures += problems(try raceAtGate(type, directory, count: 8, task: nil, times: 5))
+                do {
+                    let tasks = try type.init(directory: directory, options: StoreOptions()).exportArchive().tasks
+                    if tasks.count != 8 || tasks.contains(where: { $0.notes != "5" }) { failures.append("stored \(tasks.map(\.notes)), expected eight times 5") }
+                } catch { failures.append("the store no longer opens: \(error)") }
+            }
+        }
+        note("25 rounds of 8 processes, \(failures.count) problems")
+        try require(failures.isEmpty, Set(failures).sorted().prefix(3).joined(separator: " || "))
+    }
+
+    /// Eight processes find an old store, migrate it together, and write to one task at once.
+    private static func raceToMigrate(_ type: any EvaluationStore.Type, _ scale: Scale, killing: Bool) throws {
+        let data = try Dataset(.typical), original = try version1(type, .typical, legacy: false)
+        defer { try? FileManager.default.removeItem(at: original) }
+        var failures: [String] = [], killed = 0
+        for round in 1...10 {
+            let directory = try copyDirectory(original)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let results = try raceAtGate(type, directory, count: 8, task: data.bigTreeRoot, times: 10, killing: killing ? 3 : 0, seed: UInt64(round))
+            failures += problems(results)
+            killed += results.filter { $0.signal == SIGKILL }.count
+            do {
+                let found = try type.init(directory: directory, options: StoreOptions()).exportArchive()
+                if found.recordCount != data.archive.recordCount { failures.append("\(found.recordCount) records, expected \(data.archive.recordCount)") }
+                let counter = Int(found.tasks.first { $0.id == data.bigTreeRoot }!.notes) ?? 0
+                let confirmed = results.filter(\.succeeded).count * 10
+                // A killed process may have saved up to its 10 edits.
+                if counter < confirmed || counter > confirmed + results.filter { $0.signal == SIGKILL }.count * 10 { failures.append("counter \(counter) after \(confirmed) confirmed edits") }
+            } catch { failures.append("the store no longer opens: \(error)") }
+        }
+        note("10 rounds of 8 processes, \(killed) killed, \(failures.count) problems")
+        try require(failures.isEmpty, Set(failures).sorted().prefix(3).joined(separator: " || "))
+    }
+
+    /// The exact trigger of the SQLite error, without any timing involved.
+    private static func schemaChanged(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        let data = try Dataset(.typical)
+        try withDirectory { directory in
+            _ = try filled(type, data, in: directory)
+            let writes: [(String, (any EvaluationStore) throws -> Void)] = [
+                ("edit", { store in let task = try store.task(data.bigTreeRoot)!; try store.update(edited(task, "edited"), expecting: task.version) }),
+                ("insert", { try $0.insert(try TaskItem(title: "New", createdAt: Dataset.now, updatedAt: Dataset.now)) }),
+                ("complete a tree", { _ = try $0.completeTree(root: data.bigTreeRoot, at: Dataset.now) }),
+                ("search", { _ = try $0.search("quarterly budget", mode: .indexed, limit: 5) }),
+                ("delete a tree", { try $0.deleteTree(root: data.bigTreeRoot) })
+            ]
+            var failures: [String] = []
+            for (name, write) in writes {
+                let store = try type.init(directory: directory, options: StoreOptions())
+                _ = try store.task(data.bigTreeRoot)
+                guard try type.tamper(directory: directory, .harmlessChange) else { return note("not applicable: no way to change the schema separately") }
+                do { try write(store) } catch { failures.append("first \(name): \(String("\(error)".prefix(70)))") }
+            }
+            note("\(writes.count) kinds of first use after a schema change, \(failures.count) refused")
+            try require(failures.isEmpty, failures.joined(separator: " || "))
+        }
+    }
+
+    private static func newerVersion(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        try withDirectory { directory in
+            _ = try filled(type, try Dataset(.typical), in: directory)
+            guard try type.tamper(directory: directory, .newerVersion) else { return note("not applicable") }
+            do { _ = try type.init(directory: directory, options: StoreOptions()) } catch StoreError.newerSchema { return note("An older app refuses to open it") }
+            throw Failed("An older app opened a store from a newer one")
+        }
+    }
+
+    // MARK: Is the file lock a real fix?
+
+    /// Two processes use the lock and two do not, as an extension or older version might.
+    private static func lockBypassed(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        var data = try Dataset(.typical)
+        let index = data.archive.tasks.firstIndex { $0.id == data.bigTreeRoot }!
+        data.archive.tasks[index].notes = "0"
+        try withDirectory { directory in
+            var store: (any EvaluationStore)? = try filled(type, data, in: directory)
+            store = nil
+            let children = try (0..<4).map { number in
+                try Child(["increment", type.name, directory.path, data.bigTreeRoot.uuidString, "250"], environment: number < 2 ? ["EVAL_SWIFTDATA": "file-lock"] : ["EVAL_SWIFTDATA": "", "EVAL_GRDB": ""])
+            }
+            let results = children.map { $0.wait(timeout: 600) }
+            store = try type.init(directory: directory, options: StoreOptions())
+            let final = try store!.task(data.bigTreeRoot)!.value.notes
+            try require(results.allSatisfy(\.succeeded) && final == "1000", "counter \(final) after 1000 confirmed edits")
+            note("counter 1000")
+        }
+    }
+
+    private static func longLivedContext(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        let data = try Dataset(.typical)
+        try withDirectory { directory in
+            _ = try filled(type, data, in: directory)
+            guard let outcome = try type.editThroughLongLivedContext(directory: directory, task: data.bigTreeRoot) else { return note("not applicable: values are copies, and every write checks the version") }
+            note(outcome)
+            try require(!outcome.hasPrefix("LOST"), "An edit was lost although the lock was held")
+        }
+    }
+
     // MARK: R8 and R9
+
+    private static func deleteTree(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
+        let data = try Dataset(.typical)
+        try withDirectory { directory in
+            let store = try filled(type, data, in: directory)
+            var removed: Set<UUID> = [data.bigTreeRoot], size = 0
+            while removed.count != size {
+                size = removed.count
+                removed.formUnion(data.archive.tasks.filter { $0.parentTaskID.map(removed.contains) ?? false }.map(\.id))
+            }
+            var expected = data.archive
+            expected.tasks.removeAll { removed.contains($0.id) }
+            expected.dependencies.removeAll { removed.contains($0.taskID) || removed.contains($0.dependsOnTaskID) }
+            expected.occurrences.removeAll { removed.contains($0.ownerID) }
+            try store.deleteTree(root: data.bigTreeRoot)
+            try requireUnchanged(store, expected, "After deleting a tree")
+            note("\(removed.count) tasks and \(data.archive.dependencies.count - expected.dependencies.count) dependencies removed, everything else kept")
+        }
+    }
 
     private static func deleteRollback(_ type: any EvaluationStore.Type, _ scale: Scale) throws {
         let data = try Dataset(.typical)

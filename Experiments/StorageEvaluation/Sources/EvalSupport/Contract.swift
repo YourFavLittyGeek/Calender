@@ -15,6 +15,10 @@ public enum StoreError: Error, Equatable {
     case notFound(UUID)
     case conflict(id: UUID, expected: Int64, found: Int64?)
     case legacyTimeZoneRequired
+    /// Another process kept the store locked while it opened or migrated it.
+    case initializationTimedOut
+    /// The store was written by a newer version of the app.
+    case newerSchema
 }
 
 public enum SearchMode: String, CaseIterable, Sendable {
@@ -61,6 +65,12 @@ public protocol EvaluationStore: AnyObject {
     /// Checks the hierarchy for cycles, then moves the task.
     func setParent(_ parentID: UUID?, of taskID: UUID, expecting version: Int64) throws
 
+    func insert(_ task: TaskItem) throws
+    /// Checks for duplicates, cycles, and links between a task and its own ancestors, then adds the dependency.
+    func addDependency(_ dependency: TaskDependency) throws
+    /// Permanently deletes a task with its subtree, their dependencies and their occurrence records.
+    func deleteTree(root: UUID) throws
+
     func today(endOfDay: Date, day: LocalDay) throws -> [TaskItem]
     func filter(categoryID: UUID, minimumPriority: Priority, status: TaskStatus, limit: Int) throws -> [TaskItem]
     func projectTree(_ id: UUID) throws -> ProjectTree
@@ -82,12 +92,36 @@ public protocol EvaluationStore: AnyObject {
     func deleteThenRollBack(root: UUID, unrelated: UUID) throws
     /// Tries to store invalid data directly, bypassing application checks, and reports what the database did.
     static func probeConstraints(directory: URL, report: (_ rule: String, _ outcome: String) -> Void) throws
+    static func tamper(directory: URL, _ change: SchemaTamper) throws -> Bool
+    static func editThroughLongLivedContext(directory: URL, task: UUID) throws -> String?
     /// Makes a consistent copy while the store is in use, or returns false if there is no supported way.
     func onlineBackup(to directory: URL) throws -> Bool
 
     /// Creates a schema version 1 store: deadlines and occurrence records are JSON inside their owner.
     /// `raw` replaces those JSON values for the given owners, to plant payloads written by older code.
     static func createVersion1(directory: URL, archive: Archive, rawExceptions: [UUID: String], rawDeadlines: [UUID: String]) throws
+}
+
+public enum SchemaTamper { case harmlessChange, newerVersion }
+
+extension EvaluationStore {
+    /// Changes the schema on a separate raw connection, as another process would. False when there is no way to.
+    public static func tamper(directory: URL, _ change: SchemaTamper) throws -> Bool { false }
+    /// Edits through a context that already held the record before another connection changed it.
+    public static func editThroughLongLivedContext(directory: URL, task: UUID) throws -> String? { nil }
+}
+
+/// A lock between processes, released by the system even if its holder is killed.
+public func withFileLock<T>(_ url: URL, timeout: TimeInterval, _ body: () throws -> T) throws -> T {
+    let file = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    guard file >= 0 else { throw CocoaError(.fileWriteUnknown) }
+    defer { close(file) }
+    let deadline = Date().addingTimeInterval(timeout)
+    while flock(file, LOCK_EX | LOCK_NB) != 0 {
+        if Date() > deadline { throw StoreError.initializationTimedOut }
+        usleep(1_000)
+    }
+    return try body()
 }
 
 /// Deterministic failure injection. Candidates call `hit` at each step inside a unit of work.

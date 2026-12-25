@@ -1,0 +1,23 @@
+candidate	scale	check	result	seconds	detail
+swiftdata	heavy	R1-error-at-every-step	PASS	29.6	201 steps; an error at each left all records unchanged
+swiftdata	heavy	R1-error-during-import	PASS	2.0	
+swiftdata	heavy	R1-disk-write-fails	PASS	5.9	6 of 6 writes failed: Error Domain=NSCocoaErrorDomain Code=256 "The file “store.sqlite” couldn’t be opened." UserInfo={NSSQLiteErrorDomain=4618, NSFilePath=/var/f; Error Domain=NSSQLiteErrorDomain Code=778 "(null)" UserInfo={NSFilePath=/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/eval-F692D45D-11E2-; Error Domain=NSSQLiteErrorDomain Code=778 "(null)" UserInfo={NSSQLiteErrorDomain=778, NSFilePath=/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr000
+swiftdata	heavy	R2-kill-during-writes	PASS	664.2	200 kills, 200 while a write was in progress, 38 of those had already been saved, 113 after at least one confirmed write
+swiftdata	heavy	R2-kill-during-import	PASS	846.4	20 imports: 18 left nothing, 2 complete, 0 partial
+swiftdata	heavy	R3-migrate-three-versions	PASS	76.6	53166 records accounted for in 66.4 s, peak memory 380 MB
+swiftdata	heavy	R3-migrate-legacy-payloads	PASS	9.9	Without a time zone: SwiftDataError(_error: SwiftData.SwiftDataError._Error.loadIssueModelContainer, _explanation: nil) | Then migrated with New York as the original zone on devices in 7 zones; days kept, clock changes included
+swiftdata	heavy	R4-error-during-migration	PASS	325.0	4 interruptions, all recovered with 53166 records
+swiftdata	heavy	R4-kill-at-migration-steps	PASS	323.8	4 interruptions, all recovered with 53166 records
+swiftdata	heavy	R4-kill-migration-at-random	FAIL	1800.1	timed out: CoreData: debug: PostSaveMaintenance: fileSize 19693632 greater than prune threshold / CoreData: annotation: PostSaveMaintenance: wal_checkpoint(TRUNCATE)  / CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 0 checkpointed: 0 / CoreData: debug: PostSaveMaintenance: fileSize 19673032 greater than prune threshold / CoreData: annotation: PostSaveMaintenance: wal_checkpoint(TRUNCATE)  / CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 0 checkpointed: 0
+swiftdata	heavy	R5-export-import-export	PASS	186.2	53166 records, 16 MB, identical bytes
+swiftdata	heavy	R6-import-invalid-records	PASS	1.5	3266 read, 3247 stored, 19 set aside in 14 kinds
+swiftdata	heavy	R7-conflict-two-connections	PASS	0.9	Conflict reported: expected version 1, found 2
+swiftdata	heavy	R7-conflict-inside-write	FAIL	0.9	first saved, second saved, stored "first" at version 2 | 2 of two conflicting writes reported success
+swiftdata	heavy	R7-four-processes	FAIL	2.2	conflicts 78 | conflicts 59 | conflicts 69 | conflicts 68 | counter 377 of 1000, version 378 | Confirmed edits were lost: counter 377 after 1000 confirmed edits
+swiftdata	heavy	R7-cycle-from-two-connections	FAIL	1.3	2 saved, refused: [] | 2 writes reported success
+swiftdata	heavy	R8-delete-rollback-save	FAIL	0.9	crashed with signal 5: SwiftData/ModelSnapshot.swift:46: Fatal error: A ModelSnapshot must be initialized with a known-keys dictionary
+swiftdata	heavy	R9-old-payloads	PASS	0.1	Refused without a time zone; stored with one; old end and completions kept as written
+swiftdata	heavy	R9-time-zones	PASS	0.5	Same local days in 7 zones, across both clock changes
+swiftdata	heavy	S1-search-equivalence	PASS	106.3	baseline: 2379 2372 2400 2413 3560 2412 2389 6698 2447 0 | folded: 2379 2372 2400 2413 3560 2412 2389 6698 2447 0 | indexed: not available
+swiftdata	heavy	I1-database-constraints	PASS	9.7	Second record for one occurrence: ACCEPTED, record count unchanged | Duplicate dependency: ACCEPTED, record count unchanged | Blank task title: rejected: emptyTitle | Task as its own parent: rejected: selfParent(taskID: 00064725-C2EA-4790-AE62-9E3BEB5F8167) | Duplicate task identifier: ACCEPTED, record count unchanged | Task in a missing project: a link cannot dangle, but the copied identifier next to it is unchecked | Task under a missing parent: a link cannot dangle, but the copied identifier next to it is unchecked | Parent cycle across two tasks: ACCEPTED, record count unchanged | Deleting a project that has tasks: ACCEPTED, -1 records
+swiftdata	heavy	X1-backup-while-writing	FAIL	1.8	No supported way to copy an open store

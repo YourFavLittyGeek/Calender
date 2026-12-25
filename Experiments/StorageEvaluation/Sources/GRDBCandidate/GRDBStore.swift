@@ -8,9 +8,34 @@ public final class GRDBStore: EvaluationStore {
     public static let databaseFile = "store.sqlite"
     private let pool: DatabasePool
 
+    /// Parts of the opening design that can be turned off with `EVAL_GRDB`, to show what each one does.
+    private enum Without {
+        private static let chosen = Set((ProcessInfo.processInfo.environment["EVAL_GRDB"] ?? "").split(separator: ",").map(String.init))
+        static let initializationLock = chosen.contains("no-lock")
+        static let schemaRefresh = chosen.contains("no-refresh")
+    }
+
+    /// One process at a time opens the file, switches it to WAL and migrates it. The rest wait, then find it ready.
     public init(directory: URL, options: StoreOptions) throws {
-        pool = try Self.open(directory, options)
-        try Migrations.migrator(legacyTimeZone: options.legacyTimeZone).migrate(pool)
+        func ready() throws -> DatabasePool {
+            let pool = try Self.open(directory, options)
+            let migrator = Migrations.migrator(legacyTimeZone: options.legacyTimeZone)
+            if try pool.read(migrator.hasBeenSuperseded) { throw StoreError.newerSchema }
+            try migrator.migrate(pool)
+            return pool
+        }
+        pool = try Without.initializationLock
+            ? ready() : withFileLock(directory.appendingPathComponent("open.lock"), timeout: max(30, options.busyTimeout), ready)
+    }
+
+    /// Every write goes through here. It first reads an ordinary table, so SQLite reloads the schema if another
+    /// connection changed it. The write lock is already held, so the schema cannot change again before the end.
+    /// SQLite before 3.54.1 can otherwise lose track of its tables while it connects the full-text index.
+    private func write<T>(_ body: (Database) throws -> T) throws -> T {
+        try pool.write { db in
+            if !Without.schemaRefresh { _ = try Int.fetchOne(db.cachedStatement(sql: "SELECT 1 FROM project LIMIT 1")) }
+            return try body(db)
+        }
     }
 
     private static func open(_ directory: URL, _ options: StoreOptions = StoreOptions()) throws -> DatabasePool {
@@ -127,7 +152,7 @@ public final class GRDBStore: EvaluationStore {
     @discardableResult
     public func update(_ task: TaskItem, expecting version: Int64) throws -> Int64 {
         try task.validate()
-        return try pool.write { db in
+        return try write { db in
             try Failpoint.hit("before-write")
             try Self.versionedUpdate(db, TaskRow(task), expecting: version)
             try Self.replaceOccurrences(db, of: task)
@@ -136,7 +161,7 @@ public final class GRDBStore: EvaluationStore {
     }
 
     public func setParent(_ parentID: UUID?, of taskID: UUID, expecting version: Int64) throws {
-        try pool.write { db in
+        try write { db in
             if let parentID {
                 let isCycle = try Bool.fetchOne(db, sql: """
                     WITH RECURSIVE ancestor(id) AS (
@@ -144,11 +169,55 @@ public final class GRDBStore: EvaluationStore {
                     SELECT EXISTS (SELECT 1 FROM ancestor WHERE id = :task)
                     """, arguments: ["parent": parentID, "task": taskID])!
                 if isCycle { throw DomainError.parentCycle(taskID: taskID, parentID: parentID) }
+                // A task may not depend on, or be needed by, a task it would then sit under.
+                let joined = try GRDB.Row.fetchOne(db, sql: """
+                    WITH RECURSIVE above(id) AS (
+                        SELECT :parent UNION SELECT t.parentTaskID FROM task t JOIN above a ON t.id = a.id WHERE t.parentTaskID IS NOT NULL),
+                    below(id) AS (SELECT :task UNION SELECT t.id FROM task t JOIN below b ON t.parentTaskID = b.id)
+                    SELECT taskID, dependsOnTaskID FROM taskDependency
+                    WHERE taskID IN (SELECT id FROM below) AND dependsOnTaskID IN (SELECT id FROM above)
+                        OR dependsOnTaskID IN (SELECT id FROM below) AND taskID IN (SELECT id FROM above)
+                    """, arguments: ["parent": parentID, "task": taskID])
+                if let joined { throw DomainError.dependencyWithinHierarchy(taskID: joined["taskID"], dependsOnTaskID: joined["dependsOnTaskID"]) }
             }
             try Failpoint.hit("before-write")
             try db.execute(sql: "UPDATE task SET parentTaskID = ?, version = version + 1 WHERE id = ? AND version = ?", arguments: [parentID, taskID, version])
             if db.changesCount == 0 { throw StoreError.conflict(id: taskID, expected: version, found: nil) }
         }
+    }
+
+    public func insert(_ task: TaskItem) throws {
+        try task.validate()
+        try write { db in
+            try TaskRow(task).insert(db)
+            try Self.replaceOccurrences(db, of: task)
+        }
+    }
+
+    public func addDependency(_ dependency: TaskDependency) throws {
+        let (from, to) = (dependency.taskID, dependency.dependsOnTaskID)
+        try write { db in
+            let isCycle = try Bool.fetchOne(db, sql: """
+                WITH RECURSIVE needed(id) AS (
+                    SELECT :to UNION SELECT d.dependsOnTaskID FROM taskDependency d JOIN needed n ON d.taskID = n.id)
+                SELECT EXISTS (SELECT 1 FROM needed WHERE id = :from)
+                """, arguments: ["to": to, "from": from])!
+            if isCycle { throw DomainError.dependencyCycle(from: from, to: to) }
+            for (task, other) in [(from, to), (to, from)] {
+                let isAncestor = try Bool.fetchOne(db, sql: """
+                    WITH RECURSIVE ancestor(id) AS (
+                        SELECT parentTaskID FROM task WHERE id = :task UNION SELECT t.parentTaskID FROM task t JOIN ancestor a ON t.id = a.id)
+                    SELECT EXISTS (SELECT 1 FROM ancestor WHERE id = :other)
+                    """, arguments: ["task": task, "other": other])!
+                if isAncestor { throw DomainError.dependencyWithinHierarchy(taskID: from, dependsOnTaskID: to) }
+            }
+            try Failpoint.hit("before-write")
+            try DependencyRow(dependency).insert(db)
+        }
+    }
+
+    public func deleteTree(root: UUID) throws {
+        try write { db in try db.execute(sql: "DELETE FROM task WHERE id = ?", arguments: [root]) }
     }
 
     private static let subtree = """
@@ -158,7 +227,7 @@ public final class GRDBStore: EvaluationStore {
         """
 
     private func changeTree(root: UUID, _ change: (inout TaskItem) -> Bool) throws -> Int {
-        try pool.write { db in
+        try write { db in
             let rows = try TaskRow.fetchAll(db, sql: Self.subtree, arguments: [root])
             var changed = 0
             for (row, item) in zip(rows, try Self.domain(db, rows)) {
@@ -186,7 +255,7 @@ public final class GRDBStore: EvaluationStore {
     }
 
     public func writeGeneration(_ generation: Int, project: UUID) throws {
-        try pool.write { db in
+        try write { db in
             let text = "gen \(generation)"
             try db.execute(sql: "UPDATE project SET summary = ?, version = version + 1 WHERE id = ?", arguments: [text, project])
             for row in try TaskRow.filter(Column("projectID") == project).fetchAll(db) {
@@ -208,7 +277,7 @@ public final class GRDBStore: EvaluationStore {
 
     public func importArchive(_ archive: Archive) throws {
         let archive = archive.canonical()
-        try pool.write { db in
+        try write { db in
             // Parents may follow their children in the file; references are checked when the transaction commits.
             try db.execute(sql: "PRAGMA defer_foreign_keys = ON")
             for item in archive.categories { try CategoryRow(item).insert(db) }
@@ -245,6 +314,22 @@ public final class GRDBStore: EvaluationStore {
     }
 
     // MARK: Probes
+
+    /// The system's SQLite, which SwiftData uses as well.
+    public static func sqliteVersion() throws -> String {
+        try DatabaseQueue().read { db in try String.fetchOne(db, sql: "SELECT sqlite_version() || ' ' || sqlite_source_id()")! }
+    }
+
+    public static func tamper(directory: URL, _ change: SchemaTamper) throws -> Bool {
+        let other = try DatabaseQueue(path: directory.appendingPathComponent(databaseFile).path)
+        try other.write { db in
+            switch change {
+            case .harmlessChange: try db.execute(sql: "CREATE TABLE unrelated (x); DROP TABLE unrelated;")
+            case .newerVersion: try db.execute(sql: "INSERT INTO grdb_migrations VALUES ('v99')")
+            }
+        }
+        return true
+    }
 
     public func deleteThenRollBack(root: UUID, unrelated: UUID) throws {
         try pool.writeInTransaction { db in

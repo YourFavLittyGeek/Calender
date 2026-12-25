@@ -47,18 +47,51 @@ enum Bench {
             else { try add(name, "warm", times, memory) }
             if !result.succeeded { print("\(type.name) \(name): \(result.summary) after \(times.count) runs") }
         }
+        if only.map("B10-concurrent-edits".hasPrefix) ?? true { try concurrentEdits(type, storeURL, data.bigTreeRoot, add) }
+        // Emptying the disk cache needs administrator rights, so only the runner script turns it on.
+        let purges = ProcessInfo.processInfo.environment["EVAL_PURGE"] == "1"
+        let coldState = purges ? "new process, empty disk cache" : "new process"
         for name in coldBenchmarks where only.map(name.hasPrefix) ?? true {
             var opens: [Double] = [], queries: [Double] = [], memory = 0.0
             for _ in 0..<30 {
+                if purges { try emptyDiskCache() }
                 let result = try Child.run(["cold", type.name, storeURL.path, name, factsURL.path])
                 guard result.succeeded else { print("cold \(name): \(result.summary) \(result.output.prefix(1_200))"); break }
                 opens += result.lines.filter { $0.hasPrefix("open ") }.compactMap { Double($0.dropFirst(5)) }
                 queries += result.lines.filter { $0.hasPrefix("ms ") }.compactMap { Double($0.dropFirst(3)) }
                 memory = max(memory, result.lines.last { $0.hasPrefix("mb ") }.flatMap { Double($0.dropFirst(3)) } ?? 0)
             }
-            if name == coldBenchmarks[0], !opens.isEmpty { try add("B8-open", "new process", opens, memory) }
-            if !queries.isEmpty { try add(name, "new process", queries, memory) }
+            if name == coldBenchmarks[0], !opens.isEmpty { try add("B8-open", coldState, opens, memory) }
+            if !queries.isEmpty { try add(name, coldState, queries, memory) }
         }
+    }
+
+    private static func emptyDiskCache() throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+        process.arguments = ["-n", "/usr/sbin/purge"]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw Failed("Could not empty the disk cache") }
+    }
+
+    /// Four processes each make 250 confirmed edits to one task. The time includes starting them.
+    private static func concurrentEdits(_ type: any EvaluationStore.Type, _ original: URL, _ task: UUID, _ add: (String, String, [Double], Double) throws -> Void) throws {
+        var times: [Double] = [], lost: [Double] = []
+        for _ in 0..<5 {
+            let directory = try copyDirectory(original)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            var succeeded = false
+            times.append(try milliseconds {
+                let children = try (0..<4).map { _ in try Child(["increment", type.name, directory.path, task.uuidString, "250"]) }
+                succeeded = children.map { $0.wait(timeout: 600) }.allSatisfy(\.succeeded)
+            })
+            try require(succeeded, "A writer failed")
+            let kept = Int(try type.init(directory: directory, options: StoreOptions()).task(task)!.value.notes) ?? 0
+            lost.append(Double(1_000 - kept))
+        }
+        try add("B10-concurrent-edits", "4 processes", times, 0)
+        try add("B10-lost-edits-count", "4 processes", lost, 0)
     }
 
     static let endOfDay = Dataset.today.adding(days: 1).start(in: TimeZone(identifier: "UTC")!)

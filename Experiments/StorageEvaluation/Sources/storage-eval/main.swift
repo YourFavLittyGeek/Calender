@@ -26,6 +26,7 @@ do {
     case "bench": try Bench.run(candidateName: arguments[1], scale: Scale(rawValue: arguments[2])!, output: URL(fileURLWithPath: arguments[3]), only: arguments.count > 4 ? arguments[4] : nil)
     case "reliability":
         try Reliability.run(candidateName: arguments[1], scale: Scale(rawValue: arguments[2])!, output: URL(fileURLWithPath: arguments[3]), only: arguments.count > 4 ? arguments[4] : nil)
+    case "versions": print("SQLite used by both candidates: \(try GRDBStore.sqliteVersion())")
     case "child":
         let store = candidate(arguments[2])
         switch arguments[1] {

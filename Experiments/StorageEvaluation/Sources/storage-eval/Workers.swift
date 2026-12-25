@@ -12,6 +12,7 @@ enum Workers {
         case "migrate": try migrate(type, directory, failpoint: arguments[1], count: Int(arguments[2])!, kill: arguments[3] == "kill")
         case "create-v1": try createVersion1(type, directory, scale: Scale(rawValue: arguments[1])!, legacy: arguments[2] == "legacy")
         case "increment": try increment(type, directory, task: UUID(uuidString: arguments[1])!, times: Int(arguments[2])!)
+        case "race": try race(type, directory, gate: arguments[1], number: Int(arguments[2])!, task: UUID(uuidString: arguments[3]), times: Int(arguments[4])!)
         case "integrity": print(try type.init(directory: directory, options: StoreOptions()).exportArchive().recordCount)
         case "migrate-legacy": try Reliability.migrateLegacyOnDevice(type, directory)
         case "zones": try zones(type, directory)
@@ -80,6 +81,24 @@ enum Workers {
         }
         print("conflicts \(conflicts)")
         for (error, count) in otherErrors { print("error \(count) \(error)") }
+    }
+
+    /// Waits at a gate, so that all processes open the store at the same moment, and writes at once.
+    /// Retries conflicts only. Anything else ends the process with an error.
+    private static func race(_ type: any EvaluationStore.Type, _ directory: URL, gate: String, number: Int, task: UUID?, times: Int) throws {
+        print("waiting")
+        while !FileManager.default.fileExists(atPath: gate) { usleep(200) }
+        let store = try type.init(directory: directory, options: StoreOptions(busyTimeout: 60))
+        print("opened")
+        let id = task ?? UUID(uuidString: String(format: "00000000-0000-4000-8000-%012X", number))!
+        if task == nil { try store.insert(try TaskItem(id: id, title: "Process \(number)", notes: "0", createdAt: Dataset.now, updatedAt: Dataset.now)) }
+        var done = 0, conflicts = 0
+        while done < times {
+            guard var current = try store.task(id) else { throw StoreError.notFound(id) }
+            current.value.notes = String((Int(current.value.notes) ?? 0) + 1)
+            do { try store.update(current.value, expecting: current.version); done += 1 } catch StoreError.conflict { conflicts += 1 }
+        }
+        print("done \(done) conflicts \(conflicts)")
     }
 
     /// Prints what the stored recurrence fixtures mean on a device in this process's time zone.
