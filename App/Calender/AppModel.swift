@@ -124,6 +124,8 @@ final class AppModel {
         // So a widget completion can apply at once while the app
         // process is alive (Darwin nudge; see WidgetSnapshot.swift).
         WidgetSnapshotWriter.shared.attach(self)
+        // So a watch command can drain at once while alive.
+        WatchSyncManager.shared.attach(self)
         do {
             let (store, backups, data, copies) = try await Self.openFiles()
             (self.store, self.backups) = (store, backups)

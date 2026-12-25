@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Watch complications (WidgetKit). WKAppBundleIdentifier ties
+     the extension to the watch app; generated keys merge in from
+     the target's build settings. -->
+<plist version="1.0">
+<dict>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.widgetkit-extension</string>
+	</dict>
+	<key>WKAppBundleIdentifier</key>
+	<string>com.yourfavlittygeek.calender.watchkitapp</string>
+</dict>
+</plist>

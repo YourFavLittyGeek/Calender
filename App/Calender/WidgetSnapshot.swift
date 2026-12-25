@@ -71,6 +71,8 @@ final class WidgetSnapshotWriter {
             if previous == snapshot { return }
         }
         WidgetSharedStore.snapshot = snapshot
+        // The watch draws a subset of this same snapshot.
+        WatchSyncManager.shared.send(snapshot)
         WidgetCenter.shared.reloadAllTimelines()
         // Control Center tiles read the same snapshot.
         WidgetCenter.shared.reloadAllControls()

@@ -34,7 +34,7 @@ import Foundation
 /// One task waiting to be created by the app.
 struct PendingCapture: Codable, Equatable, Sendable, Identifiable {
     enum Source: String, Codable, Sendable {
-        case shortcut, share
+        case shortcut, share, watch
     }
 
     var id: String

@@ -701,10 +701,21 @@ struct SettingsView: View {
                 )
             }
             .accessibilityIdentifier("settings-share")
+            LabeledContent {
+                Text("Next · Desk · Shelf")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+            } label: {
+                SettingsRowLabel(
+                    title: "Watch",
+                    systemImage: "applewatch", tint: .orange
+                )
+            }
+            .accessibilityIdentifier("settings-watch")
         } header: {
             Text("Shortcuts").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
         } footer: {
-            Text("Say a phrase to Siri, or use the same actions in the Shortcuts app. Add Task understands quick-capture text (@Area, #Project, dates); Complete and Schedule act on today's next task, the one the widget shows first, and Undo is in History. What's Left respects Hide task titles. Control Center tiles tap to run — add Capture, Today and Focus from Control Center's edit mode. Sharing text or a link to Calender queues it as a task, link in the notes, created when Calender next opens.")
+            Text("Say a phrase to Siri, or use the same actions in the Shortcuts app. Add Task understands quick-capture text (@Area, #Project, dates); Complete and Schedule act on today's next task, the one the widget shows first, and Undo is in History. What's Left respects Hide task titles. Control Center tiles tap to run — add Capture, Today and Focus from Control Center's edit mode. Sharing text or a link to Calender queues it as a task, link in the notes, created when Calender next opens. On Apple Watch, swipe the next task right to complete or left for tomorrow, dictate a capture, and tap the ring, Focus or Capture complications to open the matching page.")
         }
     }
 
