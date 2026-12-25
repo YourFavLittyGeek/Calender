@@ -11,7 +11,8 @@ let package = Package(
         .library(name: "Domain", targets: ["Domain"]),
         .library(name: "RecurrenceEngine", targets: ["RecurrenceEngine"]),
         .library(name: "SchedulingEngine", targets: ["SchedulingEngine"]),
-        .library(name: "Application", targets: ["Application"])
+        .library(name: "Application", targets: ["Application"]),
+        .library(name: "InMemoryStore", targets: ["InMemoryStore"])
     ],
     targets: [
         .target(
@@ -30,6 +31,11 @@ let package = Package(
             name: "Application",
             dependencies: ["Domain", "RecurrenceEngine", "SchedulingEngine"]
         ),
+        // For tests and previews only. It forgets everything when the app closes.
+        .target(
+            name: "InMemoryStore",
+            dependencies: ["Domain", "Application"]
+        ),
         .testTarget(
             name: "DomainTests",
             dependencies: ["Domain"]
@@ -41,6 +47,10 @@ let package = Package(
         .testTarget(
             name: "SchedulingEngineTests",
             dependencies: ["Domain", "RecurrenceEngine", "SchedulingEngine"]
+        ),
+        .testTarget(
+            name: "ApplicationTests",
+            dependencies: ["Domain", "RecurrenceEngine", "SchedulingEngine", "Application", "InMemoryStore"]
         )
     ]
 )

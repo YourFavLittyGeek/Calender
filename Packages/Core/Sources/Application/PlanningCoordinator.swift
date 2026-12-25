@@ -3,31 +3,6 @@ import Domain
 import RecurrenceEngine
 import SchedulingEngine
 
-/// Repository boundary for tasks. The storage engine is not decided yet.
-public protocol TaskRepositoryProtocol: Sendable {
-    func fetchTasks() async throws -> [TaskItem]
-    func saveTask(_ task: TaskItem) async throws
-}
-
-/// Repository boundary for projects and milestones.
-public protocol ProjectRepositoryProtocol: Sendable {
-    func fetchProjects() async throws -> [Project]
-    func fetchMilestones(for projectID: UUID) async throws -> [Milestone]
-    func saveProject(_ project: Project) async throws
-}
-
-/// Repository boundary for routines.
-public protocol RoutineRepositoryProtocol: Sendable {
-    func fetchRoutines() async throws -> [Routine]
-    func saveRoutine(_ routine: Routine) async throws
-}
-
-/// Repository boundary for lightweight activity history entries.
-public protocol ActivityLogRepositoryProtocol: Sendable {
-    func append(_ entry: ActivityLogEntry) async throws
-    func entries(for entityID: UUID) async throws -> [ActivityLogEntry]
-}
-
 /// Coordinates non-destructive scheduling suggestions that always require user approval before saving.
 public struct PlanningCoordinator: Sendable {
     private let schedulingEngine: SchedulingEngine
@@ -60,12 +35,25 @@ public struct PlanningCoordinator: Sendable {
         )
     }
 
+    /// - Parameter movedBlockID: The block being moved, which must not conflict with itself.
     public func evaluateConflicts(
         for proposed: DateInterval,
         events: [CalendarEventSnapshot],
-        workBlocks: [ScheduledWorkBlock]
+        workBlocks: [ScheduledWorkBlock],
+        moving movedBlockID: UUID? = nil
     ) throws -> [ScheduleConflict] {
-        try schedulingEngine.conflicts(for: proposed, events: events, workBlocks: workBlocks)
+        try schedulingEngine.conflicts(for: proposed, events: events, workBlocks: workBlocks.filter { $0.id != movedBlockID })
+    }
+
+    /// The change that turns a suggested time into a work block. Apply it only after the user chose this time.
+    /// Neither the planned day nor the deadline changes.
+    public func accept(_ slot: SuggestedSlot, for task: TaskItem, at date: Date) throws -> ChangeSet {
+        let block = try ScheduledWorkBlock(
+            taskID: task.id, projectID: task.projectID, title: task.title,
+            startDate: slot.interval.start, endDate: slot.interval.end,
+            source: .suggestedApproved, createdAt: date, updatedAt: date
+        )
+        return ChangeSet(action: "workBlockAdded", edits: [.create(block)], at: date)
     }
 
     public func routineOccurrences(
