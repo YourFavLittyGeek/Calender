@@ -85,6 +85,9 @@ public enum DomainError: Error, Equatable, Sendable {
     case invalidColor(String)
     /// A reminder needs either a time or an offset, not both.
     case invalidReminderTime
+    case focusNotRunning(id: UUID)
+    case focusNotPaused(id: UUID)
+    case focusFinished(id: UUID)
 }
 
 /// Priority levels supported for tasks.

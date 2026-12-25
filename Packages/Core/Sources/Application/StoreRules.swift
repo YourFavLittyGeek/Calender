@@ -6,13 +6,14 @@ public protocol StoreTransaction {
     func current(_ id: RecordID) throws -> Versioned<Record>?
     /// Records that name `id` in `Record.references`.
     func referrers(to id: RecordID) throws -> Set<RecordID>
-    /// The last change of a record, also of one that no longer exists.
-    func lastEntry(changing id: RecordID) throws -> UUID?
+    /// The last `RecordChange.stateAfter` of a record, also of one that no longer exists.
+    func state(of id: RecordID) throws -> UUID?
     func hasEntry(_ id: UUID) throws -> Bool
     /// All tasks, also in Archive and Trash. Used only when a parent or a dependency changes.
     func allTasks() throws -> [TaskItem]
     func allDependencies() throws -> [TaskDependency]
     func allWorkingHours() throws -> [WorkingHoursRule]
+    func activeFocusSessions() throws -> [FocusSession]
 }
 
 /// The rules of every `PlanningRepository`, whatever database it uses.
@@ -21,7 +22,10 @@ public protocol StoreTransaction {
 /// remain.
 public enum StoreRules {
     /// Before writing: is every edit based on the present state? Returns what the change set will do.
-    public static func prepare(_ changeSet: ChangeSet, in store: some StoreTransaction) throws -> [RecordChange] {
+    /// - Parameter entry: The entry that `changeSet` undoes, if it is a `reversal`.
+    public static func prepare(
+        _ changeSet: ChangeSet, undoing entry: HistoryEntry? = nil, in store: some StoreTransaction
+    ) throws -> [RecordChange] {
         if try store.hasEntry(changeSet.id) { throw StoreError.alreadyApplied(changeSet.id) }
         guard !changeSet.edits.isEmpty else { throw StoreError.emptyChangeSet }
         var seen: Set<RecordID> = []
@@ -31,7 +35,11 @@ public enum StoreRules {
             guard current?.version == edit.basedOn, current != nil || edit.record != nil else {
                 throw StoreError.changedMeanwhile(edit.id, basedOn: edit.basedOn, current: current?.version)
             }
-            return RecordChange(id: edit.id, before: current?.value, after: edit.record)
+            let undone = entry?.changes.first { $0.id == edit.id }
+            return RecordChange(
+                id: edit.id, before: current?.value, after: edit.record, stateBefore: try store.state(of: edit.id),
+                stateAfter: undone == nil ? changeSet.id : undone?.stateBefore
+            )
         }
     }
 
@@ -49,12 +57,17 @@ public enum StoreRules {
             } else if let referrer = try store.referrers(to: change.id).first {
                 throw StoreError.missingReference(from: referrer, to: change.id)
             }
+            if let after = change.after { try checkTrash(after, before: change.before, in: store) }
             switch change.after {
             case .task(let task): changesTaskLinks = changesTaskLinks || task.parentTaskID != parent(change.before)
             case .dependency: changesTaskLinks = true
             case .workingHours(let rule):
                 if try store.allWorkingHours().filter({ $0.weekday == rule.weekday }).count > 1 {
                     throw StoreError.duplicateWorkingHours(rule.weekday)
+                }
+            case .focusSession(let session) where session.isActive:
+                if let other = try store.activeFocusSessions().first(where: { $0.id != session.id }) {
+                    throw StoreError.secondActiveFocusSession(other.id)
                 }
             default: break
             }
@@ -71,9 +84,33 @@ public enum StoreRules {
         }
     }
 
+    /// Nothing outside Trash belongs to something in it, and a Trash entry lists only things in Trash.
+    private static func checkTrash(_ after: Record, before: Record?, in store: some StoreTransaction) throws {
+        if after.deletedAt == nil {
+            for container in after.containers where try store.current(container)?.value.deletedAt != nil {
+                throw StoreError.belongsToTrash(from: after.id, to: container)
+            }
+            if case .trashEntry(let entry) = after {
+                for member in entry.members where try store.current(member)?.value.deletedAt == nil {
+                    throw StoreError.notInTrash(member)
+                }
+            }
+            if before?.deletedAt != nil, try store.referrers(to: after.id).contains(where: { $0.kind == .trashEntry }) {
+                throw StoreError.notInTrash(after.id)
+            }
+        } else if before?.deletedAt == nil {
+            for referrer in try store.referrers(to: after.id) {
+                guard let record = try store.current(referrer)?.value else { continue }
+                if record.deletedAt == nil, record.containers.contains(after.id) {
+                    throw StoreError.belongsToTrash(from: referrer, to: after.id)
+                }
+            }
+        }
+    }
+
     public static func undoState(of entry: HistoryEntry, in store: some StoreTransaction) throws -> UndoState {
         if entry.changes.contains(where: \.isErased) { return .erased }
-        return try entry.changes.allSatisfy { try store.lastEntry(changing: $0.id) == entry.id } ? .available : .changedSince
+        return try entry.changes.allSatisfy { try store.state(of: $0.id) == $0.stateAfter } ? .available : .changedSince
     }
 
     /// The change set that undoes `entry`.
@@ -86,13 +123,33 @@ public enum StoreRules {
         return ChangeSet(action: entry.action, edits: edits, by: .user, at: date)
     }
 
-    /// The change set that deletes things in Trash for good. Afterwards, their history must be erased.
+    /// The change set that deletes things in Trash for good. Afterwards, the history of every record it removes must be
+    /// erased.
     public static func permanentDeletion(
         of ids: Set<RecordID>, by actor: ActivityActor, at date: Date, in store: some StoreTransaction
     ) throws -> ChangeSet {
-        let edits = try ids.sorted { $0.id.uuidString < $1.id.uuidString }.map { id in
-            guard let current = try store.current(id), current.value.deletedAt != nil else { throw StoreError.notInTrash(id) }
-            return Edit(id: id, record: nil, basedOn: current.version)
+        for id in ids where try store.current(id)?.value.deletedAt == nil { throw StoreError.notInTrash(id) }
+        // First everything that goes, then what loses a link to it.
+        var removed = ids
+        var waiting = Array(ids)
+        var affected: Set<RecordID> = []
+        while let id = waiting.popLast() {
+            for referrer in try store.referrers(to: id) where !removed.contains(referrer) {
+                guard let record = try store.current(referrer)?.value else { continue }
+                if record.unlinked(from: removed, at: date) == nil {
+                    removed.insert(referrer)
+                    waiting.append(referrer)
+                } else {
+                    affected.insert(referrer)
+                }
+            }
+        }
+        let edits = try removed.union(affected).map { id in
+            let current = try store.current(id)
+            return Edit(
+                id: id, record: removed.contains(id) ? nil : current?.value.unlinked(from: removed, at: date),
+                basedOn: current?.version
+            )
         }
         return ChangeSet(action: "deletedPermanently", edits: edits, by: actor, at: date)
     }

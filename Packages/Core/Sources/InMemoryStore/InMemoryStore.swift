@@ -37,14 +37,16 @@ public actor InMemoryStore: PlanningRepository {
     public func undo(_ entryID: UUID, at date: Date) throws -> HistoryEntry {
         try commit { state in
             let entry = try state.entry(entryID)
-            return try state.apply(StoreRules.reversal(of: entry, at: date, in: state), undoes: entry.id)
+            return try state.apply(StoreRules.reversal(of: entry, at: date, in: state), undoing: entry)
         }
     }
 
     @discardableResult
     public func deletePermanently(_ ids: Set<RecordID>, by actor: ActivityActor, at date: Date) throws -> HistoryEntry {
         try commit { state in
-            let entry = try state.apply(StoreRules.permanentDeletion(of: ids, by: actor, at: date, in: state))
+            let deletion = try StoreRules.permanentDeletion(of: ids, by: actor, at: date, in: state)
+            let entry = try state.apply(deletion)
+            let ids = Set(deletion.edits.lazy.filter { $0.record == nil }.map(\.id))
             state.history = state.history.map { $0.erasing(ids) }
             state.proposals = state.proposals.filter { !$0.value.edits.contains { ids.contains($0.id) } }
             return entry.erasing(ids)
@@ -128,20 +130,20 @@ private struct State: StoreTransaction {
     var history: [HistoryEntry] = []
     var proposals: [UUID: Proposal] = [:]
     /// Kept apart from `history`, so that neither removing old entries nor deleting a record brings an undo back.
-    private var lastEntries: [RecordID: UUID] = [:]
+    private var states: [RecordID: UUID] = [:]
     private var applied: Set<UUID> = []
     private var version = 0
 
-    mutating func apply(_ changeSet: ChangeSet, undoes: UUID? = nil) throws -> HistoryEntry {
-        let changes = try StoreRules.prepare(changeSet, in: self)
+    mutating func apply(_ changeSet: ChangeSet, undoing undone: HistoryEntry? = nil) throws -> HistoryEntry {
+        let changes = try StoreRules.prepare(changeSet, undoing: undone, in: self)
         version += 1
         for change in changes {
             records[change.id] = change.after.map { Versioned($0, Version(version)) }
-            lastEntries[change.id] = changeSet.id
+            states[change.id] = change.stateAfter
         }
         try StoreRules.check(changes, in: self)
         applied.insert(changeSet.id)
-        let entry = HistoryEntry(changeSet, version: Version(version), changes: changes, undoes: undoes)
+        let entry = HistoryEntry(changeSet, version: Version(version), changes: changes, undoes: undone?.id)
         history.append(entry)
         return entry
     }
@@ -155,11 +157,12 @@ private struct State: StoreTransaction {
     func referrers(to id: RecordID) -> Set<RecordID> {
         Set(records.values.lazy.filter { $0.value.references.contains(id) }.map(\.value.id))
     }
-    func lastEntry(changing id: RecordID) -> UUID? { lastEntries[id] }
+    func state(of id: RecordID) -> UUID? { states[id] }
     func hasEntry(_ id: UUID) -> Bool { applied.contains(id) }
     func allTasks() -> [TaskItem] { all() }
     func allDependencies() -> [TaskDependency] { all() }
     func allWorkingHours() -> [WorkingHoursRule] { all() }
+    func activeFocusSessions() -> [FocusSession] { all().filter(\.isActive) }
 
     private func all<Value: Storable>() -> [Value] { records.values.compactMap { Value($0.value) } }
 }

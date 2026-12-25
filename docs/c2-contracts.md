@@ -9,7 +9,7 @@ Every change, whether from you, a rule or the assistant, is a **change set**: it
 | Part | What it is for |
 |---|---|
 | `PlanningRepository` | The only way to read and write. The database you choose will stand behind it |
-| `Record`, `RecordID` | The ten kinds of things that are stored |
+| `Record`, `RecordID` | The kinds of things that are stored. [C3](c3-lifecycle.md) adds Trash entries and focus sessions |
 | `ChangeSet`, `Edit` | Create, update or remove, one or many together |
 | `Version` | Notices when something changed since a screen read it |
 | `HistoryEntry` | What, who, when, and the values before and after (D9) |
@@ -26,7 +26,7 @@ Every change, whether from you, a rule or the assistant, is a **change set**: it
 - **A double tap does nothing.** The same change set cannot be applied twice.
 - **No circles** among subtasks or dependencies, even if two changes arrive at once. Things in Trash count, so that restoring one is always possible.
 - **Nothing in use can be removed,** and nothing can refer to something that does not exist.
-- **Undo** returns the exact earlier values. It is refused if anything in it changed since. Undoing adds a row to the history, and that row can be undone too.
+- **Undo** returns the exact earlier values, several steps in a row since C3. It is refused if anything in it changed since. Undoing adds a row to the history, and that row can be undone too.
 - **Deleting permanently** works only for things in Trash. It also erases their values from the history and removes proposals about them.
 - **A proposal** changes nothing by itself. You can approve parts of it. It cannot be approved when it has expired, is outdated or was already decided.
 - **Time** always comes from the caller. Nothing reads the clock or the time zone by itself.

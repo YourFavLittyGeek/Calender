@@ -13,9 +13,12 @@ public enum Record: Equatable, Sendable {
     case event(CalendarEventSnapshot)
     case workingHours(WorkingHoursRule)
     case reminder(Reminder)
+    case focusSession(FocusSession)
+    case trashEntry(TrashEntry)
 
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case category, task, dependency, project, milestone, routine, workBlock, event, workingHours, reminder
+        case category, task, dependency, project, milestone, routine, workBlock, event, workingHours, reminder,
+            focusSession, trashEntry
     }
 }
 
@@ -114,6 +117,8 @@ public extension Record {
         case .event(let value): value
         case .workingHours(let value): value
         case .reminder(let value): value
+        case .focusSession(let value): value
+        case .trashEntry(let value): value
         }
     }
 
@@ -128,7 +133,7 @@ public extension Record {
         case .milestone(let value): value.deletedAt
         case .routine(let value): value.deletedAt
         case .workBlock(let value): value.deletedAt
-        case .dependency, .event, .workingHours, .reminder: nil
+        case .dependency, .event, .workingHours, .reminder, .focusSession, .trashEntry: nil
         }
     }
 
@@ -144,6 +149,8 @@ public extension Record {
         case .event(let value): try value.validate()
         case .workingHours(let value): try value.validate()
         case .reminder(let value): try value.validateForSaving()
+        case .focusSession(let value): try value.validate()
+        case .trashEntry: break
         }
     }
 
@@ -166,6 +173,89 @@ public extension Record {
             case .routine: [RecordID(.routine, value.targetID)]
             case .calendarEvent: [RecordID(.event, value.targetID)]
             }
+        case .focusSession(let value): Set(some(.task, value.taskID))
+        case .trashEntry(let value): value.members
+        }
+    }
+
+    /// The tasks and projects that this belongs to. It cannot stay outside Trash while one of them is in it.
+    var containers: Set<RecordID> {
+        switch self {
+        case .task, .milestone, .workBlock: references.filter { $0.kind == .task || $0.kind == .project }
+        default: []
+        }
+    }
+
+    /// Nil for kinds without a Trash.
+    internal func trashed(at date: Date) -> Record? {
+        // A second deletion would lose the first date.
+        deletedAt == nil ? settingDeletion(date, at: date) : nil
+    }
+
+    /// Without its links to `containers`, if these stay in Trash. Nil if it cannot exist without them.
+    internal func restored(outside containers: Set<RecordID>, at date: Date) -> Record? {
+        unlinked(from: containers, at: date)?.settingDeletion(nil, at: date)
+    }
+
+    private func settingDeletion(_ deletedAt: Date?, at date: Date) -> Record? {
+        switch self {
+        case .category(var value): value.deletedAt = deletedAt; value.updatedAt = date; return .category(value)
+        case .task(var value): value.deletedAt = deletedAt; value.updatedAt = date; return .task(value)
+        case .project(var value): value.deletedAt = deletedAt; value.updatedAt = date; return .project(value)
+        case .milestone(var value): value.deletedAt = deletedAt; value.updatedAt = date; return .milestone(value)
+        case .routine(var value): value.deletedAt = deletedAt; value.updatedAt = date; return .routine(value)
+        case .workBlock(var value): value.deletedAt = deletedAt; value.updatedAt = date; return .workBlock(value)
+        case .dependency, .event, .workingHours, .reminder, .focusSession, .trashEntry: return nil
+        }
+    }
+
+    internal func touched(at date: Date) -> Record {
+        switch self {
+        case .category(var value): value.updatedAt = date; return .category(value)
+        case .task(var value): value.updatedAt = date; return .task(value)
+        case .project(var value): value.updatedAt = date; return .project(value)
+        case .milestone(var value): value.updatedAt = date; return .milestone(value)
+        case .routine(var value): value.updatedAt = date; return .routine(value)
+        case .workBlock(var value): value.updatedAt = date; return .workBlock(value)
+        case .reminder(var value): value.updatedAt = date; return .reminder(value)
+        case .dependency, .event, .workingHours, .focusSession, .trashEntry: return self
+        }
+    }
+
+    /// What is left once `ids` are gone. Nil if it makes no sense without them.
+    internal func unlinked(from ids: Set<RecordID>, at date: Date) -> Record? {
+        guard !references.isDisjoint(with: ids) else { return self }
+        func keep(_ kind: Kind, _ id: UUID?) -> UUID? { id.flatMap { ids.contains(RecordID(kind, $0)) ? nil : $0 } }
+        switch self {
+        case .task(var value):
+            value.categoryID = keep(.category, value.categoryID)
+            value.projectID = keep(.project, value.projectID)
+            value.parentTaskID = keep(.task, value.parentTaskID)
+            value.updatedAt = date
+            return .task(value)
+        case .project(var value):
+            value.categoryID = keep(.category, value.categoryID)
+            value.updatedAt = date
+            return .project(value)
+        case .routine(var value):
+            value.categoryID = keep(.category, value.categoryID)
+            value.updatedAt = date
+            return .routine(value)
+        case .workBlock(var value):
+            value.taskID = keep(.task, value.taskID)
+            value.projectID = keep(.project, value.projectID)
+            value.linkedCalendarEventID = keep(.event, value.linkedCalendarEventID)
+            value.updatedAt = date
+            return .workBlock(value)
+        case .focusSession(var value):
+            value.taskID = keep(.task, value.taskID)
+            return .focusSession(value)
+        case .trashEntry(var value):
+            value.members.subtract(ids)
+            value.roots.subtract(ids)
+            return value.members.isEmpty ? nil : .trashEntry(value)
+        case .milestone, .dependency, .reminder: return nil
+        case .category, .event, .workingHours: return self
         }
     }
 }
