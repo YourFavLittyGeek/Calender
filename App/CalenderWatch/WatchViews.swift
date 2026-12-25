@@ -1,0 +1,621 @@
+import SwiftUI
+import WatchKit
+
+// MARK: - Watch pages
+//
+// Three pages, vertical swipe between them (the watch's own page
+// gesture), everything compact on one screen, no scrolling:
+//
+// - Next: the next task. Swipe right completes, swipe left
+//   schedules tomorrow — automatic on release, soft tint wash,
+//   one light outline icon, nothing revealed to press, exactly
+//   the phone's four-swipe look at wrist scale (44pt threshold).
+//   Tap opens the same actions as a menu (the visible
+//   alternative); VoiceOver carries them too. Below: Focus tap
+//   row (start, or pause/resume with the real timer) and a mic
+//   capture button — buttons, so they tap.
+// - Desk: FRI / 25 / DEC like the desk page and notification B,
+//   progress ring below with % centred inside it. Date is always
+//   today's; counts only when the snapshot is fresh.
+// - Shelf: mini spines, height by open count, count pill, full
+//   vertical name (HEALTH fits), icon at the foot, shelf line.
+//
+// Stale or absent snapshot: honest empty states, no yesterday
+// counts, no swipe on a task that may already be done.
+
+enum WatchPage: Hashable {
+    case next, desk, shelf
+}
+
+struct WatchRootView: View {
+    @Environment(WatchStore.self) private var store
+    @State private var page: WatchPage = .next
+    @State private var capturing = false
+
+    var body: some View {
+        TabView(selection: $page) {
+            NextPage(capturing: $capturing)
+                .tag(WatchPage.next)
+            DeskPage()
+                .tag(WatchPage.desk)
+            ShelfPage()
+                .tag(WatchPage.shelf)
+        }
+        .tabViewStyle(.verticalPage)
+        .sheet(isPresented: $capturing) {
+            CaptureSheet()
+        }
+        .onOpenURL { url in
+            switch url.host {
+            case "desk": page = .desk
+            case "focus": page = .next
+            case "capture":
+                page = .next
+                capturing = true
+            default: page = .next
+            }
+        }
+    }
+}
+
+// MARK: Shared bits
+
+extension Color {
+    init(watchHex hex: String?) {
+        if let c = WatchColor.components(of: hex) {
+            self.init(red: c.red, green: c.green, blue: c.blue)
+        } else {
+            self.init(white: 0.55)
+        }
+    }
+
+    static func ink(on hex: String?) -> Color {
+        WatchColor.prefersDarkInk(on: hex)
+            ? Color(red: 0.10, green: 0.09, blue: 0.07) : .white
+    }
+
+    static let watchRed = Color(red: 0.85, green: 0.23, blue: 0.20)
+    static let watchGreen = Color(red: 0.20, green: 0.78, blue: 0.35)
+    static let watchIndigo = Color(red: 0.35, green: 0.38, blue: 0.95)
+    static let watchAmber = Color(red: 0.95, green: 0.62, blue: 0.15)
+}
+
+/// Tracked caps centred on their axis: tracking adds trailing
+/// space, so shift by half of it (the phone's alignment rule).
+struct TrackedCaps: View {
+    let text: String
+    var size: CGFloat = 11
+    var tracking: CGFloat = 2.2
+    var color: Color = .watchRed
+    var mono = false
+
+    var body: some View {
+        Text(text)
+            .font(mono
+                ? .system(size: size, weight: .medium, design: .monospaced)
+                : .system(size: size, weight: .semibold))
+            .tracking(tracking)
+            .foregroundStyle(color)
+            .offset(x: tracking / 2)
+            .lineLimit(1)
+    }
+}
+
+/// Progress ring with the % centred inside its own frame — never
+/// positioned against anything larger (the widget lesson).
+struct WatchRing: View {
+    var fraction: Double
+    var label: String
+    var size: CGFloat = 44
+    var tint: Color = .watchGreen
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.18), lineWidth: 4)
+            Circle()
+                .trim(from: 0, to: max(0, min(1, fraction)))
+                .stroke(
+                    tint,
+                    style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+            Text(label)
+                .font(.system(size: size * 0.30, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label == "✓" ? "All done" : "\(label) done")
+    }
+}
+
+struct StaleNote: View {
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: "iphone")
+                .font(.system(size: 18, weight: .light))
+                .foregroundStyle(.secondary)
+            Text("Open Calender\non iPhone")
+                .font(.system(size: 13, weight: .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: Next
+
+struct NextPage: View {
+    @Environment(WatchStore.self) private var store
+    @Binding var capturing: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if store.isFresh, let snapshot = store.snapshot {
+                if let item = snapshot.nextItem {
+                    SwipeTaskCard(item: item)
+                } else {
+                    doneCard(snapshot)
+                }
+                focusRow(snapshot)
+            } else {
+                Spacer(minLength: 0)
+                StaleNote()
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                if let status = store.status {
+                    Text(status)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                } else if store.isFresh, let snapshot = store.snapshot {
+                    Text("\(snapshot.openCount) left")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Spacer(minLength: 0)
+                Button {
+                    capturing = true
+                } label: {
+                    Image(systemName: "mic")
+                        .font(.system(size: 15, weight: .light))
+                        .frame(width: 36, height: 28)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Capture a task")
+                .accessibilityIdentifier("watch-capture")
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func doneCard(_ snapshot: WatchSnapshot) -> some View {
+        VStack(spacing: 4) {
+            WatchRing(fraction: 1, label: "✓", size: 40)
+            Text(snapshot.totalCount == 0
+                ? "Nothing planned" : "All done")
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 92)
+    }
+
+    @ViewBuilder
+    private func focusRow(_ snapshot: WatchSnapshot) -> some View {
+        let focus = snapshot.focus
+        if focus.isActive {
+            Button {
+                store.toggleFocus()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: focus.isPaused ? "play" : "pause")
+                        .font(.system(size: 13, weight: .light))
+                        .foregroundStyle(Color.watchAmber)
+                    if focus.isPaused {
+                        Text(durationText(focus.pausedRemaining))
+                            .monospacedDigit()
+                    } else if let end = focus.endDate {
+                        Text(timerInterval: Date()...end, countsDown: true)
+                            .monospacedDigit()
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "scope")
+                        .font(.system(size: 13, weight: .light))
+                        .foregroundStyle(.secondary)
+                }
+                .font(.system(size: 14, weight: .medium))
+                .frame(minHeight: 32)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel(focus.isPaused
+                ? "Resume Focus" : "Pause Focus")
+            .accessibilityIdentifier("watch-focus-toggle")
+        } else if focus.nextTaskID != nil {
+            Button {
+                store.startFocus()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 13, weight: .light))
+                        .foregroundStyle(Color.watchAmber)
+                    Text("Focus \(focus.startMinutes)m")
+                        .monospacedDigit()
+                    Spacer(minLength: 0)
+                    Image(systemName: "play")
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundStyle(.secondary)
+                }
+                .font(.system(size: 14, weight: .medium))
+                .frame(minHeight: 32)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Start Focus")
+            .accessibilityIdentifier("watch-focus-start")
+        }
+    }
+
+    private func durationText(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+/// The next task as a swipe card: right completes, left schedules
+/// tomorrow, automatic on release past 44pt. Soft tint wash and
+/// one light outline icon behind the card, parallaxing and
+/// popping at the threshold — the phone's swipe, wrist scale.
+struct SwipeTaskCard: View {
+    @Environment(WatchStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let item: WatchItem
+
+    @State private var offset: CGFloat = 0
+    @State private var axisIsHorizontal: Bool?
+    @State private var crossed = false
+    @State private var menuShown = false
+
+    private static let threshold: CGFloat = 44
+
+    private var action: (symbol: String, tint: Color)? {
+        if offset > 0 { return ("checkmark", .watchGreen) }
+        if offset < 0 { return ("sunrise", .watchIndigo) }
+        return nil
+    }
+
+    var body: some View {
+        ZStack {
+            if let action {
+                let progress = min(1, abs(offset) / Self.threshold)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(action.tint.opacity(0.05 + 0.11 * progress))
+                    .overlay(
+                        alignment: offset > 0 ? .leading : .trailing
+                    ) {
+                        Image(systemName: action.symbol)
+                            .font(.system(size: 20, weight: .light))
+                            .foregroundStyle(action.tint)
+                            .padding(.horizontal, 12)
+                            .scaleEffect(reduceMotion
+                                ? 1 : 0.8 + 0.2 * progress)
+                            .opacity(min(1, progress * 1.4))
+                            .offset(x: offset * 0.10)
+                    }
+                    .accessibilityHidden(true)
+            }
+            card.offset(x: offset)
+        }
+        .contentShape(Rectangle())
+        .gesture(drag)
+        .onTapGesture { menuShown = true }
+        .confirmationDialog(
+            item.title ?? "Task", isPresented: $menuShown,
+            titleVisibility: .visible
+        ) {
+            Button("Complete") { store.complete(item) }
+            Button("Tomorrow") { store.scheduleTomorrow(item) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityHint(
+            "Swipe right to complete, left for tomorrow. Tap for options."
+        )
+        .accessibilityActions {
+            Button("Complete") { store.complete(item) }
+            Button("Tomorrow") { store.scheduleTomorrow(item) }
+        }
+        .accessibilityIdentifier("watch-next-task")
+    }
+
+    private var accessibilityText: String {
+        var text = item.title ?? "Next task"
+        if let time = item.timeText { text += ", \(time)" }
+        if item.isOverdue { text += ", overdue" }
+        return text
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(Color(watchHex: item.colorHex))
+                    .frame(width: 7, height: 7)
+                if let time = item.timeText {
+                    Text(time)
+                        .font(.system(
+                            size: 11, weight: .medium,
+                            design: .monospaced
+                        ))
+                        .foregroundStyle(item.isOverdue
+                            ? Color.watchRed : .secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: item.iconName)
+                    .font(.system(size: 12, weight: .light))
+                    .foregroundStyle(.secondary)
+            }
+            Text(item.title ?? "Task")
+                .font(.system(size: 17, weight: .semibold))
+                .lineLimit(3)
+                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
+        .background(
+            Color.white.opacity(0.10),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                if axisIsHorizontal == nil {
+                    axisIsHorizontal = abs(value.translation.width)
+                        > abs(value.translation.height) * 1.4
+                }
+                guard axisIsHorizontal == true else { return }
+                offset = Self.cardOffset(value.translation.width)
+                let nowCrossed =
+                    abs(value.translation.width) >= Self.threshold
+                if nowCrossed, !crossed {
+                    WKInterfaceDevice.current().play(.click)
+                }
+                crossed = nowCrossed
+            }
+            .onEnded { value in
+                defer {
+                    axisIsHorizontal = nil
+                    crossed = false
+                }
+                let translation = value.translation.width
+                let projected = translation
+                    + (value.predictedEndTranslation.width - translation)
+                    * 0.35
+                withAnimation(reduceMotion
+                    ? .easeOut(duration: 0.18)
+                    : .spring(response: 0.32, dampingFraction: 0.82)) {
+                    offset = 0
+                }
+                guard axisIsHorizontal == true,
+                      projected * translation > 0,
+                      abs(projected) >= Self.threshold
+                else { return }
+                // Automatic on release: nothing revealed to press.
+                if translation > 0 {
+                    WKInterfaceDevice.current().play(.success)
+                    store.complete(item)
+                } else {
+                    WKInterfaceDevice.current().play(.directionUp)
+                    store.scheduleTomorrow(item)
+                }
+            }
+    }
+
+    /// 1:1, then rubber-band past 80pt so the card never leaves
+    /// the screen edge behind.
+    private static func cardOffset(_ translation: CGFloat) -> CGFloat {
+        let limit: CGFloat = 80
+        let magnitude = abs(translation)
+        guard magnitude > limit else { return translation }
+        return (translation > 0 ? 1 : -1)
+            * (limit + (magnitude - limit) * 0.35)
+    }
+}
+
+// MARK: Desk
+
+struct DeskPage: View {
+    @Environment(WatchStore.self) private var store
+
+    var body: some View {
+        let now = Date()
+        VStack(spacing: 2) {
+            TrackedCaps(
+                text: now.formatted(.dateTime.weekday(.abbreviated))
+                    .uppercased()
+            )
+            Text(now.formatted(.dateTime.day()))
+                .font(.custom("Didot-Bold", size: 54))
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(height: 58)
+            TrackedCaps(
+                text: now.formatted(.dateTime.month(.abbreviated))
+                    .uppercased(),
+                size: 12, tracking: 3.4,
+                color: .secondary, mono: true
+            )
+            if store.isFresh, let snapshot = store.snapshot {
+                WatchRing(
+                    fraction: snapshot.doneFraction,
+                    label: snapshot.openCount == 0
+                        && snapshot.totalCount > 0
+                        ? "✓"
+                        : "\(Int((snapshot.doneFraction * 100).rounded()))%",
+                    size: 44
+                )
+                .padding(.top, 6)
+                Text("\(snapshot.openCount) left")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } else {
+                WatchRing(fraction: 0, label: "—", size: 44, tint: .gray)
+                    .padding(.top, 6)
+                Text("Open iPhone app")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("watch-desk")
+    }
+}
+
+// MARK: Shelf
+
+struct ShelfPage: View {
+    @Environment(WatchStore.self) private var store
+
+    /// Top five by open count; the rest are counted, not hidden.
+    private var shown: [WatchArea] {
+        guard let areas = store.snapshot?.areas else { return [] }
+        return Array(
+            areas.sorted { $0.openCount > $1.openCount }.prefix(5)
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: 5) {
+            if store.isFresh, !shown.isEmpty {
+                HStack(alignment: .bottom, spacing: 5) {
+                    ForEach(shown) { area in
+                        Spine(area: area)
+                    }
+                }
+                Rectangle()
+                    .fill(Color.white.opacity(0.85))
+                    .frame(height: 2)
+                if let total = store.snapshot?.areas.count,
+                   total > shown.count {
+                    Text("+\(total - shown.count) areas")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                } else if let snapshot = store.snapshot {
+                    Text("\(snapshot.openCount) left today")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            } else {
+                Spacer(minLength: 0)
+                StaleNote()
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .accessibilityIdentifier("watch-shelf")
+    }
+}
+
+/// One mini spine: count pill, full vertical name, icon at the
+/// foot. Height by open count, clamped so the name always fits.
+struct Spine: View {
+    let area: WatchArea
+
+    private var height: CGFloat {
+        min(104, max(72, 72 + CGFloat(area.openCount) * 5))
+    }
+
+    private var ink: Color { .ink(on: area.colorHex) }
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Text("\(area.openCount)")
+                .font(.system(size: 10, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(ink)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(ink.opacity(0.22), in: Capsule())
+            Spacer(minLength: 0)
+            if let name = area.name {
+                Text(name.uppercased())
+                    .font(.system(size: 8, weight: .semibold))
+                    .tracking(1)
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: 14, height: 44)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: area.iconName)
+                .font(.system(size: 11, weight: .light))
+                .foregroundStyle(ink)
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(
+            Color(watchHex: area.colorHex),
+            in: UnevenRoundedRectangle(
+                topLeadingRadius: 7, bottomLeadingRadius: 2,
+                bottomTrailingRadius: 2, topTrailingRadius: 7,
+                style: .continuous
+            )
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(area.name ?? "Area"), \(area.openCount) open"
+        )
+    }
+}
+
+// MARK: Capture
+
+/// Dictate (or scribble/type) a task. The text field brings the
+/// watch's dictation; Add queues it for the phone's parser.
+struct CaptureSheet: View {
+    @Environment(WatchStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        VStack(spacing: 8) {
+            TextField("New task", text: $text)
+                .accessibilityIdentifier("watch-capture-text")
+            Button {
+                store.capture(text)
+                dismiss()
+            } label: {
+                Label("Add", systemImage: "plus")
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(text.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ).isEmpty)
+            .accessibilityIdentifier("watch-capture-add")
+            Text("Understood like quick capture")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 4)
+    }
+}

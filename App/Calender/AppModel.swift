@@ -124,6 +124,8 @@ final class AppModel {
         // So a widget completion can apply at once while the app
         // process is alive (Darwin nudge; see WidgetSnapshot.swift).
         WidgetSnapshotWriter.shared.attach(self)
+        // So a watch command can drain at once while alive.
+        WatchSyncManager.shared.attach(self)
         do {
             let (store, backups, data, copies) = try await Self.openFiles()
             (self.store, self.backups) = (store, backups)
@@ -142,6 +144,9 @@ final class AppModel {
             // were queued by the delegate; run them now the store is
             // open, through the same commands as swipe.
             await NotificationManager.shared.drainPendingActions()
+            // Tasks queued by Shortcuts or the share sheet while
+            // the app was closed (PendingCapture).
+            await drainPendingCaptures()
             // Likewise Live Activity buttons tapped while closed:
             // applied at their tap times, then the activity is
             // re-synced from the authoritative session.
@@ -186,6 +191,7 @@ final class AppModel {
         await NotificationManager.shared.refreshAuthorization()
         refreshAppleEvents()
         await NotificationManager.shared.drainPendingActions()
+        await drainPendingCaptures()
         await FocusActivityController.shared.drainCommands()
     }
 
@@ -728,6 +734,45 @@ final class AppModel {
             }
         }
         return isSaved ? created : nil
+    }
+
+    /// Tasks queued outside the app — Add Task shortcut, share
+    /// sheet — created through the same parser as typed capture,
+    /// so @Area/#Project/dates mean the same thing and creation
+    /// lands in history with Undo. A capture whose text parses to
+    /// no title (only "@Life", say) is dropped with a problem
+    /// shown, never saved as an empty task; a save that fails
+    /// keeps its capture and the rest queued for the next drain.
+    func drainPendingCaptures() async {
+        guard state == .ready, store != nil else { return }
+        let queue = PendingCapture.loadQueue()
+        guard !queue.isEmpty else { return }
+        PendingCapture.saveQueue([])
+        for (index, capture) in queue.enumerated() {
+            let plannedDay = capture.plannedDay.flatMap { text -> LocalDay? in
+                let parts = text.split(separator: "-").map { Int($0) }
+                guard parts.count == 3, let year = parts[0],
+                      let month = parts[1], let day = parts[2]
+                else { return nil }
+                return try? LocalDay(year: year, month: month, day: day)
+            }
+            let entryText = capture.notes.isEmpty
+                ? capture.text
+                : capture.text + "\n" + capture.notes
+            let entry = understood(
+                entryText, plannedToday: false, plannedDay: plannedDay
+            )
+            guard !entry.title.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ).isEmpty else {
+                problem = "A shared task had no title, so it was not added."
+                continue
+            }
+            if await add(entry) == nil {
+                PendingCapture.saveQueue(Array(queue[index...]))
+                return
+            }
+        }
     }
 
     // MARK: Undo toast

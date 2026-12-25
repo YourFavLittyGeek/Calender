@@ -10,6 +10,9 @@ struct CalenderApp: App {
         // permission; that only happens from Settings, after the
         // priming sheet. See Notifications.swift.
         NotificationManager.shared.install()
+        // Watch commands queued while closed are delivered to the
+        // delegate; install before any scene exists, like above.
+        WatchSyncManager.shared.install()
     }
     @Environment(\.scenePhase) private var scenePhase
     /// Settings → General → Appearance. System follows iOS; the other

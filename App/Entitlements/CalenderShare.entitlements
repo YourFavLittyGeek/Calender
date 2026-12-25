@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Share extension entitlements: the App Group carrying the
+     pending-capture queue the app drains. Must be enabled for
+     this extension's App ID in the developer account / automatic
+     signing, same group as the app. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.yourfavlittygeek.calender</string>
+	</array>
+</dict>
+</plist>
