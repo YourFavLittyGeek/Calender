@@ -85,6 +85,8 @@ struct RecordColumns {
             status = value.status.rawValue
             (categoryID, projectID, taskID) = (value.categoryID, value.projectID, value.parentTaskID)
             plannedDay = value.plannedDay?.description
+            startsAt = value.mattersFrom.map(seconds)
+            endsAt = value.isCompleted ? value.completedAt.map(seconds) : nil
         case .dependency(let value):
             position = seconds(value.createdAt)
             (taskID, otherID) = (value.taskID, value.dependsOnTaskID)
@@ -133,6 +135,8 @@ struct StoredQuery {
     let kind: Application.Record.Kind
     private(set) var conditions: [String] = []
     private(set) var arguments = StatementArguments()
+    /// SQLite chooses by itself if this is nil. Set where it would rather read every record of the kind in order.
+    private(set) var index: String?
     /// The columns cannot decide alone: `RecordQuery.position(of:)` filters and sorts what they find.
     private(set) var needsCheck = false
 
@@ -149,9 +153,19 @@ struct StoredQuery {
             add("categoryID", filter.category)
             add("projectID", filter.project)
             add("taskID", filter.parent)
+            if case .toAny = filter.parent { index = "record_task" }
             if let days = filter.plannedDays {
                 add("plannedDay BETWEEN ? AND ?", [days.lowerBound.description, days.upperBound.description])
             }
+        case .openTasks(let date):
+            (kind, conditions, arguments, index) = (.task, ["place = 0", "startsAt < ?"], [seconds(date)], "record_time")
+        case .tasksCompleted(let range):
+            (kind, conditions, index) = (.task, ["place = 0", "endsAt >= ? AND endsAt < ?"], "record_completed")
+            arguments = [seconds(range.start), seconds(range.end)]
+        case .tasksWithIDs(let ids):
+            // The one of the primary key.
+            (kind, conditions, index) = (.task, ["place <> 2", "id IN \(Self.list)"], "sqlite_autoindex_record_1")
+            arguments = [Self.text(ids)]
         case .projects(let place): (kind, conditions, arguments) = (.project, ["place = ?"], [place.number])
         case .milestones(let projectID):
             (kind, conditions, arguments) = (.milestone, ["place = 0", "projectID = ?"], [projectID.uuidString])
@@ -160,12 +174,17 @@ struct StoredQuery {
         case .dependencies(let taskID):
             (kind, conditions) = (.dependency, ["(taskID = ? OR otherID = ?)"])
             arguments = [taskID.uuidString, taskID.uuidString]
+        case .dependenciesOf(let ids):
+            (kind, conditions, arguments, index) = (.dependency, ["taskID IN \(Self.list)"], [Self.text(ids)], "record_task")
         case .allDependencies: kind = .dependency
         case .workBlocks(let range):
             (kind, conditions) = (.workBlock, ["place = 0", "startsAt < ? AND endsAt > ?"])
             arguments = [seconds(range.end), seconds(range.start)]
         case .workBlocksOfTask(let taskID):
             (kind, conditions, arguments) = (.workBlock, ["place = 0", "taskID = ?"], [taskID.uuidString])
+        case .workBlocksOfTasks(let ids):
+            (kind, conditions, index) = (.workBlock, ["place = 0", "taskID IN \(Self.list)"], "record_task")
+            arguments = [Self.text(ids)]
         case .workBlocksOfProject(let projectID):
             (kind, conditions, arguments) = (.workBlock, ["place = 0", "projectID = ?"], [projectID.uuidString])
         case .events(let range, _):
@@ -180,6 +199,13 @@ struct StoredQuery {
         }
     }
 
+    /// One argument for any number of identifiers.
+    private static let list = "(SELECT value FROM json_each(?))"
+    private static func text(_ ids: Set<UUID>) -> String { "[" + ids.map { "\"\($0.uuidString)\"" }.joined(separator: ",") + "]" }
+
+    /// The table to read from.
+    var source: String { index.map { "record INDEXED BY \($0)" } ?? "record" }
+
     private mutating func add(_ condition: String, _ values: StatementArguments) {
         conditions.append(condition)
         arguments += values
@@ -190,6 +216,7 @@ struct StoredQuery {
         case .any: break
         case .none: conditions.append("\(column) IS NULL")
         case .to(let id): add("\(column) = ?", [id.uuidString])
+        case .toAny(let ids): add("\(column) IN \(Self.list)", [Self.text(ids)])
         }
     }
 }

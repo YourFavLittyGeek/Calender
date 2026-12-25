@@ -44,23 +44,31 @@ One table for all kinds: the content as JSON, and beside it what lists filter an
 - **Kill check:** 200 kills while saving, 50 while restoring, and 20 times eight processes creating the database together. No confirmed change was lost, and nothing was half done.
 - **24 deliberate breaks** of the database code. The tests noticed 20 at first and all 24 after four tests were added or sharpened.
 
-77 tests, 56 of them shared with Core.
+80 tests, 57 of them shared with Core.
 
 ## Speed with 10,000 open tasks
 
 Measured on the Linux server, **not on an iPhone**. It shows only what is slow compared with the rest.
 
-| | Time |
-|---|---|
-| Open | 8 ms |
-| First page of a project | 6 ms |
-| Save one task | 16 ms |
-| **Today, first time after opening** | **448 ms** |
-| **Today, afterwards** | **99 ms** |
-| Export everything | 0.5 s |
-| Import everything | 3.8 s |
+| | Before | Now |
+|---|---|---|
+| **Today, first time after opening** | 448 ms | **2 ms** |
+| **Today, afterwards** | 99 ms | **1 ms** |
+| Open | 8 ms | 1 ms |
+| First page of a project | 6 ms | 2 ms |
+| Save one task | 16 ms | 1 ms |
+| All tasks in one list | not measured | 230 ms |
 
-**Today is over its limit of 50 ms here,** because it reads all open tasks. With a few hundred tasks this does not matter. It will be measured on your iPhone. If it is too slow there, the lists can ask the database narrower questions.
+"Now" is the speed test of the app, with the real build. The other rows did not change: they were measured with the test build before.
+
+**Today is now well within its limit of 50 ms.** It used to read every task. Now it asks the database only for tasks that can matter that day, and for what belongs to their rows. With 10,000 tasks in the Inbox, 10,000 completed ones and 300 for today it takes 18 ms.
+
+- For a task, the database now also keeps from when it matters (`startsAt`) and when it was completed (`endsAt`). Step 2 of the tables fills this in for existing tasks.
+- A test compares Today with the slow way of reading everything, for 600 random tasks, on several days and in several time zones.
+- 8 more rules were broken on purpose. The tests noticed 7 at first and all 8 after one was added.
+- Another test makes sure that none of these questions reads every task again.
+
+**Still slow with 10,000 tasks:** one list of all of them, as Areas shows it for now, and adding the first subtask after opening (about 0.6 s in the test build), because the check for circles reads all tasks.
 
 ## Not included
 

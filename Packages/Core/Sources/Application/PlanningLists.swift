@@ -144,22 +144,28 @@ public struct PlanningLists: Sendable {
     /// Open tasks without project, category, deadline, planned day, work block or repetition, newest first. Subtasks stay
     /// with their parent.
     public func inbox(at now: Moment) async throws -> [TaskRow] {
-        try await TaskContext(store, now).inbox()
+        try await TaskContext.everything(in: store, now).inbox()
     }
 
     // MARK: Today
 
     public func today(at now: Moment) async throws -> Today {
-        let context = try await TaskContext(store, now)
+        try await today(at: now, from: .forToday(in: store, now))
+    }
+
+    /// Of all tasks in `context`, uses only those that belong to today.
+    func today(at now: Moment, from context: TaskContext) async throws -> Today {
         let today = now.today, dayStart = today.start(in: now.timeZone), dayEnd = today.adding(days: 1).start(in: now.timeZone)
         // The same time on the clock, also when the clocks change.
         let horizon = max(dayEnd, LocalDateTime(now.date, in: now.timeZone).on(today.adding(days: 1)).date(in: now.timeZone))
         let wholeRange = DateInterval(start: dayStart, end: horizon)
         let events = try await store.all(CalendarEventSnapshot.self, .events(wholeRange, now.timeZone)).map(\.value)
-        let blocks = context.blocks.filter { $0.startDate < horizon && $0.endDate > dayStart }
+        let blocks = try await store.all(ScheduledWorkBlock.self, .workBlocks(wholeRange)).map(\.value)
+        let completed = try await context.completed(among: Set(blocks.compactMap(\.taskID)), in: store)
+        func isDone(_ block: ScheduledWorkBlock) -> Bool { block.taskID.map(completed.contains) ?? false }
 
         var result = Today()
-        result.inboxCount = context.inbox().count
+        result.inboxCount = try await context.inboxCount(in: store)
 
         // Occurrences
         let engine = RecurrenceEngine(calendar: now.calendar, firstWeekday: firstWeekday)
@@ -186,7 +192,7 @@ public struct PlanningLists: Sendable {
         var entries: [(start: Date, title: String, entry: Today.Entry)] = try events.map {
             (try $0.interval(in: now.timeZone).start, $0.title, .event($0))
         }
-        entries += blocks.map { ($0.startDate, $0.title, .block($0, isDone: context.isCompleted($0.taskID))) }
+        entries += blocks.map { ($0.startDate, $0.title, .block($0, isDone: isDone($0))) }
         entries += occurrences.map { ($0.occurrence.effectiveDate, $0.title, .occurrence($0)) }
         entries.sort { ($0.start, $0.title) < ($1.start, $1.title) }
         result.schedule = entries.filter { $0.start < dayEnd }.map(\.entry)
@@ -218,7 +224,7 @@ public struct PlanningLists: Sendable {
 
         // Workload
         let rest = DateInterval(start: now.date, end: dayEnd)
-        for block in blocks where !context.isCompleted(block.taskID) {
+        for block in blocks where !isDone(block) {
             result.workload.planned += try block.interval().intersection(with: rest)?.duration ?? 0
         }
         var estimates = result.toDo.map(\.task.estimatedDuration)
@@ -239,7 +245,7 @@ public struct PlanningLists: Sendable {
 
     /// Tasks outside Archive and Trash.
     public func tasks(_ options: TaskListOptions = TaskListOptions(), at now: Moment) async throws -> TaskList {
-        let context = try await TaskContext(store, now)
+        let context = try await TaskContext.everything(in: store, now)
         let all = context.rows.filter {
             (options.showsCompleted || !$0.task.isCompleted) && (options.showsSubtasks || $0.task.parentTaskID == nil)
         }
@@ -301,43 +307,74 @@ private extension Deadline {
     }
 }
 
-/// All tasks outside Archive and Trash, with what belongs to their rows, read once for a whole list.
-private struct TaskContext {
+/// Tasks outside Archive and Trash, with what belongs to their rows, read once for a whole list.
+struct TaskContext {
     let now: Moment
     /// In manual order.
     let rows: [TaskRow]
-    /// Outside Trash, by start.
-    let blocks: [ScheduledWorkBlock]
-    private let completed: Set<UUID>
     private let taskIDsWithBlock: Set<UUID>
 
-    init(_ store: any PlanningRepository, _ now: Moment) async throws {
-        self.now = now
+    /// All of them.
+    static func everything(in store: any PlanningRepository, _ now: Moment) async throws -> TaskContext {
         let tasks = try await store.all(TaskItem.self, .tasks(TaskFilter()))
         // An open task in the archive still blocks others.
         let archivedOpen = try await store.all(TaskItem.self, .tasks(TaskFilter(place: .archive, statuses: [.todo, .inProgress])))
-        let open = Dictionary(uniqueKeysWithValues: (tasks + archivedOpen).filter { !$0.value.isCompleted }.map { ($0.value.id, $0.value) })
-        let blocks = try await store.all(ScheduledWorkBlock.self, .workBlocks(DateInterval(start: .distantPast, end: .distantFuture))).map(\.value)
+        return TaskContext(
+            now, tasks, others: archivedOpen, subtasks: tasks,
+            blocks: try await store.all(ScheduledWorkBlock.self, .workBlocks(DateInterval(start: .distantPast, end: .distantFuture))),
+            dependencies: try await store.all(TaskDependency.self, .allDependencies)
+        )
+    }
+
+    /// Those that `PlanningLists.today` can show: a few of many. All open ones that repeat are among them.
+    static func forToday(in store: any PlanningRepository, _ now: Moment) async throws -> TaskContext {
+        let today = now.today, zone = now.timeZone
+        let day = DateInterval(start: today.start(in: zone), end: today.adding(days: 1).start(in: zone))
+        // Deadlines of the next seven days are the furthest that is shown.
+        let tasks = try await store.all(TaskItem.self, .openTasks(mattersBefore: today.adding(days: 8).start(in: zone)))
+            + store.all(TaskItem.self, .tasksCompleted(day))
+        let ids = Set(tasks.map(\.value.id))
+        let dependencies = try await store.all(TaskDependency.self, .dependenciesOf(ids))
+        return TaskContext(
+            now, tasks, others: try await store.all(TaskItem.self, .tasksWithIDs(Set(dependencies.map(\.value.dependsOnTaskID)))),
+            subtasks: try await store.all(TaskItem.self, .tasks(TaskFilter(parent: .toAny(ids)))),
+            blocks: try await store.all(ScheduledWorkBlock.self, .workBlocksOfTasks(ids)), dependencies: dependencies
+        )
+    }
+
+    private init(
+        _ now: Moment, _ tasks: [Versioned<TaskItem>], others: [Versioned<TaskItem>], subtasks: [Versioned<TaskItem>],
+        blocks: [Versioned<ScheduledWorkBlock>], dependencies: [Versioned<TaskDependency>]
+    ) {
+        self.now = now
+        var open: [UUID: TaskItem] = [:]
+        for task in tasks + others where !task.value.isCompleted { open[task.value.id] = task.value }
         var next: [UUID: ScheduledWorkBlock] = [:]
-        for block in blocks where block.endDate > now.date { if let id = block.taskID, next[id] == nil { next[id] = block } }
+        for block in blocks.map(\.value) where block.endDate > now.date { if let id = block.taskID, next[id] == nil { next[id] = block } }
         var waitingFor: [UUID: [TaskItem]] = [:]
-        for dependency in try await store.all(TaskDependency.self, .allDependencies).map(\.value) {
+        for dependency in dependencies.map(\.value) {
             if let other = open[dependency.dependsOnTaskID] { waitingFor[dependency.taskID, default: []].append(other) }
         }
-        let subtasks = Dictionary(grouping: tasks.map(\.value).filter { $0.parentTaskID != nil }) { $0.parentTaskID! }
+        let children = Dictionary(grouping: subtasks.map(\.value).filter { $0.parentTaskID != nil }) { $0.parentTaskID! }
         rows = tasks.map { item in
-            let children = subtasks[item.value.id] ?? []
+            let children = children[item.value.id] ?? []
             return TaskRow(
                 item: item, nextBlock: next[item.value.id], waitingFor: waitingFor[item.value.id] ?? [],
                 subtaskCount: children.count, completedSubtaskCount: children.filter(\.isCompleted).count
             )
         }
-        self.blocks = blocks
-        completed = Set(tasks.lazy.map(\.value).filter(\.isCompleted).map(\.id))
-        taskIDsWithBlock = Set(blocks.compactMap(\.taskID))
+        taskIDsWithBlock = Set(blocks.compactMap(\.value.taskID))
     }
 
-    func isCompleted(_ taskID: UUID?) -> Bool { taskID.map(completed.contains) ?? false }
+    func completed(among ids: Set<UUID>, in store: any PlanningRepository) async throws -> Set<UUID> {
+        let tasks = try await store.all(TaskItem.self, .tasksWithIDs(ids)).map(\.value)
+        return Set(tasks.filter { $0.isCompleted && $0.archivedAt == nil }.map(\.id))
+    }
+
+    /// As many as `inbox` returns for all tasks. The store cannot tell whether a repetition has ended.
+    func inboxCount(in store: any PlanningRepository) async throws -> Int {
+        try await store.unorganizedTaskCount() + inbox().filter { $0.task.schedule != nil }.count
+    }
 
     /// After its last occurrence, a task is an ordinary one again.
     func isRepeating(_ task: TaskItem) -> Bool { task.schedule?.repeats(onOrAfter: now.today) ?? false }

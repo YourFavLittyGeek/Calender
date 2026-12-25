@@ -37,8 +37,9 @@ final class AppModel {
             listening = Task { [weak self] in
                 for await _ in changes { await self?.refresh() }
             }
-            try await read(store)
+            today = try await PlanningLists(store).today(at: now)
             state = .ready
+            await refresh()
             await makeBackup()
         } catch {
             store = nil
