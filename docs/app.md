@@ -1,6 +1,6 @@
 # The app
 
-**Status:** first version, waiting for its check and your approval to merge. It has not run on a real iPhone yet.
+**Status:** first version, merged on 25 December 2026 after passing its check in the iPhone simulator. It has not run on a real iPhone yet.
 
 `App/Calender.xcodeproj` is the iPhone app. It uses `Packages/Core` for the rules and `Packages/Persistence` for the database. Files placed in `App/Calender` belong to the app automatically.
 
