@@ -216,6 +216,9 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
     public var categoryID: UUID?
     public var projectID: UUID?
     public var parentTaskID: UUID?
+    /// The day you want to do it. Reserves no time and never makes a task overdue. Independent of the deadline and of
+    /// work blocks.
+    public var plannedDay: LocalDay?
     public var deadline: Deadline?
     public var estimatedDuration: TimeInterval?
     /// The first schedule. Later ones are in `scheduleChanges`; use `schedule` to find the one for a day.
@@ -246,6 +249,7 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
         categoryID: UUID? = nil,
         projectID: UUID? = nil,
         parentTaskID: UUID? = nil,
+        plannedDay: LocalDay? = nil,
         deadline: Deadline? = nil,
         estimatedDuration: TimeInterval? = nil,
         recurrenceRule: RecurrenceRule? = nil,
@@ -270,6 +274,7 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
         self.categoryID = categoryID
         self.projectID = projectID
         self.parentTaskID = parentTaskID
+        self.plannedDay = plannedDay
         self.deadline = deadline
         self.estimatedDuration = estimatedDuration
         self.recurrenceRule = recurrenceRule
@@ -399,7 +404,7 @@ extension TaskItem: RepeatingItem {
 
 extension TaskItem: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, title, notes, status, priority, categoryID, projectID, parentTaskID, deadline,
+        case id, title, notes, status, priority, categoryID, projectID, parentTaskID, plannedDay, deadline,
             estimatedDuration, recurrenceRule, recurrenceStart, scheduleChanges, pauses, exceptions, attachments,
             sensitivity, sortOrder, completedAt, archivedAt, createdAt, updatedAt, deletedAt
     }
@@ -422,6 +427,7 @@ extension TaskItem: Codable {
             categoryID: container.decodeIfPresent(UUID.self, forKey: .categoryID),
             projectID: container.decodeIfPresent(UUID.self, forKey: .projectID),
             parentTaskID: container.decodeIfPresent(UUID.self, forKey: .parentTaskID),
+            plannedDay: container.decodeIfPresent(LocalDay.self, forKey: .plannedDay),
             deadline: container.decodeIfPresent(Deadline.self, forKey: .deadline),
             estimatedDuration: container.decodeIfPresent(TimeInterval.self, forKey: .estimatedDuration),
             recurrenceRule: container.decodeIfPresent(RecurrenceRule.self, forKey: .recurrenceRule),
@@ -449,6 +455,7 @@ extension TaskItem: Codable {
         try container.encodeIfPresent(categoryID, forKey: .categoryID)
         try container.encodeIfPresent(projectID, forKey: .projectID)
         try container.encodeIfPresent(parentTaskID, forKey: .parentTaskID)
+        try container.encodeIfPresent(plannedDay, forKey: .plannedDay)
         try container.encodeIfPresent(deadline, forKey: .deadline)
         try container.encodeIfPresent(estimatedDuration, forKey: .estimatedDuration)
         try container.encodeIfPresent(recurrenceRule, forKey: .recurrenceRule)

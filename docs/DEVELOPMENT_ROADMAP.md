@@ -9,11 +9,13 @@
 | Work | State |
 |---|---|
 | Phase 0, 1, 1.2 | Merged |
-| C1, C1.1 data shapes and rules | Passed on Linux and in the iPhone simulator ([status](IOS_TESTING_AND_CI_POLICY.md#c11-status)). **Merging awaits your approval** |
+| C1, C1.1 data shapes and rules | Passed on Linux and in the iPhone simulator ([status](IOS_TESTING_AND_CI_POLICY.md#c11-status)). **Merged** |
 | UI-0, UI-0.1 interface specification | Awaiting your approval |
 | Phase 2 storage evaluation | Final report on hold. **No database is chosen** |
 | iPhone first | Decided, with the [five decisions](PRODUCT_PLATFORM_STRATEGY.md#decisions-of-25-december-2026) of 25 December 2026 |
-| I1 iOS job | Built ([report](I1_IMPLEMENTATION_REPORT.md)). Merging awaits your approval |
+| I1 iOS job | Built ([report](I1_IMPLEMENTATION_REPORT.md)). **Merged** |
+| C2 contracts | Built ([contracts](c2-contracts.md)). Merging awaits your approval |
+| Interface | **Three rooms,** decided on 25 December 2026: Areas, Today, Calendar. See [decisions](CORE_UI_BINDING_MATRIX.md#decisions-of-25-december-2026) |
 
 ## The order
 
@@ -55,7 +57,7 @@ C5, C6 and C7 supply the logic for N3b and N4 and can be done in the cloud while
 | **C8** Export, backup | Full export, import, restore | **More important:** without sync, it is the only protection if the iPhone is lost | A, B, C |
 | **S1** Storage | The database you choose, with migrations | Speed is measured on an iPhone | A where possible, B, C |
 | **C11** Sketches | Seven flows to try | iPhone width only | You |
-| **N3a** App frame, tasks | Tab bar, tasks, Inbox, capture, search, Archive, Trash, settings | No iPad, no Mac. **Smaller** | B, C |
+| **N3a** App frame, tasks | Three rooms with a labelled bar, tasks, Inbox, capture, search, Archive, Trash, settings | No iPad, no Mac. **Smaller** | B, C |
 | **N3b** Today, projects, routines | Daily planning and review | Same | B, C |
 | **N4** Reminders | Notifications | Part of the first release | B, C |
 | **N5** Apple Calendar | Reading calendars, then own work blocks | Part of the first release | B, C |
@@ -178,7 +180,8 @@ Source: the [feature matrix](https://github.com/YourFavLittyGeek/Calender/blob/a
 | iPad and Mac release tests, Mac sketches | **3** | |
 | App Groups | **4** | Until widgets need one |
 | Shared interface layer for several platforms | **4** | |
-| Free color picker, scores, focus sessions, resource planning | **4** | |
+| Focus sessions with Live Activity | **1** | Moved from class 4 on 25 December 2026 |
+| Free color picker, scores, resource planning | **4** | |
 
 Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked for is lost there. **Automation and the assistant in class 2 are your decision** (P2). They remain requirements of the product. Until then only what they will connect to is kept: suggestions as data, approval, history and the sensitivity of tasks. None of their features is built.
 
@@ -195,8 +198,7 @@ Phase 0 and UI-0.1 already advised against most of class 4, so nothing you asked
 
 ## Next steps
 
-1. Your review of the [I1 report](I1_IMPLEMENTATION_REPORT.md).
-2. Your decision about merging I1 and C1.1.
-3. C2, on top of the merged C1.1.
-4. The storage decision, before S1.
-5. Your answers about [Mac, iPhone and membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.
+1. Your decision about merging C2.
+2. C3, then C4.
+3. The storage decision, before S1.
+4. Whether you have a [paid developer membership](PRODUCT_PLATFORM_STRATEGY.md#still-open-your-equipment), before N3a at the latest.

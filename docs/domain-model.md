@@ -13,6 +13,10 @@ These are intentionally separate models:
 
 Decoding never uses the device's time zone, and schedule operations take `today` from the caller. `isOverdue`, the engines and a few initializers that take an instant do default to the device's time zone, because they describe where the user is now.
 
+## Planned Day
+
+`TaskItem.plannedDay` is the day you want to do a task (D1). It takes no time and never makes a task overdue. Changing it changes neither the deadline nor any work block, and the other way round.
+
 ## Deadline Representation
 
 `Deadline` is a **value object** on `TaskItem`: `due` (`.moment(Date)` or `.day(LocalDay)`) and `isHard`.
