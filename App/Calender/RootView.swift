@@ -30,7 +30,7 @@ struct RootView: View {
             } description: {
                 Text(text)
             } actions: {
-                Button("Try Again") { Task { await model.open() } }.buttonStyle(.borderedProminent)
+                Button("Try Again") { Task { await model.open() } }.buttonStyle(.bordered)
             }
             .background(Color.page)
         case .ready:

@@ -9,6 +9,8 @@ struct CalenderApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                // Color only where it means something.
+                .tint(.primary)
                 .task { await model.open() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     Task { await model.returned() }

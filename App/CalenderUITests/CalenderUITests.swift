@@ -71,7 +71,7 @@ final class CalenderUITests: XCTestCase {
         app.buttons["Speed Test"].tap()
         wait(app.buttons["Start"])
         app.buttons["Start"].tap()
-        XCTAssertTrue(app.staticTexts["Results"].waitForExistence(timeout: 180))
+        XCTAssertTrue(app.buttons["Share Results"].waitForExistence(timeout: 180))
         keepPicture("Speed")
         app.navigationBars.buttons["Settings"].firstMatch.tap()
         app.buttons["Done"].tap()
@@ -80,14 +80,30 @@ final class CalenderUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Invented task'")).count, 0)
     }
 
-    func testDarkModeAndLargeText() {
+    func testDarkModeAndLargeText() throws {
         app.terminate()
-        XCUIDevice.shared.appearance = .dark
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
         wait(app.navigationBars["Today"])
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        let end = Date(timeIntervalSinceNow: 30)
+        while try pageBrightness() > 0.05, Date() < end { Thread.sleep(forTimeInterval: 1) }
         keepPicture("Dark, large text")
+        XCTAssertLessThan(try pageBrightness(), 0.05)
         for name in ["room-Areas", "room-Today", "room-Calendar"] { XCTAssertTrue(app.buttons[name].isHittable, name) }
-        XCUIDevice.shared.appearance = .light
+    }
+
+    /// Of a point at the left edge, halfway down, where only the page is: 0 is black, 1 is white.
+    private func pageBrightness() throws -> Double {
+        let image = try XCTUnwrap(app.screenshot().image.cgImage)
+        let point = try XCTUnwrap(image.cropping(to: CGRect(x: 4, y: image.height / 2, width: 1, height: 1)))
+        var gray: UInt8 = 255
+        let context = try XCTUnwrap(CGContext(
+            data: &gray, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ))
+        context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Double(gray) / 255
     }
 }
