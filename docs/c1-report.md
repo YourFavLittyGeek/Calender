@@ -114,7 +114,7 @@ What the 138 tests cover, beyond the seven defects and the review decisions:
 
 **Random histories.** 300 simulated half-years of completing, skipping, moving, undoing, pausing, changing and stopping were compared with a separate day-by-day model. It now includes past pauses, new series and limits. Occurrences, their schedule versions, streaks and series progress all agree.
 
-**Deliberate faults.** @@F@@ into the code one at a time, such as counting paused days as missed. The tests caught all 41, 12 of them about the review decisions. An earlier round missed three, which led to three new tests.
+**Deliberate faults.** 41 mistakes were put into the code one at a time, such as counting paused days as missed. The tests caught all 41, 12 of them about the review decisions. An earlier round missed three, which led to three new tests.
 
 ### Changes to the 70 existing tests
 
