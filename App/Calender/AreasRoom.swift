@@ -508,6 +508,7 @@ struct CompactProjectRing: View {
 /// its events' — whichever is newest. Drives "Recent" order in
 /// the tiles and the list, so adding a task or event brings
 /// its project back to the front.
+@MainActor
 func projectRecency(_ project: Project, model: AppModel) -> Date {
     var latest = project.updatedAt
     for row in model.tasks(inProject: project.id) {
