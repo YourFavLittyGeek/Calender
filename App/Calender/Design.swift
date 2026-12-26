@@ -251,10 +251,8 @@ enum Tuning {
     /// One-time teaching peek: first card nudges this far (negative =
     /// toward Complete) to hint the gesture.
     static let peekOffset: CGFloat = -34
-    /// Tab bar: after a room SWIPE, how long the capsule waits for
-    /// the page to settle before following (taps are immediate).
-    /// Lower if the capsule feels late; 160ms is the first candidate.
-    static let capsuleFollowDelay: Duration = .milliseconds(90)
+    /// Tab bar capsule follows the room swipe immediately, during
+    /// the drag — no follow delay constant anymore.
     /// Calendar peel: full flip duration; release past this share of
     /// pad height (or a flick) completes, else it springs back.
     static let peelDuration: Double = 0.45

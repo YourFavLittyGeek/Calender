@@ -52,6 +52,8 @@ struct CalendarRoom: View {
     /// Add-on-day capture, pre-dated to `captureDay`.
     @State private var captureDay = LocalDay(containing: Date(), in: .current)
     @State private var showsCapture = false
+    /// Tapping a day opens its desk-page day screen.
+    @State private var daySheet: DaySheetSelection?
     @Namespace private var segmentNamespace
 
     private var reduceAnimation: Bool { reduceMotion || AppSettings.reduceAnimation }
@@ -76,6 +78,14 @@ struct CalendarRoom: View {
                 .padding(.bottom, Spacing.section)
             }
             .scrollIndicators(.hidden)
+            // While a page peel is under the finger the room must not
+            // scroll away with it (vertical page turn, device feedback).
+            .scrollDisabled(peelActive)
+        }
+        .sheet(item: $daySheet) { selection in
+            DaySheet(day: selection.day)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsCapture) {
             AddTaskSheet(plansToday: false, initialDay: captureDay)
@@ -161,8 +171,8 @@ struct CalendarRoom: View {
             }
             // No .clipped(): Didot's line height cropped the hero
             // digit top/bottom on device (0 showed as a U).
-            .frame(maxWidth: .infinity, minHeight: 78)
-            .padding(.top, 2)
+            .frame(maxWidth: .infinity, minHeight: 96)
+            .padding(.top, 6)
             Text(heroSubtitle)
                 .font(TypeScale.subhead)
                 .foregroundStyle(Color.secondaryText)
@@ -288,14 +298,14 @@ struct CalendarRoom: View {
                     .onChange(of: proxy.size.width) { _, width in padWidth = width }
             }
         }
-        // High priority so a horizontal page swipe starting on the
-        // pad peels the month instead of paging rooms; room swipe
-        // still works from anywhere else / the tab bar.
+        // High priority so dragging the pad UP turns the page over
+        // the spiral instead of scrolling the room or paging rooms;
+        // room swipe still works from anywhere else / the tab bar.
         .highPriorityGesture(pageDrag)
         // 7-column grid of 28pt tiles: cap text growth inside the
         // pad; day labels speak full dates to VoiceOver regardless.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityHint("Swipe left or right, or drag up or down, to flip the page")
+        .accessibilityHint("Drag up to turn to next month, down for previous. Tap a day to open it.")
     }
 
     private var clipBottom: CGFloat {
@@ -487,10 +497,14 @@ struct CalendarRoom: View {
     /// the dominant axis. Release past the commit share (or flick)
     /// completes it; anything else springs back.
     private var pageDrag: some Gesture {
-        DragGesture(minimumDistance: 18)
+        DragGesture(minimumDistance: 12)
             .onChanged { value in
                 guard mode == .month, !reduceAnimation else { return }
-                let horizontal = abs(value.translation.width) >= abs(value.translation.height)
+                // Vertical is primary (turn the page UP over the
+                // spiral, like the reference); horizontal only wins
+                // when it is clearly the dominant axis.
+                let horizontal = abs(value.translation.width)
+                    > abs(value.translation.height) * 1.6
                 let direction = horizontal
                     ? (value.translation.width < 0 ? 1 : -1)
                     : (value.translation.height < 0 ? 1 : -1)
@@ -1007,6 +1021,7 @@ struct CalendarRoom: View {
                     visibleMonth = day.firstOfMonth
                 }
             }
+            daySheet = DaySheetSelection(day: day)
         } label: {
             // Fixed 44pt rows; the caption line is reserved on every
             // cell so TODAY never shifts the grid, and every number

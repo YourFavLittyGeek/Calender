@@ -98,3 +98,24 @@ tightened in Tuning/Motion). Calendar pad: horizontal swipe
 left/right peels the month page finger-following (vertical still
 works), hero number no longer clipped. Areas shelf replaced by the A1 wheel (no ring, front tick only) (full names readable; shelf spine selector removed, widget/watch shelves unchanged).
 not yet built in app.
+
+
+## Day screen, room swipe, page turn (device feedback 2026-12-26)
+
+- Tapping any calendar day (month grid or week strip) opens the day
+  screen (`DaySheet.swift`): desk page for that date (red weekday,
+  Didot day, month/year, spiral clips, progress ring), timed then
+  untimed tasks/occurrences/events/blocks/milestones, completed
+  section, empty state, dashed Add-task-on-day capture pre-dated to
+  that day. Task/occurrence cards keep the four automatic swipes.
+  Swipe left/right or chevrons = next/previous day, Today jump,
+  close button / swipe down dismisses.
+- Room swipe: capsule and dots follow immediately as the page
+  crosses halfway under the finger (the 90ms settle delay is gone);
+  tab-tap spring tightened 0.45 -> 0.32.
+- Calendar page turn: vertical is primary — drag UP on the pad
+  peels the page over the spiral to next month, finger-following;
+  drag down = previous. Horizontal still works when clearly
+  dominant. Pad gesture engages at 12pt, high priority over room
+  scroll/paging, and room scrolling is disabled while a peel is
+  active. Hero count frame raised so the Didot digit is not cropped.
