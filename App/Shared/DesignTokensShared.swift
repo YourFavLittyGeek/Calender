@@ -1,5 +1,5 @@
 import SwiftUI
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS)
 import UIKit
 #endif
 
@@ -117,7 +117,7 @@ extension Color {
     private static func adaptive(
         light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1
     ) -> Color {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         Color(uiColor: UIColor { traits in
             let isDark = traits.userInterfaceStyle == .dark
             let value = isDark ? dark : light
@@ -182,7 +182,7 @@ extension Color {
     /// warm paper, lightened against the black, until it reaches 4.5:1.
     static func text(hex: String) -> Color {
         guard let rgb = RGB(hex: hex) else { return .primary }
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         return Color(uiColor: UIColor { traits in
             let isDark = traits.userInterfaceStyle == .dark
             let adjusted = rgb.adjustedForContrast(onDark: isDark)
