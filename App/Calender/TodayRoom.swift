@@ -28,7 +28,7 @@ struct TodayRoom: View {
     @Namespace private var pillNamespace
     private let preferences = AppPreferences()
     /// Small, because the page stays in sight above the lists.
-    private static let pageWidth: CGFloat = 140
+    private static let pageWidth: CGFloat = 136
 
     var body: some View {
         RoomFrame(title: "Today") {
@@ -98,7 +98,7 @@ struct TodayRoom: View {
     }
 
     /// Desk-calendar page for today (option A), centered, with the
-    /// circular progress ring in its bottom-right corner instead of a
+    /// circular progress ring beside the number instead of a
     /// ratio. The page matches the Calendar pad: paper gradient,
     /// metallic rings, red weekday, huge Didot day number.
     private var header: some View {
@@ -147,7 +147,12 @@ struct TodayRoom: View {
                     .tracking(-1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .frame(width: 104, height: 62, alignment: .center)
+                    .frame(width: 60, height: 62, alignment: .center)
+                    .frame(maxWidth: .infinity)
+                    // Beside the number, so it takes no height.
+                    .overlay(alignment: .trailing) {
+                        doneRing.padding(.trailing, -5)
+                    }
                 Text(date.formatted(.dateTime.month(.wide).year()))
                     .font(TypeScale.caption)
                     .foregroundStyle(Color.secondaryText)
@@ -157,9 +162,7 @@ struct TodayRoom: View {
             .padding(.horizontal, 10)
             .frame(width: Self.pageWidth)
             .padding(.top, 18)
-            // Extra bottom room: the progress ring sits in the
-            // bottom-right corner, clear of the month/year text.
-            .padding(.bottom, 42)
+            .padding(.bottom, 12)
             .background {
                 RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                     .fill(LinearGradient(
@@ -181,7 +184,6 @@ struct TodayRoom: View {
                 .allowsHitTesting(false)
             }
             .tokenShadow(.pad)
-            .overlay(alignment: .bottomTrailing) { doneRing }
             deskRings(.overPaper)
         }
         // Fixed-width page, Didot hero: cap growth so AX sizes shrink
@@ -192,7 +194,7 @@ struct TodayRoom: View {
         .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())). \(donePercent) percent done, \(doneCount) of \(totalCount)")
     }
 
-    /// Circular progress in the desk page's bottom-right corner, on a
+    /// Circular progress beside the day number, on a
     /// paper/glass backing disc so it reads on the paper. Fills with a
     /// spring as tasks complete; checkmark when all done. VoiceOver
     /// gets the percent from the header accessibility label.
@@ -202,12 +204,12 @@ struct TodayRoom: View {
             color: selectedCategoryID == nil
                 ? Color.ringGreen
                 : glowColor,
-            size: 28, lineWidth: 3,
+            size: 26, lineWidth: 3,
             label: totalCount > 0 && doneCount == totalCount
                 ? "\u{2713}" : "\(donePercent)%",
-            labelSize: 8.5
+            labelSize: 8
         )
-        .padding(3)
+        .padding(2.5)
         .background {
             Circle()
                 .fill(.regularMaterial)
@@ -216,8 +218,6 @@ struct TodayRoom: View {
                 }
                 .tokenShadow(.card)
         }
-        .padding(.trailing, 8)
-        .padding(.bottom, 8)
         .accessibilityHidden(true)
     }
 
