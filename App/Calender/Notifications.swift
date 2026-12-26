@@ -406,6 +406,7 @@ extension NotificationManager {
         // Rebuild ours; keep snoozed copies unless their task or
         // occurrence is no longer open (completed/skipped/deleted).
         let openIDs = snapshot.openRecordIDs
+        let openOccurrences = snapshot.openOccurrenceKeys
         let staleSnoozes = ours.filter { request in
             guard request.identifier.hasPrefix(NotificationID.snoozePrefix)
             else { return false }
@@ -417,6 +418,10 @@ extension NotificationManager {
             default: break
             }
             let recordID = request.content.userInfo[NotificationID.recordIDKey] as? String
+            // About one occurrence: the series being open is not enough.
+            if let recordID, let day = request.content.userInfo[NotificationID.originalDayKey] as? String {
+                return !openOccurrences.contains(recordID + "/" + day)
+            }
             return recordID.map { !openIDs.contains($0) } ?? true
         }
         center.removePendingNotificationRequests(
@@ -764,6 +769,13 @@ private struct NotificationSnapshot: Sendable {
         Set(openTasks.map { $0.id.uuidString })
             .union(occurrences.filter { !$0.isCompleted }
                 .map { $0.ownerID.uuidString })
+    }
+
+    /// Series and original day of what is neither completed, skipped
+    /// (those never reach the model) nor paused.
+    var openOccurrenceKeys: Set<String> {
+        Set(occurrences.filter { !$0.isCompleted && !$0.isPaused }
+            .map { $0.ownerID.uuidString + "/" + $0.originalDay.description })
     }
 
     /// Open tasks planned or due that day, plus that day's open

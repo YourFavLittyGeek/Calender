@@ -110,6 +110,7 @@ final class AppModel {
     private var dataDirectory: URL?
     private var backupDirectory: URL?
     private var listening: Task<Void, Never>?
+    private var isAddingCaptures = false
     private var now: Moment { Moment(Date(), in: .current) }
 
     /// Today where the user is.
@@ -743,12 +744,15 @@ final class AppModel {
     /// no title (only "@Life", say) is dropped with a problem
     /// shown, never saved as an empty task; a save that fails
     /// keeps its capture and the rest queued for the next drain.
+    /// A capture leaves the queue only after its task is saved.
     func drainPendingCaptures() async {
         guard state == .ready, store != nil else { return }
-        let queue = PendingCapture.loadQueue()
-        guard !queue.isEmpty else { return }
-        PendingCapture.saveQueue([])
-        for (index, capture) in queue.enumerated() {
+        // Two at once would add the same capture twice.
+        guard !isAddingCaptures else { return }
+        isAddingCaptures = true
+        defer { isAddingCaptures = false }
+        // Read again each time: another can arrive while one is saved.
+        while let capture = PendingCapture.loadQueue().first {
             let plannedDay = capture.plannedDay.flatMap { text -> LocalDay? in
                 let parts = text.split(separator: "-").map { Int($0) }
                 guard parts.count == 3, let year = parts[0],
@@ -762,16 +766,16 @@ final class AppModel {
             let entry = understood(
                 entryText, plannedToday: false, plannedDay: plannedDay
             )
-            guard !entry.title.trimmingCharacters(
+            if entry.title.trimmingCharacters(
                 in: .whitespacesAndNewlines
-            ).isEmpty else {
+            ).isEmpty {
                 problem = "A shared task had no title, so it was not added."
-                continue
-            }
-            if await add(entry) == nil {
-                PendingCapture.saveQueue(Array(queue[index...]))
+            } else if await add(entry) == nil {
                 return
             }
+            // Only now. If the app ends just before this, the task is
+            // there twice, which is better than not at all.
+            PendingCapture.remove(capture.id)
         }
     }
 
@@ -1272,8 +1276,16 @@ final class AppModel {
                 schedule = nil
             }
             let floor = max(row.originalDay, todayDay)
-            guard let plan = schedule?.version(on: floor)?.plan
-                    ?? schedule?.versions.last?.plan else {
+            guard let next = occurrenceRows
+                .filter({
+                    $0.owner == row.owner && $0.originalDay >= floor
+                        && !$0.isCompleted
+                })
+                .min(by: { $0.originalDay < $1.originalDay }),
+                // The rule that this occurrence comes from; today's may
+                // be an earlier one.
+                let plan = schedule?.version(on: next.originalDay)?.plan
+            else {
                 throw SeriesError.nothingAhead
             }
             var rule = plan.rule
@@ -1298,19 +1310,16 @@ final class AppModel {
             if case .onDay(let end) = rule.end {
                 rule.end = .onDay(end.adding(days: 1))
             }
-            guard let next = occurrenceRows
-                .filter({
-                    $0.owner == row.owner && $0.originalDay >= floor
-                        && !$0.isCompleted
-                })
-                .min(by: { $0.originalDay < $1.originalDay }) else {
-                throw SeriesError.nothingAhead
-            }
             let shiftedRule = rule
             let start = LocalDateTime(next.originalDate, in: .current)
                 .on(next.originalDay.adding(days: 1))
             let effectiveFrom = next.originalDay
             let today = todayDay
+            if let planned = schedule?.plannedChange(
+                onOrAfter: effectiveFrom, today: today
+            ), !(await confirm(Self.replacing(planned, of: row.title))) {
+                return .cancelled
+            }
             let date = now.date
             let actions = PlanningActions(store)
             switch row.owner.kind {
@@ -1341,6 +1350,17 @@ final class AppModel {
         } catch {
             return .failed(Self.text(for: error))
         }
+    }
+
+    private static func replacing(_ planned: ScheduleVersion, of title: String) -> Question {
+        let day = planned.effectiveFrom.shortText
+        return Question(
+            title: "Replace what is planned?",
+            message: planned.plan == nil
+                ? "“\(title)” is set to end on \(day). Shifting the series removes that end, so it goes on."
+                : "“\(title)” already has a change planned from \(day). Shifting the series replaces that change.",
+            confirmTitle: "Shift and Replace"
+        )
     }
 
     // MARK: Questions, and where messages show
@@ -2051,20 +2071,26 @@ final class AppModel {
     /// not offered: the core has no replace import, and deleting
     /// everything first would lose the data if the file then
     /// failed. Returns what happened, or a problem.
-    func importData(_ data: Data) async -> String {
-        guard let store else { return "Your data is not open." }
+    func importData(_ data: Data) async -> ImportOutcome {
+        guard let store else { return .failed("Your data is not open.") }
         do {
             let entry = try await store.importRecords(from: data, at: now.date)
             if let entry {
                 offerUndo(entry, message: "Imported data", feedback: .success)
-                return "Imported. Undo is offered for a few seconds; "
-                    + "records that were already here unchanged were skipped."
+                return .done("Imported. Undo is offered for a few seconds; "
+                    + "records that were already here unchanged were skipped.")
             }
-            return "Nothing new to import: everything in that file is "
-                + "already here, unchanged."
+            return .done("Nothing new to import: everything in that file is "
+                + "already here, unchanged.")
         } catch {
-            return Self.text(for: error)
+            return .failed(Self.text(for: error))
         }
+    }
+
+    enum ImportOutcome: Equatable {
+        case done(String)
+        /// Nothing was imported.
+        case failed(String)
     }
 
     enum ImportProblem: Error {
