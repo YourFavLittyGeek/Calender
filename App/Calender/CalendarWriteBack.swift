@@ -615,7 +615,7 @@ struct WriteBackConflictSheet: View {
                 dismiss()
             } label: {
                 Image(systemName: symbol)
-                    .font(.system(size: 23, weight: .light))
+                    .font(TypeScale.icon(23))
                     .foregroundStyle(Color.ink)
                     .frame(width: 56, height: 56)
                     .background(Color.card, in: Circle())

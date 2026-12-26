@@ -60,6 +60,8 @@ struct TodayControl: ControlWidget {
                         value: ShortcutCommands.currentSnapshot?
                             .doneFraction ?? 0
                     ) {
+                        // System-rendered control glyph: platform
+                        // weight/size (documented icon exception).
                         Image(systemName: "sun.max")
                     }
                     Text("\(openCount) left")

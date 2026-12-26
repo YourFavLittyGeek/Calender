@@ -226,7 +226,7 @@ struct DeleteAllDataScreen: View {
                 } label: {
                     SettingsRowLabel(
                         title: isWorking ? "Deleting…" : "Delete All Data",
-                        systemImage: "trash.fill", tint: .red
+                        systemImage: "trash", tint: .red
                     )
                 }
                 .disabled(!canDelete)

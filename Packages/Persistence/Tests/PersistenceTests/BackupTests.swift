@@ -108,6 +108,20 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(back, ["Renamed", "Later"])
     }
 
+    func testTagsSurviveBackupAndRestore() async throws {
+        let task = try TaskItem(title: "Shop", tags: ["errands", "home"], createdAt: now, updatedAt: now)
+        try await store.apply(ChangeSet(action: "test", edits: [.create(task)], at: now))
+        try await backups.make(of: store, on: day(0))
+        var edited = try await store.find(TaskItem.self, task.id)!
+        edited.value.tags = []
+        try await store.apply(ChangeSet(action: "test", edits: [.update(edited)], at: now))
+        try await backups.restore(backups.all()[0], into: store)
+        let restored = try await store.find(TaskItem.self, task.id)?.value
+        XCTAssertEqual(restored?.tags, ["errands", "home"])
+        let filtered = try await store.page(TaskItem.self, .tasks(TaskFilter(tags: ["home"]))).items.map(\.value.id)
+        XCTAssertEqual(filtered, [task.id])
+    }
+
     func testABackupOfADamagedOrNewerFileChangesNothing() async throws {
         try await add("Here")
         try await backups.make(of: store, on: day(0))

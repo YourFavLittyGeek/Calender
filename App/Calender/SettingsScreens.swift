@@ -250,7 +250,7 @@ private struct EditAreaScreen: View {
                             iconName = icon
                         } label: {
                             Image(systemName: icon)
-                                .font(TypeScale.icon(17))
+                                .font(TypeScale.icon(.row))
                                 .foregroundStyle(
                                     iconName == icon
                                         ? AnyShapeStyle(Color.text(hex: colorHex))
@@ -356,7 +356,7 @@ private struct EditProjectScreen: View {
         _title = State(initialValue: project.title)
         _categoryID = State(initialValue: project.categoryID)
         _colorHex = State(initialValue: project.colorHex)
-        _progressMethod = State(initialValue: project.progressMethod)
+        _progressMethod = State(initialValue: project.progressMethod == .milestoneBased ? .taskCount : project.progressMethod)
     }
 
     var body: some View {
@@ -373,7 +373,7 @@ private struct EditProjectScreen: View {
                 }
                 Picker("Progress", selection: $progressMethod) {
                     ForEach(
-                        [ProjectProgressMethod.taskCount, .milestoneBased, .manual],
+                        [ProjectProgressMethod.taskCount, .manual],
                         id: \.self
                     ) { method in
                         Text(method.settingsTitle).tag(method)
@@ -436,7 +436,7 @@ private struct EditProjectScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The project, its tasks and its milestones go to Trash together. Undo is offered right after.")
+            Text("The project and its tasks go to Trash together. Undo is offered right after.")
         }
     }
 }

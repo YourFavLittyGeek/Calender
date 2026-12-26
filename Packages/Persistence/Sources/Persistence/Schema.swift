@@ -5,7 +5,8 @@ import GRDB
 /// The tables, as numbered steps. A step that has shipped never changes; new ones are added at the end.
 ///
 /// A record is one row: its content as JSON, and next to it the values that lists filter and sort by. New optional
-/// properties of a task or project therefore need no step at all.
+/// properties of a task or project therefore need no step at all — unless lists filter by them, as with tags
+/// (step 3), which get an index table beside the JSON that stays the source of truth.
 enum Schema {
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -127,6 +128,38 @@ enum Schema {
                 CREATE INDEX record_completed ON record(endsAt) WHERE kind = 'task' AND endsAt IS NOT NULL;
                 CREATE INDEX record_unorganized ON record(id) WHERE \(isUnorganized);
                 """)
+        }
+        migrator.registerMigration("3") { db in
+            // One row per tag on a task, so `TaskFilter.tags` is a lookup, not a scan of every body. The body
+            // still holds the tags; this table is rebuilt from it on every write (see `Writer`).
+            try db.execute(sql: """
+                CREATE TABLE taskTag (
+                    kind TEXT NOT NULL DEFAULT 'task' CHECK (kind = 'task'),
+                    taskID TEXT NOT NULL,
+                    tag TEXT NOT NULL,
+                    PRIMARY KEY (taskID, tag),
+                    FOREIGN KEY (kind, taskID) REFERENCES record(kind, id) ON DELETE CASCADE
+                        DEFERRABLE INITIALLY DEFERRED
+                ) WITHOUT ROWID;
+                CREATE INDEX taskTag_tag ON taskTag(tag, taskID);
+                """)
+            // Backfill from the bodies that are already here. A body written before tags has no `tags` key and
+            // decodes with none — that is the old data, faithfully. A body that cannot be read at all throws,
+            // the migration is rolled back whole, and the old database is left exactly as it was: never an
+            // empty tag list invented for a task nobody could read.
+            let rows = try Row.fetchAll(db, sql: "SELECT id, body FROM record WHERE kind = 'task'")
+            for row in rows {
+                guard let id = UUID(uuidString: row["id"]) else { throw StorageError.damagedDatabase }
+                guard case .task(let task) = try RecordBody.decode(row["body"], RecordID(.task, id)) else {
+                    throw StorageError.unreadableRecord(RecordID(.task, id))
+                }
+                for tag in task.tags {
+                    try db.execute(
+                        sql: "INSERT INTO taskTag (taskID, tag) VALUES (?, ?)",
+                        arguments: [id.uuidString, tag]
+                    )
+                }
+            }
         }
         return migrator
     }

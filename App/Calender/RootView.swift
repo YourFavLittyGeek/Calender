@@ -6,7 +6,7 @@ enum Room: String, CaseIterable, Identifiable {
     var id: Self { self }
     var symbol: String {
         switch self {
-        case .areas: "square.stack.3d.up"
+        case .areas: Glyph.rooms
         case .today: "sun.max"
         case .calendar: "calendar"
         }
@@ -28,17 +28,11 @@ struct RootView: View {
     @State private var isAdding = false
     @State private var whisper: Room?
     @State private var whisperTask: Task<Void, Never>?
-    /// What the bar/dots show. During a swipe the paged TabView flips
-    /// `room` as soon as the page crosses halfway, while the page is
-    /// still travelling; animating the capsule then made the bar fight
-    /// the paging. The bar therefore follows on a short delay (the
-    /// page has settled), while a tap updates it immediately.
+    /// What the bar/dots show. The paged TabView flips `room` as the
+    /// page crosses halfway under the finger, and the capsule follows
+    /// in that same moment — no settle delay (device feedback: the
+    /// delayed capsule made room swipe feel slow and disconnected).
     @State private var barRoom = AppSettings.startRoom.room
-    /// Phase 3, device-tune: how long the bar capsule waits for a swipe
-    /// to settle before following. 220ms was eyeballed; try 160ms if the
-    /// capsule feels late on device.
-    private static let capsuleFollowDelay: Duration = Tuning.capsuleFollowDelay
-    @State private var barTask: Task<Void, Never>?
     @State private var focusMinimized = false
     /// The surface (Search/Inbox/Archive/Trash) the menu opened.
     @State private var surface: Surface?
@@ -145,12 +139,9 @@ struct RootView: View {
         .onChange(of: room) { _, newRoom in
             UserDefaults.standard.set(newRoom.rawValue, forKey: AppSettings.lastRoomKey)
             showWhisper(newRoom)
-            // Let the page finish travelling before the capsule slides.
-            // A tap already set barRoom, so this is then a no-op.
-            barTask?.cancel()
-            barTask = Task {
-                try? await Task.sleep(for: Self.capsuleFollowDelay)
-                guard !Task.isCancelled else { return }
+            // Capsule + dots follow during the drag, the moment the
+            // page crosses halfway — never after it settles.
+            if barRoom != newRoom {
                 withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
                     barRoom = newRoom
                 }
@@ -338,8 +329,8 @@ struct RootView: View {
         Button {
             showsMenu = true
         } label: {
-            Image(systemName: "gearshape")
-                .font(TypeScale.icon(17))
+            Image(systemName: Glyph.settings)
+                .font(TypeScale.icon(.row))
                 .foregroundStyle(Color.page)
                 .frame(width: 38, height: 38)
                 .background(Color.ink, in: Circle())
@@ -400,24 +391,21 @@ struct RootView: View {
 
     /// Floating glass tab bar. Tapping a tab and swiping the paged
     /// TabView both drive the same `room` selection; the capsule and
-    /// dots follow `barRoom`, which a tap sets immediately and a
-    /// swipe sets once the page has settled, so the bar animation
-    /// never fights the paging scroll.
+    /// dots follow `barRoom` immediately, during the drag.
     private var roomBar: some View {
         HStack(spacing: 2) {
             ForEach(Room.allCases) { item in
                 let isSelected = barRoom == item
                 Button {
-                    barTask?.cancel()
-                    withAnimation(calmMotion ? .easeOut(duration: 0.18)
-                                              : .spring(response: 0.45, dampingFraction: 0.9)) {
+                    withAnimation(calmMotion ? .easeOut(duration: 0.15)
+                                              : .spring(response: 0.32, dampingFraction: 0.9)) {
                         room = item
                         barRoom = item
                     }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.symbol)
-                            .font(TypeScale.icon(20))
+                            .font(TypeScale.icon(.tab))
                         Text(item.rawValue)
                             // Constant weight: changing it on selection
                             // resized the label during the slide.
@@ -517,7 +505,7 @@ private struct MenuSheet: View {
 
                     VStack(spacing: 0) {
                         menuRow(
-                            title: "Settings", systemImage: "gearshape",
+                            title: "Settings", systemImage: Glyph.settings,
                             tint: Color.secondaryText, count: nil,
                             identifier: "Settings", action: onSettings
                         )
@@ -553,6 +541,7 @@ private struct MenuSheet: View {
                 .padding(Spacing.xxl)
             }
             .background(Color.page.ignoresSafeArea())
+            .liveTheme()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -596,7 +585,7 @@ private struct MenuSheet: View {
                         .monospacedDigit()
                 }
                 Image(systemName: "chevron.right")
-                    .font(TypeScale.caption.weight(.semibold))
+                    .font(TypeScale.captionSemibold)
                     .foregroundStyle(Color.secondaryText)
                     .accessibilityHidden(true)
             }
@@ -642,17 +631,17 @@ struct UndoToastView: View {
         VStack(spacing: 0) {
             HStack(spacing: Spacing.m) {
                 Text(offer.message)
-                    .font(TypeScale.callout.weight(.medium))
+                    .font(TypeScale.calloutMedium)
                     .foregroundStyle(Color.ink)
                     .lineLimit(2)
                 Spacer(minLength: 0)
                 Button("Undo", action: undo)
-                    .font(TypeScale.callout.weight(.semibold))
+                    .font(TypeScale.calloutSemibold)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 Button(action: dismiss) {
                     Image(systemName: "xmark")
-                        .font(TypeScale.caption.weight(.bold))
+                        .font(TypeScale.captionBold)
                         .foregroundStyle(Color.secondaryText)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())

@@ -93,8 +93,8 @@ struct WidgetArea: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// One cell of the large pad's month grid, dominant tile included —
-/// the same rule as CalendarRoom: milestone diamond first, else the
-/// area with the most on that day.
+/// the same rule as CalendarRoom: the area with the most on
+/// that day.
 struct WidgetMonthDay: Codable, Equatable, Sendable, Identifiable {
     var id: Int { index }
     var index: Int
@@ -103,6 +103,8 @@ struct WidgetMonthDay: Codable, Equatable, Sendable, Identifiable {
     var isToday: Bool
     var tileIconName: String?
     var tileColorHex: String?
+    /// Legacy field, always false: kept so snapshots written by
+    /// older builds still decode. Nothing displays it.
     var isMilestone: Bool
     var count: Int
 }

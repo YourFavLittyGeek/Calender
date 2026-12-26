@@ -141,3 +141,43 @@ extension Priority {
         }
     }
 }
+
+extension ScheduledWorkBlock {
+    /// An all-day event stored as a work block: local midnight to
+    /// local midnight. The block is the honest core record for an
+    /// event the user creates here (external event snapshots belong
+    /// to their provider), so all-day is a span, not a flag.
+    var isAllDaySpan: Bool {
+        startDate == LocalDay(containing: startDate, in: .current).start(in: .current)
+            && endDate == LocalDay(containing: endDate, in: .current).start(in: .current)
+            && endDate > startDate
+    }
+
+    /// Every local day this block touches. A timed block ending at
+    /// midnight belongs to the day it started; an all-day span's
+    /// end day is excluded, as calendars store it.
+    func covers(_ day: LocalDay) -> Bool {
+        let first = LocalDay(containing: startDate, in: .current)
+        if isAllDaySpan {
+            let last = LocalDay(containing: endDate, in: .current)
+            return day >= first && day < last
+        }
+        let last = LocalDay(
+            containing: endDate.addingTimeInterval(-1), in: .current
+        )
+        return day >= first && day <= last
+    }
+
+    /// "9:00–10:00 AM", or "All day" / "Dec 26 – Dec 28 · All day".
+    var detailText: String {
+        if isAllDaySpan {
+            let first = LocalDay(containing: startDate, in: .current)
+            let last = LocalDay(containing: endDate, in: .current).adding(days: -1)
+            if first == last { return "All day" }
+            let format = Date.FormatStyle.dateTime.month(.abbreviated).day()
+            return "\(first.start(in: .current).formatted(format)) – "
+                + "\(last.start(in: .current).formatted(format)) · All day"
+        }
+        return startDate.rangeText(to: endDate)
+    }
+}

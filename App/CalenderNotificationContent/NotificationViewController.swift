@@ -87,9 +87,9 @@ final class NotificationViewController: UIViewController,
     }
 }
 
-/// B compact, self-contained: the extension cannot import the app's
-/// Design.swift unless stage 2 shares it, so the few tokens used are
-/// restated here (warm paper / AMOLED, Didot, mono month).
+/// B compact. Tokens are the shared ones
+/// (App/Shared/DesignTokensShared.swift, compiled into this
+/// target): warm paper / AMOLED, Didot, mono month.
 private struct NotificationContentB: View {
     var title: String
     var context: String
@@ -109,34 +109,16 @@ private struct NotificationContentB: View {
         }
     }
 
-    @Environment(\.colorScheme) private var scheme
-
-    private var ink: Color {
-        scheme == .dark
-            ? Color(red: 0.961, green: 0.949, blue: 0.918)
-            : Color(red: 0.102, green: 0.090, blue: 0.071)
-    }
-    private var secondary: Color {
-        scheme == .dark
-            ? Color(red: 0.655, green: 0.620, blue: 0.565)
-            : Color(red: 0.431, green: 0.404, blue: 0.361)
-    }
-    private var overdue: Color {
-        scheme == .dark
-            ? Color(red: 1.0, green: 0.541, blue: 0.502)
-            : Color(red: 0.706, green: 0.137, blue: 0.094)
-    }
-
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title)
-                    .font(.system(.headline, weight: .semibold))
-                    .foregroundStyle(ink)
+                    .font(TypeScale.headline)
+                    .foregroundStyle(Color.ink)
                     .lineLimit(2)
                 Text(context.isEmpty ? message : context)
-                    .font(.system(.caption, weight: .medium))
-                    .foregroundStyle(secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(2)
                 HStack(spacing: 8) {
                     ForEach(trioSymbols, id: \.self) { icon($0) }
@@ -148,21 +130,21 @@ private struct NotificationContentB: View {
                 VStack(spacing: 0) {
                     if let weekday {
                         Text(weekday)
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .font(TypeScale.mono(10, weight: .semibold))
                             .tracking(1.2)
-                            .foregroundStyle(overdue)
+                            .foregroundStyle(Color.overdue)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .offset(x: 0.6)
                     }
                     Text(dayNumber)
-                        .font(.custom("Didot", size: 34).weight(.bold))
-                        .foregroundStyle(ink)
+                        .font(TypeScale.displayBold(34))
+                        .foregroundStyle(Color.ink)
                         .monospacedDigit()
                     if let month {
                         Text(month)
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .font(TypeScale.mono(11, weight: .semibold))
                             .tracking(2)
-                            .foregroundStyle(secondary)
+                            .foregroundStyle(Color.secondaryText)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .offset(x: 1)
                     }
@@ -177,16 +159,34 @@ private struct NotificationContentB: View {
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(LinearGradient(
-                    colors: scheme == .dark
-                        ? [Color(red: 0.102, green: 0.102, blue: 0.125),
-                           Color(red: 0.047, green: 0.047, blue: 0.063)]
-                        : [.white, Color(red: 0.953, green: 0.937, blue: 0.902)],
-                    startPoint: .top, endPoint: .bottom
-                ))
+            // Through-paper clips (STEP 5, shared SpiralClips,
+            // identical to the in-app preview): loop + back legs
+            // behind the paper card, front legs over it into
+            // their holes. Two clips, centres 39 from each
+            // edge, 10x26 — count and geometry unchanged.
+            ZStack(alignment: .top) {
+                SpiralClips(
+                    count: 2, layer: .behindPaper,
+                    distribution: .edgeCentres,
+                    horizontalPadding: 39,
+                    clipWidth: 10, clipHeight: 26, clipOffsetY: -7
+                )
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [Color.paperTop, Color.paperBottom],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
-        .overlay(alignment: .top) { clips }
+        .overlay(alignment: .top) {
+            SpiralClips(
+                count: 2, layer: .overPaper,
+                distribution: .edgeCentres,
+                horizontalPadding: 39,
+                clipWidth: 10, clipHeight: 26, clipOffsetY: -7
+            )
+        }
         // Fixed date column + trio row: cap growth, title/context
         // already wrap to 2 lines and truncate gracefully.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -196,38 +196,10 @@ private struct NotificationContentB: View {
 
     private func icon(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 16, weight: .light))
-            .foregroundStyle(secondary)
+            .font(TypeScale.icon(.row))
+            .foregroundStyle(Color.secondaryText)
             .frame(width: 34, height: 34)
-            .background(secondary.opacity(0.12), in: Circle())
+            .background(Color.secondaryText.opacity(0.12), in: Circle())
             .accessibilityHidden(true)
-    }
-
-    private var clips: some View {
-        HStack {
-            clip
-            Spacer()
-            clip
-        }
-        .padding(.horizontal, 34)
-        .offset(y: -7)
-        .accessibilityHidden(true)
-    }
-
-    private var clip: some View {
-        Capsule()
-            .fill(LinearGradient(
-                colors: [
-                    Color(red: 0.92, green: 0.93, blue: 0.95),
-                    Color(red: 0.62, green: 0.64, blue: 0.68),
-                    Color(red: 0.38, green: 0.39, blue: 0.43)
-                ],
-                startPoint: .leading, endPoint: .trailing
-            ))
-            .frame(width: 10, height: 26)
-            .overlay {
-                Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
-            }
-            .shadow(color: .black.opacity(0.18), radius: 2, y: 2)
     }
 }

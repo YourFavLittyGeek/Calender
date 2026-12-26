@@ -218,7 +218,7 @@ struct AppleCalendarSettingsScreen: View {
                     } label: {
                         SettingsRowLabel(
                             title: "Turn on in iOS Settings",
-                            systemImage: "gear", tint: .orange
+                            systemImage: Glyph.settings, tint: .orange
                         )
                     }
                     .accessibilityIdentifier("apple-calendar-open-ios-settings")
@@ -235,7 +235,7 @@ struct AppleCalendarSettingsScreen: View {
                     } label: {
                         SettingsRowLabel(
                             title: "Change in iOS Settings",
-                            systemImage: "gear", tint: .orange
+                            systemImage: Glyph.settings, tint: .orange
                         )
                     }
                 default:
@@ -277,7 +277,7 @@ struct AppleCalendarSettingsScreen: View {
                             HStack(spacing: 10) {
                                 Circle()
                                     .fill(
-                                        calendar.colorHex.map(Color.fill(hex:))
+                                        calendar.colorHex.map { Color.fill(hex: $0) }
                                             ?? Color.secondaryText
                                     )
                                     .frame(width: 10, height: 10)

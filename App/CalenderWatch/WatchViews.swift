@@ -63,23 +63,21 @@ struct WatchRootView: View {
 // MARK: Shared bits
 
 extension Color {
+    /// Stored area colour on the wrist; neutral gray when absent
+    /// or unparseable (the shared fill's secondary-ink fallback is
+    /// a phone-paper colour, too dark on the watch face).
     init(watchHex hex: String?) {
-        if let c = WatchColor.components(of: hex) {
-            self.init(red: c.red, green: c.green, blue: c.blue)
+        if let hex, RGB(hex: hex) != nil {
+            self = Color.fill(hex: hex)
         } else {
             self.init(white: 0.55)
         }
     }
 
-    static func ink(on hex: String?) -> Color {
-        WatchColor.prefersDarkInk(on: hex)
-            ? Color(red: 0.10, green: 0.09, blue: 0.07) : .white
-    }
-
-    static let watchRed = Color(red: 0.85, green: 0.23, blue: 0.20)
-    static let watchGreen = Color(red: 0.20, green: 0.78, blue: 0.35)
-    static let watchIndigo = Color(red: 0.35, green: 0.38, blue: 0.95)
-    static let watchAmber = Color(red: 0.95, green: 0.62, blue: 0.15)
+    /// Text on a stored-colour fill: the shared contrast rule.
+    static func ink(on hex: String?) -> Color { Color.onFill(hex: hex) }
+    // Wrist palette (watchRed/Green/Indigo/Amber) is shared:
+    // DesignTokensShared.swift, also compiled into complications.
 }
 
 /// Tracked caps centred on their axis: tracking adds trailing
@@ -157,13 +155,21 @@ extension View {
     ) -> some View {
         modifier(WatchFont(size: size, weight: weight, design: design))
     }
+
+    /// The wrist mono token: TypeScale.mono's design, but scaled
+    /// by the watch's text size like every other watch font.
+    func watchMono(
+        _ size: CGFloat, _ weight: Font.Weight = .regular
+    ) -> some View {
+        watchFont(size, weight, design: .monospaced)
+    }
 }
 
 struct StaleNote: View {
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: "iphone")
-                .font(.system(size: 18, weight: .light))
+                .font(TypeScale.icon(18))
                 .foregroundStyle(.secondary)
             Text("Open Calender\non iPhone")
                 .watchFont(13, .medium)
@@ -203,7 +209,7 @@ struct NextPage: View {
                         .minimumScaleFactor(0.8)
                 } else if store.isFresh, let snapshot = store.snapshot {
                     Text("\(snapshot.openCount) left")
-                        .watchFont(11, design: .monospaced)
+                        .watchMono(11)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -217,7 +223,7 @@ struct NextPage: View {
                     capturing = true
                 } label: {
                     Image(systemName: "mic")
-                        .font(.system(size: 15, weight: .light))
+                        .font(TypeScale.icon(15))
                         .frame(width: 36, height: 32)
                 }
                 .buttonStyle(.bordered)
@@ -248,7 +254,7 @@ struct NextPage: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: focus.isPaused ? "play" : "pause")
-                        .font(.system(size: 13, weight: .light))
+                        .font(TypeScale.icon(13))
                         .foregroundStyle(Color.watchAmber)
                     if focus.isPaused {
                         Text(durationText(focus.pausedRemaining))
@@ -272,7 +278,7 @@ struct NextPage: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "scope")
-                        .font(.system(size: 13, weight: .light))
+                        .font(TypeScale.icon(13))
                         .foregroundStyle(Color.watchAmber)
                     Text("\(focus.startMinutes)m")
                         .monospacedDigit()
@@ -325,7 +331,7 @@ struct SwipeTaskCard: View {
                         alignment: offset > 0 ? .leading : .trailing
                     ) {
                         Image(systemName: action.symbol)
-                            .font(.system(size: 20, weight: .light))
+                            .font(TypeScale.icon(20))
                             .foregroundStyle(action.tint)
                             .padding(.horizontal, 12)
                             .scaleEffect(reduceMotion
@@ -382,7 +388,7 @@ struct SwipeTaskCard: View {
                     .frame(width: 7, height: 7)
                 if let time = item.timeText {
                     Text(time)
-                        .watchFont(11, .medium, design: .monospaced)
+                        .watchMono(11, .medium)
                         .foregroundStyle(item.isOverdue
                             ? Color.watchRed : .secondary)
                         .monospacedDigit()
@@ -390,14 +396,14 @@ struct SwipeTaskCard: View {
                 }
                 if let areaName {
                     Text("· \(areaName)")
-                        .watchFont(11, design: .monospaced)
+                        .watchMono(11)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if areaName == nil {
                     Image(systemName: item.iconName)
-                        .font(.system(size: 12, weight: .light))
+                        .font(TypeScale.icon(12))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -484,7 +490,7 @@ struct DeskPage: View {
                     .uppercased()
             )
             Text(now.formatted(.dateTime.day()))
-                .font(.custom("Didot-Bold", size: 54))
+                .font(TypeScale.displayBold(54))
                 .monospacedDigit()
                 .lineLimit(1)
                 .frame(height: 58)
@@ -505,7 +511,7 @@ struct DeskPage: View {
                 )
                 .padding(.top, 6)
                 Text("\(snapshot.openCount) left")
-                    .watchFont(11, design: .monospaced)
+                    .watchMono(11)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             } else {
@@ -550,12 +556,12 @@ struct ShelfPage: View {
                 if let total = store.snapshot?.areas.count,
                    total > shown.count {
                     Text("+\(total - shown.count) areas")
-                        .watchFont(11, design: .monospaced)
+                        .watchMono(11)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 } else if let snapshot = store.snapshot {
                     Text("\(snapshot.openCount) left today")
-                        .watchFont(11, design: .monospaced)
+                        .watchMono(11)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -610,7 +616,7 @@ struct Spine: View {
             }
             Spacer(minLength: 0)
             Image(systemName: area.iconName)
-                .font(.system(size: 11, weight: .light))
+                .font(TypeScale.icon(11))
                 .foregroundStyle(ink)
         }
         .padding(.vertical, 6)

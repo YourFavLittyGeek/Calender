@@ -38,6 +38,7 @@ Fixed rules on the device, no AI, **English only** (D12 is open).
 | `Dentist friday 3pm for 20 min !!` | Work block, 20 minutes, high priority |
 | `Tax by 20 May` | Deadline |
 | `Paint #home @household` | Project and category |
+| `Buy milk +errands +home` | Tags (several; `#`/`@` were taken — see [tags.md](tags.md)) |
 
 - When in doubt, words stay in the title: "at 3" could be morning or afternoon.
 - Removing a chip puts its words back. A chip can be changed between planned day, scheduled time and deadline.

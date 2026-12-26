@@ -1055,7 +1055,7 @@ struct NotificationPrimingSheet: View {
     private func receiptRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .font(TypeScale.caption.weight(.semibold))
+                .font(TypeScale.captionSemibold)
                 .tracking(0.8)
                 .textCase(.uppercase)
                 .foregroundStyle(Color.secondaryText)
@@ -1063,7 +1063,7 @@ struct NotificationPrimingSheet: View {
             DottedLeader(dash: [1.5, 3.5])
                 .layoutPriority(-1)
             Text(value)
-                .font(.system(size: 14, design: .monospaced))
+                .font(TypeScale.mono(14))
                 .foregroundStyle(Color.ink)
                 .multilineTextAlignment(.trailing)
         }
@@ -1102,18 +1102,18 @@ struct NotificationPreviewB: View {
             VStack(spacing: 0) {
                 Text(day.start(in: .current)
                     .formatted(.dateTime.weekday(.abbreviated)).uppercased())
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .font(TypeScale.mono(10, weight: .semibold))
                     .tracking(1.2)
                     .foregroundStyle(Color.overdue)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .offset(x: 0.6)
                 Text("\(day.day)")
-                    .font(TypeScale.display(34).weight(.bold))
+                    .font(TypeScale.displayBold(34))
                     .foregroundStyle(Color.ink)
                     .monospacedDigit()
                 Text(day.start(in: .current)
                     .formatted(.dateTime.month(.abbreviated)).uppercased())
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(TypeScale.mono(11, weight: .semibold))
                     .tracking(2)
                     .foregroundStyle(Color.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -1125,17 +1125,39 @@ struct NotificationPreviewB: View {
         .padding(.top, 18)
         .padding(.bottom, 14)
         .background {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            // Through-paper clips (STEP 5, shared SpiralClips):
+            // loop + back legs behind the paper card, front
+            // legs over it into their holes. Two clips at their
+            // existing centres (39 from each edge), 10x26.
+            ZStack(alignment: .top) {
+                SpiralClips(
+                    count: 2, layer: .behindPaper,
+                    distribution: .edgeCentres,
+                    horizontalPadding: 39,
+                    clipWidth: 10, clipHeight: 26, clipOffsetY: -7
+                )
+                RoundedRectangle(
+                    cornerRadius: Radius.card, style: .continuous
+                )
                 .fill(LinearGradient(
                     colors: [Color.paperTop, Color.paperBottom],
                     startPoint: .top, endPoint: .bottom
                 ))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .overlay {
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .strokeBorder(Color.paperBorder, lineWidth: 1)
         }
-        .overlay(alignment: .top) { clips }
+        .overlay(alignment: .top) {
+            SpiralClips(
+                count: 2, layer: .overPaper,
+                distribution: .edgeCentres,
+                horizontalPadding: 39,
+                clipWidth: 10, clipHeight: 26, clipOffsetY: -7
+            )
+        }
         .tokenShadow(.card)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Preview of a Calender notification: \(title), \(context), \(day.shortText). Actions: Complete, Tomorrow, Focus.")
@@ -1143,40 +1165,10 @@ struct NotificationPreviewB: View {
 
     private func previewAction(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(TypeScale.icon(16))
+            .font(TypeScale.icon(.row))
             .foregroundStyle(Color.secondaryText)
             .frame(width: 34, height: 34)
             .background(Color.pill, in: Circle())
             .accessibilityHidden(true)
-    }
-
-    /// Two metal clips over the top edge, lit like the calendar pad's
-    /// rings: bright spine, darker jaw, soft shadow on the paper.
-    private var clips: some View {
-        HStack {
-            clip
-            Spacer()
-            clip
-        }
-        .padding(.horizontal, 34)
-        .offset(y: -7)
-        .accessibilityHidden(true)
-    }
-
-    private var clip: some View {
-        Capsule()
-            .fill(LinearGradient(
-                colors: [
-                    Color(red: 0.92, green: 0.93, blue: 0.95),
-                    Color(red: 0.62, green: 0.64, blue: 0.68),
-                    Color(red: 0.38, green: 0.39, blue: 0.43)
-                ],
-                startPoint: .leading, endPoint: .trailing
-            ))
-            .frame(width: 10, height: 26)
-            .overlay {
-                Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
-            }
-            .shadow(color: .black.opacity(0.18), radius: 2, y: 2)
     }
 }

@@ -194,7 +194,7 @@ struct TaskCardView: View {
             // one quiet context line below.
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
-                    .font(TypeScale.body.weight(.medium))
+                    .font(TypeScale.bodyMedium)
                     .lineSpacing(1)
                     .strikethrough(task.isCompleted)
                     .foregroundStyle(task.isCompleted ? Color.secondaryText : Color.ink)
@@ -291,7 +291,7 @@ struct TaskCardView: View {
                     .accessibilityHidden(true)
                 if let category {
                     Text(category.name)
-                        .font(TypeScale.caption.weight(.semibold))
+                        .font(TypeScale.captionSemibold)
                         .foregroundStyle(Color.text(hex: category.colorHex))
                         .lineLimit(1)
                         .layoutPriority(1)
@@ -331,6 +331,9 @@ struct TaskCardView: View {
         if let waiting = row.waitingFor.first {
             let extra = row.waitingFor.count > 1 ? " +\(row.waitingFor.count - 1)" : ""
             tags.append(Tag(text: "Waiting for \(waiting.title)\(extra)", symbol: "hourglass", color: Color.secondaryText))
+        }
+        for tag in task.tags {
+            tags.append(Tag(text: "+\(tag)", symbol: Glyph.tag, color: Color.secondaryText))
         }
         return tags
     }
@@ -502,7 +505,7 @@ struct OccurrenceCardView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(occurrence.title)
-                    .font(TypeScale.body.weight(.medium))
+                    .font(TypeScale.bodyMedium)
                     .lineSpacing(1)
                     .strikethrough(occurrence.isCompleted)
                     .foregroundStyle(occurrence.isCompleted ? Color.secondaryText : Color.ink)
@@ -515,7 +518,7 @@ struct OccurrenceCardView: View {
                 HStack(spacing: 6) {
                     TagPill(text: "Repeats", systemImage: "repeat")
                     if streak > 0 {
-                        TagPill(text: "\(streak) streak", systemImage: "flame.fill", color: Color.milestone)
+                        TagPill(text: "\(streak) streak", systemImage: "flame.fill", color: Color.amber)
                     }
                     if occurrence.isRescheduled {
                         TagPill(text: "Moved", systemImage: "arrow.turn.down.right")
@@ -609,7 +612,7 @@ struct EntryCardView: View {
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(TypeScale.body.weight(.medium))
+                    .font(TypeScale.bodyMedium)
                     .lineSpacing(1)
                     .strikethrough(isDone)
                     .foregroundStyle(isDone ? Color.secondaryText : Color.ink)
@@ -770,7 +773,7 @@ struct RecurrenceSheet: View {
                     .foregroundStyle(Color.ink)
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(TypeScale.body.weight(.medium)).foregroundStyle(Color.ink)
+                    Text(title).font(TypeScale.bodyMedium).foregroundStyle(Color.ink)
                     Text(detail).font(TypeScale.subhead).foregroundStyle(Color.secondaryText)
                         .multilineTextAlignment(.leading)
                 }

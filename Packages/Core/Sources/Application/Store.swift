@@ -122,10 +122,13 @@ public struct TaskFilter: Equatable, Sendable {
     public var project: Link
     public var parent: Link
     public var plannedDays: ClosedRange<LocalDay>?
+    /// Canonical tags the task must all carry (AND, not OR). Empty means any. A value that cannot be a tag is
+    /// kept as typed, lower-cased, so it matches nothing instead of silently widening the filter.
+    public var tags: Set<String>
 
     public init(
         place: Place = .current, statuses: Set<TaskStatus> = Set(TaskStatus.allCases), category: Link = .any,
-        project: Link = .any, parent: Link = .any, plannedDays: ClosedRange<LocalDay>? = nil
+        project: Link = .any, parent: Link = .any, plannedDays: ClosedRange<LocalDay>? = nil, tags: Set<String> = []
     ) {
         self.place = place
         self.statuses = statuses
@@ -133,6 +136,7 @@ public struct TaskFilter: Equatable, Sendable {
         self.project = project
         self.parent = parent
         self.plannedDays = plannedDays
+        self.tags = Set(tags.map { TaskItem.normalizedTag($0) ?? $0.lowercased() })
     }
 
     public func matches(_ task: TaskItem) -> Bool {
@@ -140,6 +144,7 @@ public struct TaskFilter: Equatable, Sendable {
             && statuses.contains(task.status)
             && category.matches(task.categoryID) && project.matches(task.projectID) && parent.matches(task.parentTaskID)
             && (plannedDays.map { days in task.plannedDay.map(days.contains) ?? false } ?? true)
+            && tags.isSubset(of: Set(task.tags))
     }
 }
 

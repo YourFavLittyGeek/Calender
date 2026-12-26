@@ -207,6 +207,88 @@ final class DatabaseStoreTests: XCTestCase {
         await assertThrows(.newerVersion) { _ = try DatabaseStore(directory: self.directory) }
     }
 
+    /// Step 3 (the tag index) over a database from before tags: bodies with tags are backfilled, a body without
+    /// the key loads with none, and a body nobody can read refuses the migration instead of inventing empty tags.
+    func testTagMigrationBackfillsAndRefusesUnreadableBodies() async throws {
+        let tagged = try TaskItem(title: "Tagged", tags: ["errands", "home"], createdAt: now, updatedAt: now)
+        let old = try task("Old")
+        do {
+            let store = try DatabaseStore(directory: directory)
+            try await create(tagged, in: store)
+            // Rewrite the second task as a pre-tags row: same columns, a body with no `tags` key, no index rows,
+            // and step 3 unrecorded, as an older version would have left the file.
+            try await create(old, in: store)
+            try await store.pool.close()
+        }
+        let queue = try DatabaseQueue(path: file.path)
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '3'")
+            try db.execute(sql: "DROP TABLE taskTag")
+        }
+        try await queue.close()
+
+        let store = try DatabaseStore(directory: directory)
+        let foundTagged = try await store.find(TaskItem.self, tagged.id)?.value
+        let foundOld = try await store.find(TaskItem.self, old.id)?.value
+        XCTAssertEqual(foundTagged?.tags, ["errands", "home"])
+        XCTAssertEqual(foundOld?.tags, [])
+        let filtered = try await store.page(TaskItem.self, .tasks(TaskFilter(tags: ["errands", "home"]))).items.map(\.value.id)
+        XCTAssertEqual(filtered, [tagged.id])
+        let indexed = try await store.pool.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM taskTag")! }
+        XCTAssertEqual(indexed, 2)
+        try await store.pool.close()
+
+        // Now an unreadable task body, with step 3 again unrecorded: opening must fail and change nothing.
+        let damaged = try DatabaseQueue(path: file.path)
+        let goodBody = try await damaged.read { try String.fetchOne($0, sql: "SELECT body FROM record WHERE id = ?", arguments: [old.id.uuidString])! }
+        try await damaged.write { db in
+            try db.execute(sql: "UPDATE record SET body = '{}' WHERE id = ?", arguments: [old.id.uuidString])
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '3'")
+            try db.execute(sql: "DROP TABLE taskTag")
+        }
+        try await damaged.close()
+        XCTAssertThrowsError(try DatabaseStore(directory: directory))
+        let repair = try DatabaseQueue(path: file.path)
+        try await repair.write { db in
+            try db.execute(sql: "UPDATE record SET body = ? WHERE id = ?", arguments: [goodBody, old.id.uuidString])
+        }
+        try await repair.close()
+        let reopened = try DatabaseStore(directory: directory)
+        let stillThere = try await reopened.find(TaskItem.self, tagged.id)?.value
+        XCTAssertEqual(stillThere?.tags, ["errands", "home"])
+    }
+
+    /// Tags follow the task through edit, export/import and permanent deletion (index rows included).
+    func testTagsRoundTripAndAreErased() async throws {
+        let store = try DatabaseStore(directory: directory)
+        let item = try TaskItem(title: "Shop", tags: ["errands"], createdAt: now, updatedAt: now)
+        try await create(item, in: store)
+        var edited = try await store.find(TaskItem.self, item.id)!
+        edited.value.tags = ["home", "errands"]
+        try await store.apply(ChangeSet(action: "test", edits: [.update(edited)], at: now))
+        let byHome = try await store.page(TaskItem.self, .tasks(TaskFilter(tags: ["home"]))).items.map(\.value.id)
+        XCTAssertEqual(byHome, [item.id])
+
+        let data = try await store.export()
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("\"tags\":[\"home\",\"errands\"]"))
+        let copy = try DatabaseStore(directory: makeTestDirectory())
+        try await copy.importRecords(from: data, at: now)
+        let copied = try await copy.find(TaskItem.self, item.id)?.value
+        XCTAssertEqual(copied?.tags, ["home", "errands"])
+        let copiedFiltered = try await copy.page(TaskItem.self, .tasks(TaskFilter(tags: ["home"]))).items.map(\.value.id)
+        XCTAssertEqual(copiedFiltered, [item.id])
+        let reexported = try await copy.export()
+        XCTAssertEqual(reexported, data)
+
+        let current = try await store.find(TaskItem.self, item.id)!
+        var trashed = current
+        trashed.value.deletedAt = now
+        try await store.apply(ChangeSet(action: "test", edits: [.update(trashed)], at: now))
+        try await store.deletePermanently([item.recordID], by: .user, at: now)
+        let left = try await store.pool.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM taskTag")! }
+        XCTAssertEqual(left, 0)
+    }
+
     func testADamagedFileIsReportedAndLeftAlone() async throws {
         let rubbish = Data(repeating: 7, count: 10_000)
         try rubbish.write(to: file)

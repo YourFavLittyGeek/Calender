@@ -220,6 +220,11 @@ struct Writer {
             let key: StatementArguments = [change.id.kind.rawValue, change.id.id.uuidString]
             let body = try change.after.map(RecordBody.encode)
             try run("DELETE FROM reference WHERE kind = ? AND id = ?", key)
+            // The tag index follows the body in the same transaction: cleared here, rewritten below, and gone
+            // entirely when the task is. A rolled-back change rolls this back with it.
+            if change.id.kind == .task {
+                try run("DELETE FROM taskTag WHERE taskID = ?", [change.id.id.uuidString])
+            }
             if let record = change.after, let body {
                 try run("""
                     INSERT INTO record (kind, id, version, body, \(RecordColumns.names)) VALUES (\(Self.marks(14)))
@@ -228,6 +233,11 @@ struct Writer {
                     """, key + [version, body] + RecordColumns(record).arguments)
                 for reference in record.references {
                     try run("INSERT INTO reference VALUES (?, ?, ?, ?)", key + [reference.kind.rawValue, reference.id.uuidString])
+                }
+                if case .task(let task) = record {
+                    for tag in task.tags {
+                        try run("INSERT INTO taskTag (taskID, tag) VALUES (?, ?)", [task.id.uuidString, tag])
+                    }
                 }
             } else {
                 try run("DELETE FROM record WHERE kind = ? AND id = ?", key)
@@ -254,6 +264,8 @@ struct Writer {
             // The summary may name them.
             try run("UPDATE history SET summary = NULL WHERE version IN (SELECT version FROM change WHERE kind = ? AND id = ?)", key)
             try run("UPDATE change SET bodyBefore = NULL, bodyAfter = NULL, isErased = 1 WHERE kind = ? AND id = ?", key)
+            // A tag is text the user typed; erasing the task erases it from the index too.
+            if id.kind == .task { try run("DELETE FROM taskTag WHERE taskID = ?", [id.id.uuidString]) }
             try run("DELETE FROM proposal WHERE id IN (SELECT proposal FROM proposalEdit WHERE kind = ? AND id = ?)", key)
         }
     }

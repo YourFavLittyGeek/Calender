@@ -157,6 +157,10 @@ struct StoredQuery {
             if let days = filter.plannedDays {
                 add("plannedDay BETWEEN ? AND ?", [days.lowerBound.description, days.upperBound.description])
             }
+            // Every wanted tag, via the table step 3 built. Sorted so the same filter always makes the same SQL.
+            for tag in filter.tags.sorted() {
+                add("EXISTS (SELECT 1 FROM taskTag WHERE taskTag.taskID = record.id AND taskTag.tag = ?)", [tag])
+            }
         case .openTasks(let date):
             (kind, conditions, arguments, index) = (.task, ["place = 0", "startsAt < ?"], [seconds(date)], "record_time")
         case .tasksCompleted(let range):

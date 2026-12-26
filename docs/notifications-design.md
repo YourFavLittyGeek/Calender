@@ -145,8 +145,9 @@ was preserved untouched.
    `App/CalenderNotificationContent/` (staged view controller +
    `Info.plist` as specified; `Info.plist` excluded from the
    synchronized group since `INFOPLIST_FILE` points at it). The
-   restated design tokens stayed — sharing `Design.swift` would
-   have meant sharing `AppSettings` too.
+   design tokens are now shared via
+   `App/Shared/DesignTokensShared.swift` (Step 3); app-only
+   `Design.swift` still is not shared, as it reads `AppSettings`.
 2. **Widget extension target** `CalenderWidgets`, bundle ID
    `com.yourfavlittygeek.calender.widgets` (note: `.widgets`, not
    the `.widget` floated in stage 1), embedded likewise, carrying

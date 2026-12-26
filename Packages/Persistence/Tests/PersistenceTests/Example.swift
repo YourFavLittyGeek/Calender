@@ -36,7 +36,8 @@ struct Example {
             let milestone = try Milestone(projectID: project.id, title: "M", sortOrder: order(), createdAt: now, updatedAt: now)
             var task = try TaskItem(
                 title: "Task \(copy)", notes: "é e\u{301} \u{0} \\", priority: .high, categoryID: Bool.random(using: &random) ? category.id : nil,
-                projectID: project.id, plannedDay: day.adding(days: order()), deadline: Deadline(due: .day(day)),
+                projectID: project.id, tags: copy % 2 == 0 ? ["alpha", "beta"] : ["alpha"],
+                plannedDay: day.adding(days: order()), deadline: Deadline(due: .day(day)),
                 estimatedDuration: 0.1 + 0.2, sortOrder: order(), createdAt: date(), updatedAt: now
             )
             if copy % 5 == 4 { task.archive(at: now) }
@@ -47,7 +48,7 @@ struct Example {
             let looseBlock = try ScheduledWorkBlock(taskID: loose.id, title: "L", startDate: now, endDate: now + 60, createdAt: now, updatedAt: now)
             var repeating = try TaskItem(title: "Repeating", sortOrder: order(), createdAt: date(), updatedAt: now)
             try repeating.startRepeating(.init(frequency: .daily), start: LocalDateTime(day: day, hour: 9), at: now)
-            let child = try TaskItem(title: "Child", parentTaskID: task.id, sortOrder: order(), createdAt: date(), updatedAt: now)
+            let child = try TaskItem(title: "Child", parentTaskID: task.id, tags: ["beta"], sortOrder: order(), createdAt: date(), updatedAt: now)
             let routine = try Routine(
                 title: "R", categoryID: category.id, recurrenceRule: .init(frequency: .daily),
                 start: LocalDateTime(day: day, hour: 8), createdAt: date(), updatedAt: now
@@ -123,7 +124,8 @@ struct Example {
                 place: Place.allCases.randomElement(using: &random)!,
                 statuses: Bool.random(using: &random) ? Set(TaskStatus.allCases) : [.todo], category: link(categories.map(\.id)),
                 project: link(projects.map(\.id)), parent: link(tasks.map(\.id)),
-                plannedDays: Bool.random(using: &random) ? start...start.adding(days: 2) : nil
+                plannedDays: Bool.random(using: &random) ? start...start.adding(days: 2) : nil,
+                tags: [[], ["alpha"], ["alpha", "beta"], ["missing"]].randomElement(using: &random)!
             )))
             let range = DateInterval(
                 start: now + Double(Int.random(in: -60...60, using: &random)) * 3_600.1,

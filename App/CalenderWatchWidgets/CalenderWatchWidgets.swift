@@ -72,7 +72,7 @@ struct ComplicationRing: View {
             Circle()
                 .trim(from: 0, to: max(0, min(1, fraction)))
                 .stroke(
-                    Color(red: 0.20, green: 0.78, blue: 0.35),
+                    Color.watchGreen,
                     style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
@@ -196,9 +196,7 @@ struct FocusView: View {
     @Environment(\.widgetFamily) private var family
     let entry: WatchEntry
 
-    private var amber: Color {
-        Color(red: 0.95, green: 0.62, blue: 0.15)
-    }
+    private var amber: Color { Color.watchAmber }
 
     var body: some View {
         let focus = entry.fresh?.focus
@@ -210,7 +208,7 @@ struct FocusView: View {
                     Image(systemName: focus?.isActive == true
                         ? (focus?.isPaused == true ? "pause" : "scope")
                         : "scope")
-                        .font(.system(size: 18, weight: .light))
+                        .font(TypeScale.icon(18))
                         .foregroundStyle(amber)
                 }
                 .frame(width: 44, height: 44)
@@ -256,7 +254,7 @@ struct FocusView: View {
                 AccessoryWidgetBackground()
                 Image(systemName: focus?.isActive == true
                     && focus?.isPaused == true ? "pause" : "scope")
-                    .font(.system(size: 20, weight: .light))
+                    .font(TypeScale.icon(20))
                     .foregroundStyle(amber)
             }
         }
@@ -291,7 +289,7 @@ struct CaptureView: View {
                 ZStack {
                     AccessoryWidgetBackground()
                     Image(systemName: "mic")
-                        .font(.system(size: 18, weight: .light))
+                        .font(TypeScale.icon(18))
                 }
                 .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 1) {
@@ -308,7 +306,7 @@ struct CaptureView: View {
             ZStack {
                 AccessoryWidgetBackground()
                 Image(systemName: "mic")
-                    .font(.system(size: 20, weight: .light))
+                    .font(TypeScale.icon(20))
             }
         }
     }

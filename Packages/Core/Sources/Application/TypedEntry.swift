@@ -44,6 +44,9 @@ public struct TypedEntry: Equatable, Sendable {
         case priority(Priority)
         case project(Name)
         case category(Name)
+        /// A canonical tag, typed `+tag`. Unlike a project or area it needs no existing record and is never
+        /// unknown: using it is creating it. A task may carry several.
+        case tag(String)
     }
 
     public struct Part: Equatable, Sendable {
@@ -57,23 +60,45 @@ public struct TypedEntry: Equatable, Sendable {
     /// Further lines.
     public let notes: String
     public private(set) var parts: [Part]
+    /// Tags typed again. Not parts, but their words leave the title too.
+    private let repeated: [Range<String.Index>]
 
-    init(text: String, notes: String, parts: [Part]) {
+    init(text: String, notes: String, parts: [Part], repeated: [Range<String.Index>] = []) {
         self.text = text
         self.notes = notes
         self.parts = parts
+        self.repeated = repeated
     }
 
     /// The text without the understood parts.
     public var title: String {
         var rest = ""
         var end = text.startIndex
-        for range in parts.compactMap(\.range).sorted(by: { $0.lowerBound < $1.lowerBound }) {
+        for range in (parts.compactMap(\.range) + repeated).sorted(by: { $0.lowerBound < $1.lowerBound }) {
             rest += text[end..<range.lowerBound] + " "
             end = range.upperBound
         }
         rest += text[end...]
         return rest.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// The tags this entry would save, in the order typed, each once.
+    public var tags: [String] {
+        var seen: Set<String> = []
+        return parts.compactMap { part in
+            guard case .tag(let tag) = part.value, seen.insert(tag).inserted else { return nil }
+            return tag
+        }
+    }
+
+    /// Adds tags that were not typed (a later capture sheet's tag picker, say) as parts with no range, so what
+    /// `parts` says is still what gets saved. Invalid or already-present tags are left out; callers that must
+    /// not lose one validate with `TaskItem.normalizedTags` first.
+    public mutating func addTags(_ raw: [String]) {
+        for value in raw {
+            guard let tag = TaskItem.normalizedTag(value), !tags.contains(tag) else { continue }
+            parts.append(.init(value: .tag(tag), range: nil))
+        }
     }
 
     public var unknownNames: [String] {
@@ -124,17 +149,21 @@ public struct TypedEntry: Equatable, Sendable {
 /// | for 20 min, for 1.5 hours, for 1h30 | Duration |
 /// | `!`, `!!`, `!!!` | Medium, high, urgent |
 /// | `#name`, `@name` | Project, category |
+/// | `+tag` | Tag (several allowed; `#` and `@` were taken, and a tag must not look like either) |
 public struct EntryParser: Sendable {
     /// Where the entry was opened. Typed parts of the same kind win.
     public struct Place: Equatable, Sendable {
         public var projectID: UUID?
         public var categoryID: UUID?
         public var day: LocalDay?
+        /// Tags every entry opened here starts with. Typed `+tag`s are added to them, never replaced by them.
+        public var tags: [String]
 
-        public init(projectID: UUID? = nil, categoryID: UUID? = nil, day: LocalDay? = nil) {
+        public init(projectID: UUID? = nil, categoryID: UUID? = nil, day: LocalDay? = nil, tags: [String] = []) {
             self.projectID = projectID
             self.categoryID = categoryID
             self.day = day
+            self.tags = tags
         }
     }
 
@@ -172,13 +201,19 @@ public struct EntryParser: Sendable {
         let ignored = Set(ignoring.map(Self.fold))
         let words = Words(first)
         var parts: [TypedEntry.Part] = []
+        var repeated: [Range<String.Index>] = []
         var index = 0
         while index < words.count {
             guard let (value, count) = value(in: words, at: index, now) else { index += 1; continue }
             let range = value.nameRange.map(words.withPunctuation) ?? words.range(index, count)
             // Only the first of a kind counts. The words of a second one stay in the title, and so do ignored ones. All of
-            // them: without "tomorrow", the "3pm" behind it must not count alone.
-            if !ignored.contains(Self.fold(String(first[range]))), !parts.contains(where: { $0.value.isSameKind(as: value.value) }) {
+            // them: without "tomorrow", the "3pm" behind it must not count alone. Tags are the exception: several
+            // count, and a repeated one is consumed without a second part, so its words leave the title too.
+            let isRepeatedTag = if case .tag(let tag) = value.value { parts.contains { $0.value == .tag(tag) } } else { false }
+            if isRepeatedTag {
+                repeated.append(range)
+            } else if !ignored.contains(Self.fold(String(first[range]))),
+                      !parts.contains(where: { $0.value.isSameKind(as: value.value) }) {
                 parts.append(.init(value: value.value, range: range))
             }
             while index < words.count, words.start(index) < range.upperBound { index += 1 }
@@ -190,7 +225,9 @@ public struct EntryParser: Sendable {
         if let day = place.day, !has({ if case .when(let when) = $0 { when.meaning != .deadline } else { false } }) {
             addDefault(.when(.init(.plannedDay, day)!))
         }
-        return TypedEntry(text: first, notes: notes, parts: parts)
+        var entry = TypedEntry(text: first, notes: notes, parts: parts, repeated: repeated)
+        entry.addTags(place.tags)
+        return entry
     }
 
     // MARK: Rules
@@ -211,6 +248,7 @@ public struct EntryParser: Sendable {
         }
         if raw.hasPrefix("#"), let (name, range) = name(in: words, at: index, projects) { return (Found(value: .project(name), nameRange: range), 1) }
         if raw.hasPrefix("@"), let (name, range) = name(in: words, at: index, categories) { return (Found(value: .category(name), nameRange: range), 1) }
+        if raw.hasPrefix("+"), let (tag, range) = tag(in: words, at: index) { return (Found(value: .tag(tag), nameRange: range), 1) }
         if words[index] == "for", let (duration, count) = duration(in: words, at: index + 1) { return (Found(value: .duration(duration)), count + 1) }
         return when(in: words, at: index, now).map { (Found(value: .when($0.0)), $0.count) }
     }
@@ -230,6 +268,14 @@ public struct EntryParser: Sendable {
         let word = rest.prefix { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
         guard word.first?.isLetter ?? false else { return nil }
         return (.unknown(String(word)), start..<word.endIndex)
+    }
+
+    /// `+errands`, `+follow-up`. `+3` is more likely a number than a tag, and a lone `+` stays in the title.
+    private func tag(in words: Words, at index: Int) -> (String, Range<String.Index>)? {
+        let start = words.start(index), rest = words.text[words.text.index(after: start)...]
+        let word = rest.prefix { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        guard let tag = TaskItem.normalizedTag(String(word)) else { return nil }
+        return (tag, start..<word.endIndex)
     }
 
     private func duration(in words: Words, at start: Int) -> (TimeInterval, count: Int)? {
@@ -428,6 +474,8 @@ private extension TypedEntry.Value {
             // A task has a day to do it or a time to do it, and besides that a deadline.
             (a.meaning == .deadline) == (b.meaning == .deadline)
         case (.duration, .duration), (.priority, .priority), (.project, .project), (.category, .category): true
+        // Tags accumulate; `parse` drops only an exact repeat.
+        case (.tag, .tag): false
         default: false
         }
     }
@@ -492,8 +540,10 @@ extension PlanningActions {
                 case .project(.known(let id)): task.projectID = id
                 case .category(.known(let id)): task.categoryID = id
                 case .project(.unknown), .category(.unknown): break
+                case .tag(let tag): task.tags.append(tag)
                 }
             }
+            task.tags = try TaskItem.normalizedTags(task.tags)
             task = try await placed(task, after: lastOrder[task.projectID])
             lastOrder[task.projectID] = task.sortOrder
             edits.append(.create(task))

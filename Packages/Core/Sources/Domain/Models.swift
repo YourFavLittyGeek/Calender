@@ -216,6 +216,10 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
     public var categoryID: UUID?
     public var projectID: UUID?
     public var parentTaskID: UUID?
+    /// Free-form labels, canonical (see `normalizedTag`): lower case, no `+`. Typed as `+tag` in capture, because
+    /// `#` names a project and `@` an area. A tag needs no record of its own and is never created separately:
+    /// using it is creating it, and the last task to drop it removes it.
+    public var tags: [String]
     /// The day you want to do it. Reserves no time and never makes a task overdue. Independent of the deadline and of
     /// work blocks.
     public var plannedDay: LocalDay?
@@ -249,6 +253,7 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
         categoryID: UUID? = nil,
         projectID: UUID? = nil,
         parentTaskID: UUID? = nil,
+        tags: [String] = [],
         plannedDay: LocalDay? = nil,
         deadline: Deadline? = nil,
         estimatedDuration: TimeInterval? = nil,
@@ -274,6 +279,7 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
         self.categoryID = categoryID
         self.projectID = projectID
         self.parentTaskID = parentTaskID
+        self.tags = try Self.normalizedTags(tags)
         self.plannedDay = plannedDay
         self.deadline = deadline
         self.estimatedDuration = estimatedDuration
@@ -291,6 +297,36 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
         try validate()
+    }
+
+    public static let maximumTags = 20
+    public static let maximumTagLength = 40
+
+    /// The canonical form of one tag, or nil if it cannot be one: an optional leading `+`, then a letter, then
+    /// letters, numbers, `-` or `_`, lower-cased. `+Errands` and `errands` are the same tag; `+3` is not a tag.
+    public static func normalizedTag(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("+") { text.removeFirst() }
+        let tag = text.lowercased()
+        guard !tag.isEmpty, tag.count <= maximumTagLength, tag.first?.isLetter ?? false,
+              tag.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return nil }
+        return tag
+    }
+
+    /// Canonical tags, in the order given, each once. Throws `DomainError.invalidTag` rather than dropping a tag
+    /// the user typed, so a refused save changes nothing instead of silently losing a label.
+    public static func normalizedTags(_ raw: [String]) throws -> [String] {
+        var seen: Set<String> = [], tags: [String] = []
+        for value in raw {
+            guard let tag = normalizedTag(value) else { throw DomainError.invalidTag(value) }
+            if seen.insert(tag).inserted { tags.append(tag) }
+        }
+        guard tags.count <= maximumTags else { throw DomainError.invalidTag(tags[maximumTags]) }
+        return tags
+    }
+
+    public func hasTag(_ raw: String) -> Bool {
+        Self.normalizedTag(raw).map(tags.contains) ?? false
     }
 
     public var isCompleted: Bool { status == .completed }
@@ -334,6 +370,7 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
 
     public func validate() throws {
         try Validation.title(title)
+        try Validation.tags(tags)
         try Validation.duration(estimatedDuration)
         try recurrenceRule?.validate()
         try schedule?.validate()
@@ -404,7 +441,7 @@ extension TaskItem: RepeatingItem {
 
 extension TaskItem: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, title, notes, status, priority, categoryID, projectID, parentTaskID, plannedDay, deadline,
+        case id, title, notes, status, priority, categoryID, projectID, parentTaskID, tags, plannedDay, deadline,
             estimatedDuration, recurrenceRule, recurrenceStart, scheduleChanges, pauses, exceptions, attachments,
             sensitivity, sortOrder, completedAt, archivedAt, createdAt, updatedAt, deletedAt
     }
@@ -427,6 +464,8 @@ extension TaskItem: Codable {
             categoryID: container.decodeIfPresent(UUID.self, forKey: .categoryID),
             projectID: container.decodeIfPresent(UUID.self, forKey: .projectID),
             parentTaskID: container.decodeIfPresent(UUID.self, forKey: .parentTaskID),
+            // Absent only in data written before tags existed. Present but unreadable still throws.
+            tags: container.decodeIfPresent([String].self, forKey: .tags) ?? [],
             plannedDay: container.decodeIfPresent(LocalDay.self, forKey: .plannedDay),
             deadline: container.decodeIfPresent(Deadline.self, forKey: .deadline),
             estimatedDuration: container.decodeIfPresent(TimeInterval.self, forKey: .estimatedDuration),
@@ -455,6 +494,8 @@ extension TaskItem: Codable {
         try container.encodeIfPresent(categoryID, forKey: .categoryID)
         try container.encodeIfPresent(projectID, forKey: .projectID)
         try container.encodeIfPresent(parentTaskID, forKey: .parentTaskID)
+        // Omitted when empty, so an untagged task keeps the exact bytes it had before tags.
+        if !tags.isEmpty { try container.encode(tags, forKey: .tags) }
         try container.encodeIfPresent(plannedDay, forKey: .plannedDay)
         try container.encodeIfPresent(deadline, forKey: .deadline)
         try container.encodeIfPresent(estimatedDuration, forKey: .estimatedDuration)
