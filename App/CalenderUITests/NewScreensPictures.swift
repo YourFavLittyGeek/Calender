@@ -30,6 +30,8 @@ final class NewScreensPictures: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
+    private var title: XCUIElement { app.textFields["Title or Describe Task"].firstMatch }
+
     private var wheel: XCUIElement { labelled("Areas wheel") }
 
     private func newProject(_ name: String) {
@@ -42,14 +44,14 @@ final class NewScreensPictures: XCTestCase {
     }
 
     private func newTask(_ name: String, timed: Bool, picture: String? = nil) {
-        guard tap(app.buttons["project-add"].firstMatch) else { return }
-        let title = app.textFields["add-item-title"]
+        guard tap(app.buttons["Add task or event to this project"].firstMatch) else { return }
+        let title = self.title
         guard tap(title) else { return }
         title.typeText(name)
         if let picture { keep(picture + ", keyboard") }
         title.typeText("\n")
-        if title.waitForNonExistence(timeout: 6) { return }
-        tap(app.buttons["add-item-save"].firstMatch)
+        if app.buttons["Close"].firstMatch.waitForNonExistence(timeout: 6) { return }
+        tap(app.buttons["Add task"].firstMatch)
     }
 
     func testPicturesOfTheNewScreens() {
@@ -69,17 +71,15 @@ final class NewScreensPictures: XCTestCase {
         keep("05 Project, empty")
 
         // The sheet as it opens, and its two kinds.
-        if tap(app.buttons["project-add"].firstMatch) {
+        if tap(app.buttons["Add task or event to this project"].firstMatch) {
             keep("06 Add sheet, as it opens")
-            app.swipeDown(velocity: .slow)
-            let title = app.textFields["add-item-title"]
-            if title.exists {
+            if title.waitForExistence(timeout: 8) {
                 app.scrollViews.firstMatch.swipeUp()
                 keep("07 Add sheet, task, lower part")
                 app.scrollViews.firstMatch.swipeDown()
                 if app.buttons["Event"].firstMatch.exists { app.buttons["Event"].firstMatch.tap() }
                 keep("08 Add sheet, event")
-                if app.buttons["add-item-close"].exists { app.buttons["add-item-close"].tap() }
+                if app.buttons["Close"].firstMatch.exists { app.buttons["Close"].firstMatch.tap() }
             }
         }
         newTask("Write the outline", timed: true)
@@ -91,6 +91,9 @@ final class NewScreensPictures: XCTestCase {
         if tap(app.buttons["Back to projects"].firstMatch) { keep("12 Area, with progress") }
         if tap(app.buttons["Back to Areas"].firstMatch) { keep("13 Areas wheel, recent projects") }
 
+        // Every area again, so the day and Today show the new tasks.
+        tap(app.buttons["room-Today"])
+        tap(app.buttons["All"].firstMatch)
         tap(app.buttons["room-Calendar"])
         keep("14 Calendar")
         let today = app.buttons.matching(NSPredicate(format: "label CONTAINS ', today'")).firstMatch
@@ -98,6 +101,7 @@ final class NewScreensPictures: XCTestCase {
             keep("15 Day page")
             XCTAssertTrue(app.buttons["Complete Collect photos"].firstMatch.exists, "The day page cannot complete a task that has a time")
             if tap(app.buttons["Next day"].firstMatch) { keep("16 Day page, empty day") }
+            if tap(app.buttons["Previous day"].firstMatch) {}
             tap(app.buttons["day-sheet-close"].firstMatch)
         }
         tap(app.buttons["room-Today"])
