@@ -1,0 +1,110 @@
+import XCTest
+
+/// Walks through the new screens and keeps a picture of each. A step that fails does not stop the others.
+@MainActor
+final class NewScreensPictures: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() async throws {
+        continueAfterFailure = true
+        app.launchArguments = ["-uiTesting"]
+        app.launch()
+    }
+
+    private func keep(_ name: String) {
+        Thread.sleep(forTimeInterval: 1.2)
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    @discardableResult
+    private func tap(_ element: XCUIElement, line: UInt = #line) -> Bool {
+        guard element.waitForExistence(timeout: 12) else { XCTFail("Missing: \(element)", line: line); return false }
+        element.tap()
+        return true
+    }
+
+    private func labelled(_ start: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
+    private var wheel: XCUIElement { labelled("Areas wheel") }
+
+    private func newProject(_ name: String) {
+        guard tap(labelled("New project in")) else { return }
+        let field = app.textFields["project-title"]
+        guard tap(field) else { return }
+        field.typeText(name)
+        tap(app.buttons["Create"].firstMatch)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+    }
+
+    private func newTask(_ name: String, timed: Bool, picture: String? = nil) {
+        guard tap(app.buttons["project-add"].firstMatch) else { return }
+        let title = app.textFields["add-item-title"]
+        guard tap(title) else { return }
+        title.typeText(name)
+        if let picture { keep(picture + ", keyboard") }
+        title.typeText("\n")
+        if title.waitForNonExistence(timeout: 6) { return }
+        tap(app.buttons["add-item-save"].firstMatch)
+    }
+
+    func testPicturesOfTheNewScreens() {
+        tap(app.buttons["room-Areas"])
+        XCTAssertTrue(wheel.waitForExistence(timeout: 20))
+        keep("01 Areas wheel, all")
+        wheel.swipeLeft(velocity: .slow)
+        keep("02 Areas wheel, one area")
+        XCTAssertTrue(app.buttons["room-Areas"].isSelected, "Turning the wheel left the room")
+        wheel.tap()
+        keep("03 Area, empty")
+        newProject("Website relaunch")
+        newProject("Client onboarding handbook")
+        newProject("Taxes")
+        keep("04 Area, projects")
+        tap(labelled("Website relaunch,"))
+        keep("05 Project, empty")
+
+        // The sheet as it opens, and its two kinds.
+        if tap(app.buttons["project-add"].firstMatch) {
+            keep("06 Add sheet, as it opens")
+            app.swipeDown(velocity: .slow)
+            let title = app.textFields["add-item-title"]
+            if title.exists {
+                app.scrollViews.firstMatch.swipeUp()
+                keep("07 Add sheet, task, lower part")
+                app.scrollViews.firstMatch.swipeDown()
+                if app.buttons["Event"].firstMatch.exists { app.buttons["Event"].firstMatch.tap() }
+                keep("08 Add sheet, event")
+                if app.buttons["add-item-close"].exists { app.buttons["add-item-close"].tap() }
+            }
+        }
+        newTask("Write the outline", timed: true)
+        newTask("Collect photos +errands +home", timed: true, picture: "09 Add sheet, typed")
+        keep("10 Project, with tasks")
+        let done = app.buttons["Complete Write the outline"].firstMatch
+        if done.waitForExistence(timeout: 5) { done.tap() } else { XCTFail("Cannot complete the new task in its project") }
+        keep("11 Project, one done")
+        if tap(app.buttons["Back to projects"].firstMatch) { keep("12 Area, with progress") }
+        if tap(app.buttons["Back to Areas"].firstMatch) { keep("13 Areas wheel, recent projects") }
+
+        tap(app.buttons["room-Calendar"])
+        keep("14 Calendar")
+        let today = app.buttons.matching(NSPredicate(format: "label CONTAINS ', today'")).firstMatch
+        if tap(today) {
+            keep("15 Day page")
+            XCTAssertTrue(app.buttons["Complete Collect photos"].firstMatch.exists, "The day page cannot complete a task that has a time")
+            if tap(app.buttons["Next day"].firstMatch) { keep("16 Day page, empty day") }
+            tap(app.buttons["day-sheet-close"].firstMatch)
+        }
+        tap(app.buttons["room-Today"])
+        keep("17 Today, with tasks")
+        app.swipeUp()
+        keep("18 Today, lower part")
+        let task = app.staticTexts["Collect photos"].firstMatch
+        if task.exists { task.tap(); keep("19 Editor, tags") }
+    }
+}

@@ -66,7 +66,8 @@ jobs:
           xcrun simctl ui "$SIMULATOR" appearance dark
           xcodebuild test-without-building -project Calender.xcodeproj -scheme Calender \
             -derivedDataPath "$RUNNER_TEMP/derived" -destination "id=$SIMULATOR" -parallel-testing-enabled NO \
-            -only-testing:CalenderUITests/CalenderUITests/testDarkModeAndLargeText -resultBundlePath "$RUNNER_TEMP/dark.xcresult"
+            -only-testing:CalenderUITests/CalenderUITests/testDarkModeAndLargeText \
+            -only-testing:CalenderUITests/NewScreensPictures -resultBundlePath "$RUNNER_TEMP/dark.xcresult"
       - name: Pictures
         if: always()
         run: |
