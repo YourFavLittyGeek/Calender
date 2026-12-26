@@ -2,8 +2,9 @@ import SwiftUI
 import Domain
 import Application
 
-/// Areas: the real categories as book spines on a shelf (height =
-/// open tasks, selected spine pulled out), projects as a grid of cards led by their next task,
+/// Areas: the real categories as pages on a rotating wheel (drag to
+/// spin, snaps to the front page, full name always readable),
+/// projects as a grid of cards led by their next task,
 /// routines as last-seven-days dots, and every open task grouped by
 /// project with the same four swipe actions as Today. Projects and
 /// areas are created here, as real records. The selected area is the
@@ -21,6 +22,12 @@ struct AreasRoom: View {
     /// Project groups the user folded in "All open tasks" (by group id);
     /// groups start expanded.
     @State private var collapsedGroups: Set<String> = []
+    /// Wheel position in page units (continuous while dragging,
+    /// snapped to a whole page on release). Page 0 is All, then the
+    /// areas, then New. Mirrors `selectedCategoryID` except while
+    /// the New page is frontmost (selection stays put).
+    @State private var wheelPosition: Double = 0
+    @State private var wheelDragStart: (position: Double, angle: Double)?
 
     private var selectedCategory: Domain.Category? { model.category(selectedCategoryID) }
 
@@ -44,7 +51,7 @@ struct AreasRoom: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xxl) {
                     header
-                    areaShelf
+                    areaWheel
                     projectsSection
                     routinesSection
                     tasksSection
@@ -126,94 +133,265 @@ struct AreasRoom: View {
         )
     }
 
-    /// The shelf (design B, minimal floating): flat color spines on
-    /// one thin shelf line. Spine height encodes open tasks; the
-    /// selected spine lifts with a soft colored shadow. With many
-    /// areas the shelf scrolls horizontally and the line extends
-    /// with it; otherwise spines share the width equally.
-    private var areaShelf: some View {
-        let scrolls = model.categories.count + 2 > 6
-        return Group {
-            if scrolls {
-                ScrollView(.horizontal) { shelfContent(fixedWidth: 54) }
-                    .scrollIndicators(.hidden)
-            } else {
-                shelfContent(fixedWidth: nil)
-            }
-        }
-        .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedCategoryID)
+    /// One page on the wheel: All, an area, or New.
+    private struct WheelPage: Identifiable {
+        let id: String
+        let categoryID: UUID?
+        let name: String
+        let iconName: String
+        let colorHex: String?
+        let openCount: Int
+        let isNew: Bool
     }
 
-    private func shelfContent(fixedWidth: CGFloat?) -> some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 7) {
-                let all = areaStats(nil)
-                AreaSpineView(
-                    name: "All", iconName: "square.stack.3d.up", color: Color.ink,
-                    openCount: all.open, isSelected: selectedCategoryID == nil,
-                    isOutline: true, fixedWidth: fixedWidth
-                ) { select(nil) }
-                .contextMenu { areaMenu }
-                ForEach(model.categories) { category in
-                    let stats = areaStats(category.id)
-                    AreaSpineView(
-                        name: category.name, iconName: category.iconName,
-                        color: Color.fill(hex: category.colorHex),
-                        colorHex: category.colorHex,
-                        openCount: stats.open,
-                        isSelected: selectedCategoryID == category.id,
-                        isOutline: false, fixedWidth: fixedWidth
-                    ) {
-                        select(selectedCategoryID == category.id ? nil : category.id)
-                    }
-                    .contextMenu { areaMenu }
-                }
-                Button { showsNewArea = true } label: {
-                    VStack(spacing: 8) {
-                        Image(systemName: "plus")
-                            .font(TypeScale.icon(18))
-                        Text("NEW")
-                            .font(TypeScale.micro)
-                            .tracking(1.6)
-                    }
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(width: fixedWidth, height: 118)
-                    .frame(minWidth: 44, maxWidth: fixedWidth == nil ? .infinity : nil)
-                    .background(
-                        Color.card.opacity(0.5),
-                        in: UnevenRoundedRectangle(
-                            topLeadingRadius: 14, bottomLeadingRadius: 5,
-                            bottomTrailingRadius: 5, topTrailingRadius: 14,
-                            style: .continuous
-                        )
-                    )
-                    .overlay {
-                        UnevenRoundedRectangle(
-                            topLeadingRadius: 14, bottomLeadingRadius: 5,
-                            bottomTrailingRadius: 5, topTrailingRadius: 14,
-                            style: .continuous
-                        )
-                        .strokeBorder(
-                            Color.hairlineStrong,
-                            style: StrokeStyle(lineWidth: 1, dash: [5, 4])
-                        )
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("New area")
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 20)
-            // One thin shelf line the spines stand on: ink on
-            // paper and AMOLED alike. Spines sit exactly on it
-            // (bottom-aligned stack, no gap).
-            Capsule()
-                .fill(Color.ink)
-                .frame(height: 4)
-                .padding(.horizontal, 2)
+    private var wheelPages: [WheelPage] {
+        var pages = [WheelPage(
+            id: "all", categoryID: nil, name: "All areas",
+            iconName: "square.stack.3d.up", colorHex: nil,
+            openCount: areaStats(nil).open, isNew: false
+        )]
+        pages += model.categories.map { category in
+            WheelPage(
+                id: category.id.uuidString, categoryID: category.id,
+                name: category.name, iconName: category.iconName,
+                colorHex: category.colorHex,
+                openCount: areaStats(category.id).open, isNew: false
+            )
         }
-        .padding(.vertical, 4)
+        pages.append(WheelPage(
+            id: "new", categoryID: nil, name: "New area",
+            iconName: "plus", colorHex: nil, openCount: 0, isNew: true
+        ))
+        return pages
+    }
+
+    private var wheelFrontIndex: Int {
+        min(max(Int(wheelPosition.rounded()), 0), wheelPages.count - 1)
+    }
+
+    private func wheelIndex(of categoryID: UUID?) -> Int {
+        wheelPages.firstIndex { !$0.isNew && $0.categoryID == categoryID } ?? 0
+    }
+
+    /// The wheel (design A1, chosen 2026-12-26 after shelf names
+    /// truncated on device; dashed ring removed same day — it
+    /// read as dots): area pages only, soft shadows, one small
+    /// tick under the front page. Drag rotates by finger angle,
+    /// momentum + snap to the front page. The front card carries
+    /// the full name, count and icon; side pages tilt and fade
+    /// away. Rotating to New opens the new-area sheet and the
+    /// wheel settles back on the selected area.
+    private var areaWheel: some View {
+        GeometryReader { geo in
+            let center = CGPoint(x: geo.size.width / 2,
+                                 y: geo.size.height / 2 + Tuning.wheelCenterDrop)
+            ZStack {
+                ForEach(Array(wheelPages.enumerated()), id: \.element.id) { index, page in
+                    wheelCard(page, index: index)
+                        .position(x: geo.size.width / 2, y: geo.size.height / 2 - 8)
+                }
+                // Front indicator: a quiet tick, nothing else.
+                Capsule()
+                    .fill(Color.ink.opacity(0.85))
+                    .frame(width: Tuning.wheelTickWidth,
+                           height: Tuning.wheelTickHeight)
+                    .position(x: geo.size.width / 2,
+                              y: geo.size.height / 2 - 8
+                                  + Tuning.wheelCardHeight / 2
+                                  + Tuning.wheelTickGap)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(wheelDrag(center: center))
+        }
+        .frame(height: Tuning.wheelHeight)
+        .clipped()
+        .appSensoryFeedback(.selection, trigger: wheelFrontIndex)
+        .onAppear { wheelPosition = Double(wheelIndex(of: selectedCategoryID)) }
+        .onChange(of: selectedCategoryID) { _, newValue in
+            // Selection changed elsewhere (Today pills): follow,
+            // unless the wheel itself just caused it.
+            let target = Double(wheelIndex(of: newValue))
+            if wheelDragStart == nil, abs(wheelPosition - target) > 0.01 {
+                withAnimation(Motion.page(reduceMotion: reduceMotion)) {
+                    wheelPosition = target
+                }
+            }
+        }
+        .onChange(of: model.categories.count) { _, _ in
+            wheelPosition = min(wheelPosition, Double(wheelPages.count - 1))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(wheelAccessibilityLabel)
+        .accessibilityHint("Swipe up or down to rotate between areas")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: rotateWheel(to: wheelFrontIndex + 1)
+            case .decrement: rotateWheel(to: wheelFrontIndex - 1)
+            @unknown default: break
+            }
+        }
+        .accessibilityAction(named: "Manage Areas") { showsManageAreas = true }
+        .accessibilityAction(named: "New Area") { showsNewArea = true }
+    }
+
+    private var wheelAccessibilityLabel: String {
+        let page = wheelPages[wheelFrontIndex]
+        if page.isNew { return "Areas wheel, New area" }
+        return "Areas wheel, \(page.name), \(page.openCount) open tasks, selected"
+    }
+
+    @ViewBuilder
+    private func wheelCard(_ page: WheelPage, index: Int) -> some View {
+        let delta = Double(index) - wheelPosition
+        let ad = abs(delta)
+        if ad <= 2.6 {
+            let step = Tuning.wheelStepDegrees * Double.pi / 180
+            let x = sin(delta * step) * Tuning.wheelRadiusX
+            let y = (1 - cos(delta * step)) * Tuning.wheelArcDrop
+            let onCard: Color = page.colorHex.map(Color.onFill(hex:))
+                ?? (page.isNew ? Color.secondaryText : Color.page)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    if page.isNew {
+                        Image(systemName: "plus")
+                            .font(TypeScale.icon(20))
+                    } else {
+                        Text("\(page.openCount)")
+                            .font(TypeScale.micro.weight(.bold))
+                            .monospacedDigit()
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(onCard.opacity(0.18), in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: page.iconName)
+                        .font(TypeScale.icon(18))
+                }
+                Spacer(minLength: 0)
+                Text(page.name)
+                    .font(TypeScale.headline)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                Text(page.isNew ? "Tap to create" : "\(page.openCount) open")
+                    .font(TypeScale.caption)
+                    .monospacedDigit()
+                    .opacity(0.85)
+            }
+            .foregroundStyle(onCard)
+            .padding(12)
+            .frame(width: Tuning.wheelCardWidth, height: Tuning.wheelCardHeight)
+            .background {
+                if page.isNew {
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                        .fill(Color.card.opacity(0.5))
+                } else if let hex = page.colorHex {
+                    // Flat area color, unmodified in both themes so
+                    // the onFill contrast maths holds (device fix).
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                        .fill(Color.fill(hex: hex))
+                } else {
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                        .fill(Color.ink)
+                }
+            }
+            .overlay {
+                if page.isNew {
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                        .strokeBorder(Color.hairlineStrong,
+                                      style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                } else if index == wheelFrontIndex && reduceMotion {
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                        .strokeBorder(Color.ink, lineWidth: 2)
+                } else {
+                    // Clean edge: hairline highlight, no ring art.
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                }
+            }
+            .shadow(
+                color: index == wheelFrontIndex && !page.isNew
+                    ? (page.colorHex.map { Color.fill(hex: $0) } ?? Color.ink).opacity(0.32)
+                    : .black.opacity(0.10),
+                radius: index == wheelFrontIndex ? 18 : 9, y: 9
+            )
+            .scaleEffect(reduceMotion ? 1 - ad * 0.04 : 1 - ad * 0.12)
+            .rotationEffect(.degrees(reduceMotion ? 0 : delta * Tuning.wheelTiltDegrees))
+            .offset(x: x, y: y)
+            .opacity(pow(max(0, 1 - ad / 3.4), 1.35))
+            .zIndex(-ad)
+            .onTapGesture { tapWheelPage(page, index: index) }
+            .contextMenu { areaMenu }
+        }
+    }
+
+    private func tapWheelPage(_ page: WheelPage, index: Int) {
+        if index != wheelFrontIndex {
+            rotateWheel(to: index)
+        } else if page.isNew {
+            showsNewArea = true
+        } else if page.categoryID != nil {
+            // Tapping the front area again clears back to All,
+            // as the shelf did.
+            rotateWheel(to: 0)
+        }
+    }
+
+    /// Rotate to a page and select it. Landing on New opens the
+    /// sheet instead and settles back on the current selection.
+    private func rotateWheel(to index: Int) {
+        let clamped = min(max(index, 0), wheelPages.count - 1)
+        let page = wheelPages[clamped]
+        withAnimation(Motion.page(reduceMotion: reduceMotion)) {
+            wheelPosition = Double(clamped)
+        }
+        if page.isNew {
+            showsNewArea = true
+            withAnimation(Motion.page(reduceMotion: reduceMotion)) {
+                wheelPosition = Double(wheelIndex(of: selectedCategoryID))
+            }
+        } else {
+            select(page.categoryID)
+        }
+    }
+
+    private func wheelDrag(center: CGPoint) -> some Gesture {
+        DragGesture(minimumDistance: 6)
+            .onChanged { value in
+                // Vertical drags belong to the room's scroll view.
+                if wheelDragStart == nil,
+                   abs(value.translation.height) > abs(value.translation.width) * 1.4 {
+                    return
+                }
+                let angle = atan2(value.location.x - center.x,
+                                  center.y - value.location.y)
+                if wheelDragStart == nil {
+                    wheelDragStart = (wheelPosition, angle)
+                }
+                guard let start = wheelDragStart else { return }
+                var delta = angle - start.angle
+                // Unwrap across the ±π seam.
+                if delta > .pi { delta -= 2 * .pi }
+                if delta < -.pi { delta += 2 * .pi }
+                let step = Tuning.wheelStepDegrees * Double.pi / 180
+                // Finger clockwise (right at the top) brings the
+                // previous page to the front.
+                var position = start.position - delta / step
+                let limit = Double(wheelPages.count - 1)
+                if position < 0 { position *= Tuning.wheelRubberBand }
+                if position > limit {
+                    position = limit + (position - limit) * Tuning.wheelRubberBand
+                }
+                wheelPosition = position
+            }
+            .onEnded { value in
+                guard wheelDragStart != nil else { return }
+                wheelDragStart = nil
+                // Momentum: a flick carries pages with it.
+                let carry = reduceMotion ? 0
+                    : -Double(value.velocity.width) / Tuning.wheelFlickDivisor
+                rotateWheel(to: Int((wheelPosition + carry).rounded()))
+            }
     }
 
     @ViewBuilder
@@ -264,7 +442,7 @@ struct AreasRoom: View {
                         .foregroundStyle(Color.secondaryText)
                         .multilineTextAlignment(.center)
                     Button("Create Project") { showsNewProject = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(PrimaryPillButtonStyle())
                         .frame(minHeight: 44)
                     if selectedCategoryID != nil {
                         Button("Show all projects") { select(nil) }
@@ -358,7 +536,7 @@ struct AreasRoom: View {
                     .foregroundStyle(Color.secondaryText)
                     .padding(.vertical, 4)
                 Button("Create Routine") { showsNewRoutine = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryPillButtonStyle())
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("create-routine-empty")
             }
@@ -468,132 +646,6 @@ struct AreasRoom: View {
                     .transition(.opacity)
             }
         }
-    }
-}
-
-// MARK: - Area spine
-
-/// One area as a flat color spine on the shelf line (design B):
-/// vertical uppercase name, open-count badge at the top, light icon
-/// at the bottom. Height encodes open tasks (118-190pt). The
-/// selected spine lifts with a soft shadow in its own color; under
-/// Reduce Motion a ring marks it instead. An empty area dims but
-/// stays tappable.
-struct AreaSpineView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    let name: String
-    let iconName: String
-    let color: Color
-    /// Stored hex behind `color`, for contrast-safe on-spine text.
-    var colorHex: String? = nil
-    let openCount: Int
-    let isSelected: Bool
-    /// The All spine: outlined/dashed instead of filled.
-    let isOutline: Bool
-    /// Fixed spine width on a scrolling shelf; nil shares the width.
-    let fixedWidth: CGFloat?
-    let action: () -> Void
-
-    /// White failed 4.5:1 on most area fills; ink wins there.
-    private var onSpine: Color { colorHex.map(Color.onFill(hex:)) ?? .white }
-    private var height: CGFloat { 118 + CGFloat(min(openCount, 12)) * 6 }
-    private var shape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            topLeadingRadius: 14, bottomLeadingRadius: 5,
-            bottomTrailingRadius: 5, topTrailingRadius: 14,
-            style: .continuous
-        )
-    }
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Text("\(openCount)")
-                    .font(TypeScale.micro.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(isOutline ? Color.ink : onSpine)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        (isOutline ? Color.pill : onSpine.opacity(0.18)),
-                        in: Capsule()
-                    )
-                Spacer(minLength: 0)
-                Text(name.uppercased())
-                    .font(TypeScale.micro)
-                    .tracking(1.6)
-                    .lineLimit(1)
-                    .foregroundStyle(isOutline ? Color.ink : onSpine)
-                    .frame(width: max(30, height - 78))
-                    .rotationEffect(.degrees(-90))
-                    .frame(height: max(30, height - 78))
-                Spacer(minLength: 0)
-                Image(systemName: iconName)
-                    .font(TypeScale.icon(15))
-                    .foregroundStyle(isOutline ? Color.ink : onSpine)
-            }
-            .padding(.vertical, 10)
-            .frame(width: fixedWidth, height: height)
-            .frame(minWidth: 44, maxWidth: fixedWidth == nil ? .infinity : nil)
-            .background { spineFill }
-            .overlay {
-                if isOutline {
-                    shape.strokeBorder(
-                        Color.hairlineStrong,
-                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
-                    )
-                } else if isSelected && reduceMotion {
-                    shape.strokeBorder(Color.ink, lineWidth: 2)
-                }
-            }
-            .shadow(
-                color: isSelected && !isOutline
-                    ? color.opacity(0.35) : .clear,
-                radius: 14, y: 10
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(SpinePressStyle(isSelected: isSelected))
-        // Rotated name in a fixed-height spine: cap growth, VoiceOver
-        // label carries the full name/count at any size.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .offset(y: isSelected && !reduceMotion ? -14 : 0)
-        .opacity(openCount == 0 && !isSelected ? 0.45 : 1)
-        .animation(Motion.smooth(reduceMotion: reduceMotion), value: isSelected)
-        .animation(Motion.smooth(reduceMotion: reduceMotion), value: openCount)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), \(openCount) open tasks\(isSelected ? ", selected" : "")")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    @ViewBuilder
-    private var spineFill: some View {
-        if isOutline {
-            shape.fill(Color.card.opacity(0.5))
-        } else {
-            // Flat solid color; slightly desaturated/darker on AMOLED.
-            shape.fill(color)
-                .saturation(colorScheme == .dark ? 0.82 : 1)
-                .brightness(colorScheme == .dark ? -0.06 : 0)
-        }
-    }
-}
-
-/// Press feedback for a spine: slight scale down while pressed;
-/// the selected spine rests a touch larger. Reduce Motion keeps
-/// both at 1 (selection is shown by the ring instead).
-private struct SpinePressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let isSelected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(reduceMotion ? 1
-                : configuration.isPressed ? 0.98
-                : isSelected ? 1.02 : 1)
-            .animation(Motion.snappy(reduceMotion: reduceMotion),
-                       value: configuration.isPressed)
     }
 }
 
@@ -1232,7 +1284,7 @@ struct ProjectDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryPillButtonStyle())
                 .disabled(sourceTaskID == nil || targetTaskID == nil || isLinking)
             }
 

@@ -28,7 +28,7 @@ struct CalenderApp: App {
                     (AppearanceSetting(rawValue: appearanceRaw) ?? .system).colorScheme
                 )
                 // Color only where it means something.
-                .tint(.primary)
+                .tint(Color.controlTint)
                 .task {
                     NotificationManager.shared.attach(model)
                     await model.open()

@@ -553,6 +553,7 @@ private struct MenuSheet: View {
                 .padding(Spacing.xxl)
             }
             .background(Color.page.ignoresSafeArea())
+            .liveTheme()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

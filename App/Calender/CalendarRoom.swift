@@ -43,6 +43,7 @@ struct CalendarRoom: View {
     /// or interrupted by a mode switch.
     @State private var peelGeneration = 0
     @State private var padHeight: CGFloat = 400
+    @State private var padWidth: CGFloat = 340
     /// Year jump: nil = month page showing; a year = the 12-month grid
     /// for that year replaces the page inside the pad.
     @State private var yearJumpYear: Int?
@@ -151,13 +152,17 @@ struct CalendarRoom: View {
                 OdometerNumber(value: Double(heroCount))
                     .font(TypeScale.display(64))
                     .foregroundStyle(Color.ink)
+                    .fixedSize()
                 Text(heroCount == 1 ? "task" : "tasks")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
+                    .fixedSize()
             }
-            .frame(maxWidth: .infinity)
-            .clipped()
+            // No .clipped(): Didot's line height cropped the hero
+            // digit top/bottom on device (0 showed as a U).
+            .frame(maxWidth: .infinity, minHeight: 78)
+            .padding(.top, 2)
             Text(heroSubtitle)
                 .font(TypeScale.subhead)
                 .foregroundStyle(Color.secondaryText)
@@ -278,15 +283,19 @@ struct CalendarRoom: View {
         .background {
             GeometryReader { proxy in
                 Color.clear
-                    .onAppear { padHeight = proxy.size.height }
+                    .onAppear { padHeight = proxy.size.height; padWidth = proxy.size.width }
                     .onChange(of: proxy.size.height) { _, height in padHeight = height }
+                    .onChange(of: proxy.size.width) { _, width in padWidth = width }
             }
         }
-        .gesture(pageDrag)
+        // High priority so a horizontal page swipe starting on the
+        // pad peels the month instead of paging rooms; room swipe
+        // still works from anywhere else / the tab bar.
+        .highPriorityGesture(pageDrag)
         // 7-column grid of 28pt tiles: cap text growth inside the
         // pad; day labels speak full dates to VoiceOver regardless.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityHint("Drag up or down to flip the page")
+        .accessibilityHint("Swipe left or right, or drag up or down, to flip the page")
     }
 
     private var clipBottom: CGFloat {
@@ -471,31 +480,45 @@ struct CalendarRoom: View {
         .gesture(pageDrag, including: month == nil ? .all : .none)
     }
 
-    /// Dragging the pad vertically peels the page with the finger: up is
-    /// next month, down is previous. Release past the commit share (or
-    /// flick) completes it; anything else springs back.
+    /// Swiping the pad peels the page with the finger, like turning
+    /// a page: LEFT is next month, RIGHT is previous (horizontal is
+    /// primary, device feedback); vertical drag (up next, down
+    /// previous) still works. Progress follows the finger 1:1 on
+    /// the dominant axis. Release past the commit share (or flick)
+    /// completes it; anything else springs back.
     private var pageDrag: some Gesture {
-        DragGesture(minimumDistance: 24)
+        DragGesture(minimumDistance: 18)
             .onChanged { value in
                 guard mode == .month, !reduceAnimation else { return }
-                guard abs(value.translation.height) > abs(value.translation.width) else { return }
-                let direction = value.translation.height < 0 ? 1 : -1
+                let horizontal = abs(value.translation.width) >= abs(value.translation.height)
+                let direction = horizontal
+                    ? (value.translation.width < 0 ? 1 : -1)
+                    : (value.translation.height < 0 ? 1 : -1)
                 if !peelActive || direction != peelDirection {
                     peelGeneration += 1
                     peelDirection = direction
                     peelActive = true
                 }
-                peelProgress = min(1, abs(value.translation.height) / max(padHeight, 1))
+                peelProgress = min(1, horizontal
+                    ? abs(value.translation.width) / max(padWidth, 1)
+                    : abs(value.translation.height) / max(padHeight, 1))
             }
             .onEnded { value in
                 if mode == .week {
-                    let predicted = value.predictedEndTranslation.height
-                    if predicted < -70 { flip(1) } else if predicted > 70 { flip(-1) }
+                    let predicted = value.predictedEndTranslation
+                    if abs(predicted.width) >= abs(predicted.height) {
+                        if predicted.width < -70 { flip(1) }
+                        else if predicted.width > 70 { flip(-1) }
+                    } else if predicted.height < -70 { flip(1) }
+                    else if predicted.height > 70 { flip(-1) }
                     return
                 }
                 guard peelActive else { return }
-                let predicted = abs(value.predictedEndTranslation.height) / max(padHeight, 1)
-                if peelProgress >= Peel.commitFraction || predicted >= 0.6 {
+                let predicted = max(
+                    abs(value.predictedEndTranslation.width) / max(padWidth, 1),
+                    abs(value.predictedEndTranslation.height) / max(padHeight, 1)
+                )
+                if peelProgress >= Peel.commitFraction || predicted >= 0.55 {
                     animatePeel(to: 1, commit: true)
                 } else {
                     animatePeel(to: 0, commit: false)
@@ -1723,7 +1746,7 @@ struct CalendarRoom: View {
                     Button("Use Monday–Friday, 9–5") {
                         Task { await model.useDefaultWorkingHours() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryPillButtonStyle())
                     .frame(minHeight: 44)
                 }
                 .padding(Spacing.cardPadding)

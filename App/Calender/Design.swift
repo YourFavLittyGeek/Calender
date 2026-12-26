@@ -37,6 +37,11 @@ extension Color {
     static let punchHole = adaptive(light: 0x35302A, dark: 0x000000)
     /// Milestones and other "mark of note" badges.
     static let milestone = adaptive(light: 0x92400E, dark: 0xFBBF24)
+    /// Tint for system controls (toggles, pickers, links). Never
+    /// `.primary`: in AMOLED that made toggle tracks and prominent
+    /// buttons white with a white knob/label (device feedback
+    /// 2026-12-25). Ink on paper; green on black, white knob reads.
+    static let controlTint = adaptive(light: 0x1A1712, dark: 0x30D158)
 
     private static func adaptive(
         light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1
@@ -240,7 +245,7 @@ enum Tuning {
     /// Higher = flicks commit/cancel more eagerly.
     static let swipeProjectionFactor: CGFloat = 0.35
     /// Swipe settle spring (response/damping) + tier colour crossfade.
-    static let swipeSettleResponse: Double = 0.32
+    static let swipeSettleResponse: Double = 0.24
     static let swipeSettleDamping: Double = 0.82
     static let swipeTierCrossfade: Double = 0.18
     /// One-time teaching peek: first card nudges this far (negative =
@@ -249,13 +254,32 @@ enum Tuning {
     /// Tab bar: after a room SWIPE, how long the capsule waits for
     /// the page to settle before following (taps are immediate).
     /// Lower if the capsule feels late; 160ms is the first candidate.
-    static let capsuleFollowDelay: Duration = .milliseconds(220)
+    static let capsuleFollowDelay: Duration = .milliseconds(90)
     /// Calendar peel: full flip duration; release past this share of
     /// pad height (or a flick) completes, else it springs back.
-    static let peelDuration: Double = 0.75
-    static let peelCommitFraction: CGFloat = 0.35
+    static let peelDuration: Double = 0.45
+    static let peelCommitFraction: CGFloat = 0.28
     /// Calendar peel: height of the curling page-back band.
     static let peelCurlHeight: CGFloat = 56
+    /// Areas wheel (A1, no ring): page spacing, card size, arc.
+    /// Higher step = pages spread wider / shorter drag per page.
+    static let wheelStepDegrees: Double = 34
+    static let wheelTiltDegrees: Double = 12
+    static let wheelRadiusX: CGFloat = 126
+    static let wheelArcDrop: CGFloat = 52
+    static let wheelCardWidth: CGFloat = 124
+    static let wheelCardHeight: CGFloat = 156
+    static let wheelHeight: CGFloat = 198
+    /// Front-page tick under the card (the only indicator).
+    static let wheelTickWidth: CGFloat = 22
+    static let wheelTickHeight: CGFloat = 3
+    static let wheelTickGap: CGFloat = 9
+    /// Drag-angle centre below the cards (gesture maths only).
+    static let wheelCenterDrop: CGFloat = 96
+    /// Past the first/last page the wheel resists (rubber band),
+    /// and a flick's velocity carries this many pages per pt/s.
+    static let wheelRubberBand: Double = 0.35
+    static let wheelFlickDivisor: Double = 850
     // Haptics are semantic, not numeric: .selection on tab/tier
     // change, .success on commit, .impact on threshold/destructive
     // (gated by Settings → Haptics via AppSensoryFeedback). Tune by
@@ -277,22 +301,22 @@ enum Motion {
 
     /// Room changes, sheets, card entrances. The mockup's smooth curve.
     static func smooth(reduceMotion: Bool) -> Animation? {
-        reduced(reduceMotion) ? .easeOut(duration: 0.18) : .spring(response: 0.42, dampingFraction: 0.86)
+        reduced(reduceMotion) ? .easeOut(duration: 0.18) : .spring(response: 0.30, dampingFraction: 0.88)
     }
 
     /// Selection pills, segmented control, checkbox. Quick, slight overshoot.
     static func snappy(reduceMotion: Bool) -> Animation? {
-        reduced(reduceMotion) ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 0.78)
+        reduced(reduceMotion) ? .easeOut(duration: 0.15) : .spring(response: 0.24, dampingFraction: 0.82)
     }
 
     /// The calendar page flip and other large, physical moves.
     static func page(reduceMotion: Bool) -> Animation? {
-        reduced(reduceMotion) ? .easeInOut(duration: 0.2) : .spring(response: 0.52, dampingFraction: 0.82)
+        reduced(reduceMotion) ? .easeInOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.86)
     }
 
     /// Odometer digits and progress rings.
     static func number(reduceMotion: Bool) -> Animation? {
-        reduced(reduceMotion) ? nil : .spring(response: 0.5, dampingFraction: 0.9)
+        reduced(reduceMotion) ? nil : .spring(response: 0.32, dampingFraction: 0.92)
     }
 }
 
@@ -682,4 +706,44 @@ struct SpiralClips: View {
             .shadow(color: .black.opacity(0.30), radius: 1.5, y: 1.5)
             .shadow(color: .black.opacity(0.12), radius: 3.5, y: 3)
     }
+}
+
+// MARK: - Primary pill + live theme (device feedback 2026-12-25)
+
+/// The one prominent action: ink pill, page-coloured label, in both
+/// themes. Replaces `.borderedProminent`, whose white-on-white label
+/// in AMOLED came from the old `.tint(.primary)`.
+struct PrimaryPillButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(TypeScale.body.weight(.semibold))
+            .foregroundStyle(Color.page)
+            .padding(.horizontal, Spacing.xl)
+            .frame(minHeight: 44)
+            .background(Color.ink.opacity(isEnabled ? 1 : 0.35), in: Capsule())
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+/// Applies the chosen appearance INSIDE a sheet. A sheet captures
+/// the colour scheme when presented, so changing Appearance in the
+/// open Menu/Settings sheet left the sheet itself in the old theme
+/// (device feedback). Reading the setting here re-renders the sheet
+/// content live; the presentation background follows too.
+struct LiveTheme: ViewModifier {
+    @AppStorage(AppSettings.appearanceKey)
+    private var appearanceRaw = AppearanceSetting.system.rawValue
+    func body(content: Content) -> some View {
+        content
+            .preferredColorScheme(
+                (AppearanceSetting(rawValue: appearanceRaw) ?? .system).colorScheme
+            )
+            .presentationBackground(Color.page)
+    }
+}
+
+extension View {
+    func liveTheme() -> some View { modifier(LiveTheme()) }
 }

@@ -169,6 +169,7 @@ struct SettingsView: View {
                 model.refreshNotifications()
             }
         }
+        .liveTheme()
         .task { await NotificationManager.shared.refreshAuthorization() }
     }
 
