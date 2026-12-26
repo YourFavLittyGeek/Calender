@@ -98,7 +98,7 @@ struct TodayRoom: View {
     }
 
     /// Desk-calendar page for today (option A), centered, with the
-    /// circular progress ring beside the number instead of a
+    /// circular progress ring outside its bottom-right corner instead of a
     /// ratio. The page matches the Calendar pad: paper gradient,
     /// metallic rings, red weekday, huge Didot day number.
     private var header: some View {
@@ -147,12 +147,7 @@ struct TodayRoom: View {
                     .tracking(-1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .frame(width: 60, height: 62, alignment: .center)
-                    .frame(maxWidth: .infinity)
-                    // Beside the number, so it takes no height.
-                    .overlay(alignment: .trailing) {
-                        doneRing.padding(.trailing, -5)
-                    }
+                    .frame(width: 104, height: 62, alignment: .center)
                 Text(date.formatted(.dateTime.month(.wide).year()))
                     .font(TypeScale.caption)
                     .foregroundStyle(Color.secondaryText)
@@ -186,6 +181,12 @@ struct TodayRoom: View {
             .tokenShadow(.pad)
             deskRings(.overPaper)
         }
+        // Outside the page, right of its bottom corner: the page stays
+        // centered and the ring takes no room on the paper.
+        .overlay(alignment: .bottomTrailing) {
+            doneRing
+                .alignmentGuide(.trailing) { $0[.leading] - Spacing.s }
+        }
         // Fixed-width page, Didot hero: cap growth so AX sizes shrink
         // into the page (minimumScaleFactor) instead of bursting it;
         // the label below speaks the full date/percent.
@@ -194,8 +195,8 @@ struct TodayRoom: View {
         .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())). \(donePercent) percent done, \(doneCount) of \(totalCount)")
     }
 
-    /// Circular progress beside the day number, on a
-    /// paper/glass backing disc so it reads on the paper. Fills with a
+    /// Circular progress outside the desk page, right of its bottom corner, on a
+    /// paper/glass backing disc so it reads on the glow. Fills with a
     /// spring as tasks complete; checkmark when all done. VoiceOver
     /// gets the percent from the header accessibility label.
     private var doneRing: some View {
