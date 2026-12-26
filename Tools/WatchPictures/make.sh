@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pictures of the watch pages before and after a design change. The design tokens are shared since 30b1a90.
+# Pictures of the watch pages before and after a design change. The design tokens are shared since 30b1a90, for iPhone and Watch.
 # Usage: make.sh <commit before> <output folder>   (on a Mac with Xcode)
 set -euo pipefail
 before=$1; out=$2; work=$(mktemp -d); mkdir -p "$out"
