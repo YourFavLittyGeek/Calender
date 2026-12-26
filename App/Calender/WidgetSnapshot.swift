@@ -331,8 +331,8 @@ final class WidgetSnapshotWriter {
     // MARK: Month grid (large pad)
 
     /// 42 cells from the Settings first weekday, dominant tile per
-    /// day by CalendarRoom's rule (milestone first, else the area
-    /// with the most on that day; blocks, events and shown Apple
+    /// day by CalendarRoom's rule (the area with the most on
+    /// that day; blocks, events and shown Apple
     /// calendars count toward the tile, as on the pad).
     private static func monthGrid(
         from model: AppModel
@@ -360,7 +360,7 @@ final class WidgetSnapshotWriter {
                 isToday: day == today,
                 tileIconName: tile?.icon,
                 tileColorHex: tile?.hex,
-                isMilestone: tile?.isMilestone ?? false,
+                isMilestone: false,
                 count: tile?.count ?? 0
             )
         }
@@ -369,7 +369,7 @@ final class WidgetSnapshotWriter {
 
     private static func tile(
         on day: LocalDay, model: AppModel
-    ) -> (icon: String, hex: String?, isMilestone: Bool, count: Int)? {
+    ) -> (icon: String, hex: String?, count: Int)? {
         var counts: [String: (icon: String, hex: String?, count: Int)] = [:]
         func add(icon: String, hex: String?) {
             let key = hex ?? icon
@@ -429,14 +429,9 @@ final class WidgetSnapshotWriter {
         }
 
         let count = counts.values.reduce(0) { $0 + $1.count }
-        if model.milestones.contains(
-            where: { $0.targetDay == day && !$0.isCompleted }
-        ) {
-            return ("diamond", nil, true, count)
-        }
         guard let best = counts.values.max(by: { $0.count < $1.count })
         else { return nil }
-        return (best.icon, best.hex, false, count)
+        return (best.icon, best.hex, count)
     }
 
     // MARK: Focus

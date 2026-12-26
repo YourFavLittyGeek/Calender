@@ -121,6 +121,41 @@ final class EntryParserTests: XCTestCase {
         XCTAssertEqual(parser.parse("Paint #garden", at: now).unknownNames, ["garden"])
     }
 
+    func testTags() async throws {
+        // Several tags, canonicalised, a repeat consumed once; # and @ keep their meanings beside them.
+        let entry = parser.parse("Buy milk +Errands +home +errands tomorrow", at: now)
+        XCTAssertEqual(entry.title, "Buy milk")
+        XCTAssertEqual(entry.tags, ["errands", "home"])
+        // Not tags: a number, a lone plus, plus inside a word.
+        check("Fix +3 things", "Fix +3 things")
+        check("Add a + b", "Add a + b")
+        check("Write a+b", "Write a+b")
+        // Removing one tag puts its words back; the other still counts.
+        var removed = parser.parse("Buy milk +errands +home", at: now)
+        let words = try XCTUnwrap(removed.remove(0))
+        XCTAssertEqual(parser.parse("Buy milk +errands +home", ignoring: [words], at: now).tags, ["home"])
+        // Tags from the place are added to typed ones, never replaced.
+        let placed = parser.parse("Buy milk +home", from: .init(tags: ["errands", "+home"]), at: now)
+        XCTAssertEqual(placed.tags, ["home", "errands"])
+
+        // Saved, filtered and searched by tag.
+        let store = InMemoryStore(), actions = PlanningActions(store)
+        try await actions.add([entry, parser.parse("Call bank +errands", at: now), parser.parse("Read", at: now)], at: now)
+        let both = try await store.page(TaskItem.self, .tasks(TaskFilter(tags: ["+errands", "home"]))).items.map(\.value.title)
+        XCTAssertEqual(both, ["Buy milk"])
+        let either = try await store.page(TaskItem.self, .tasks(TaskFilter(tags: ["errands"]))).items.map(\.value.title)
+        XCTAssertEqual(Set(either), ["Buy milk", "Call bank"])
+        let lists = PlanningLists(store)
+        let byTypedTag = try await lists.search("+errands", at: now)
+        XCTAssertEqual(Set(byTypedTag.groups.flatMap(\.hits).map(\.title)), ["Buy milk", "Call bank"])
+        var filter = SearchFilter()
+        filter.tags = ["home"]
+        let filtered = try await lists.search("buy call read", filter, at: now)
+        XCTAssertEqual(filtered.groups.flatMap(\.hits).map(\.title), [])
+        let filteredHit = try await lists.search("buy", filter, at: now)
+        XCTAssertEqual(filteredHit.groups.flatMap(\.hits).map(\.title), ["Buy milk"])
+    }
+
     func testRemovingAndChangingAPart() throws {
         var entry = parser.parse("Dentist tomorrow 3pm for 20 min", at: now)
         var changed = entry

@@ -799,7 +799,7 @@ struct RepetitionEditorSheet: View {
             apply(preset)
         } label: {
             Text(preset.title.uppercased())
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .font(TypeScale.mono(12, weight: .semibold))
                 .tracking(1.2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -864,7 +864,7 @@ struct RepetitionEditorSheet: View {
                     toggle(weekday)
                 } label: {
                     Text(String(RepetitionDraft.weekdayName(weekday).prefix(1)))
-                        .font(TypeScale.subhead.weight(.semibold))
+                        .font(TypeScale.subheadSemibold)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(
                             chosen ? areaColor : Color.pill, in: Circle()
@@ -971,13 +971,13 @@ struct RepetitionEditorSheet: View {
                                 .tracking(1.4)
                                 .foregroundStyle(Color.overdue)
                             Text("\(day.day)")
-                                .font(.custom("Didot", size: 24, relativeTo: .title2)
-                                    .weight(.bold))
+                                // At the 28pt Didot floor (was 24,
+                                // below it); tiles have the room.
+                                .font(TypeScale.displayBold(28))
                                 .monospacedDigit()
                                 .foregroundStyle(Color.ink)
                             Text(Self.monthAbbreviation(day.month))
-                                .font(.system(size: 10, weight: .semibold,
-                                              design: .monospaced))
+                                .font(TypeScale.mono(10, weight: .semibold))
                                 .tracking(2)
                                 .foregroundStyle(Color.secondaryText)
                         }
@@ -1142,7 +1142,7 @@ struct RepetitionEditorSheet: View {
                 Spacer()
                 if isPaused {
                     Text("PAUSED")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .font(TypeScale.mono(11, weight: .semibold))
                         .tracking(2)
                         .foregroundStyle(Color.secondaryText)
                 }

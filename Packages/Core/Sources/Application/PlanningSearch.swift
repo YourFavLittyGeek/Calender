@@ -8,6 +8,8 @@ public struct SearchFilter: Equatable, Sendable {
     public var projects: Set<UUID>?
     public var categories: Set<UUID>?
     public var priorities: Set<Priority>?
+    /// Canonical tags a task must all carry. Nil means any; set, it keeps only tasks (the rest have no tags).
+    public var tags: Set<String>?
     /// The planned day or deadline of a task, or a day of an event.
     public var days: ClosedRange<LocalDay>?
 
@@ -55,7 +57,9 @@ extension PlanningLists {
         }
         for place in Place.allCases {
             for item in try await store.all(TaskItem.self, .tasks(TaskFilter(place: place))) {
-                check(item.value.record, place, title: item.value.title, notes: item.value.notes)
+                // Tags are searchable as typed (`+errands`) and bare (`errands`), but never highlighted in the title.
+                let tagText = item.value.tags.map { "+\($0) \($0)" }.joined(separator: " ")
+                check(item.value.record, place, title: item.value.title, notes: item.value.notes + " " + tagText)
             }
             for item in try await store.all(Project.self, .projects(place)) {
                 check(item.value.record, place, title: item.value.title, notes: item.value.summary)
@@ -129,14 +133,16 @@ private extension SearchFilter {
             case .moment(let date)?: taskDays.append(LocalDay(containing: date, in: now.timeZone))
             case nil: break
             }
+            let wantedTags = tags.map { Set($0.map { TaskItem.normalizedTag($0) ?? $0.lowercased() }) }
             return allows(projects, task.projectID) && allows(categories, task.categoryID) && allows(priorities, task.priority)
+                && (wantedTags.map { $0.isSubset(of: Set(task.tags)) } ?? true)
                 && (days.map { taskDays.contains(where: $0.contains) } ?? true)
         case .project(let project):
-            return allows(projects, project.id) && allows(categories, project.categoryID) && priorities == nil && days == nil
+            return allows(projects, project.id) && allows(categories, project.categoryID) && priorities == nil && tags == nil && days == nil
         case .routine(let routine):
-            return projects == nil && allows(categories, routine.categoryID) && priorities == nil && days == nil
+            return projects == nil && allows(categories, routine.categoryID) && priorities == nil && tags == nil && days == nil
         case .event(let event):
-            guard projects == nil, categories == nil, priorities == nil else { return false }
+            guard projects == nil, categories == nil, priorities == nil, tags == nil else { return false }
             guard let days else { return true }
             switch event.timing {
             case .allDay(let first, let last): return first <= days.upperBound && last >= days.lowerBound

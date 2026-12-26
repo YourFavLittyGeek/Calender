@@ -14,9 +14,11 @@ import UniformTypeIdentifiers
 // it never pretends the task already exists.
 //
 // Tap tiles, no swipe: Add and Cancel are buttons, like the
-// Shortcuts tiles. Colours restated (the extension cannot see
-// Design.swift): warm paper / AMOLED by colour scheme, light
-// outline icons, mono link, black Add pill.
+// Shortcuts tiles. Identity is the app's, from the shared tokens
+// (App/Shared/DesignTokensShared.swift, compiled into this
+// target; display name "Calender" in the target's build
+// settings, bundle …calender.share): warm paper / AMOLED, light
+// outline icons, mono link, ink Add pill, paper slip.
 
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
@@ -66,30 +68,6 @@ private struct ShareSlipView: View {
     @State private var loaded = false
     @FocusState private var titleFocused: Bool
 
-    private var page: Color {
-        scheme == .dark ? .black
-            : Color(red: 0.969, green: 0.961, blue: 0.941)
-    }
-    private var ink: Color {
-        scheme == .dark
-            ? Color(red: 0.961, green: 0.949, blue: 0.918)
-            : Color(red: 0.102, green: 0.090, blue: 0.071)
-    }
-    private var secondary: Color {
-        scheme == .dark
-            ? Color(red: 0.655, green: 0.620, blue: 0.565)
-            : Color(red: 0.431, green: 0.404, blue: 0.361)
-    }
-    private var paperTop: Color {
-        scheme == .dark
-            ? Color(red: 0.10, green: 0.10, blue: 0.125) : .white
-    }
-    private var paperBottom: Color {
-        scheme == .dark
-            ? Color(red: 0.047, green: 0.047, blue: 0.063)
-            : Color(red: 0.953, green: 0.937, blue: 0.914)
-    }
-
     private var canAdd: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -98,13 +76,13 @@ private struct ShareSlipView: View {
         VStack(spacing: 16) {
             slip
             Text("Added when Calender next opens — undo is in its History.")
-                .font(.footnote)
-                .foregroundStyle(secondary)
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
                 .multilineTextAlignment(.center)
             HStack(spacing: 12) {
                 Button("Cancel", action: onCancel)
-                    .font(.body)
-                    .foregroundStyle(secondary)
+                    .font(TypeScale.body)
+                    .foregroundStyle(Color.secondaryText)
                     .frame(minWidth: 88, minHeight: 50)
                     .accessibilityIdentifier("share-cancel")
                 Button {
@@ -116,13 +94,13 @@ private struct ShareSlipView: View {
                     )
                 } label: {
                     Label("Add", systemImage: "plus")
-                        .font(.headline)
+                        .font(TypeScale.headline)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(
-                            canAdd ? ink : secondary.opacity(0.4),
+                            canAdd ? Color.ink : Color.secondaryText.opacity(0.4),
                             in: Capsule()
                         )
-                        .foregroundStyle(page)
+                        .foregroundStyle(Color.page)
                 }
                 .disabled(!canAdd)
                 .accessibilityIdentifier("share-add")
@@ -130,7 +108,7 @@ private struct ShareSlipView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(page)
+        .background(Color.page)
         .task { await load() }
     }
 
@@ -140,35 +118,35 @@ private struct ShareSlipView: View {
         VStack(alignment: .leading, spacing: 12) {
             perforation
             Text("Add to Calender")
-                .font(.caption2.weight(.semibold))
+                .font(TypeScale.micro)
                 .tracking(1.4)
                 .textCase(.uppercase)
-                .foregroundStyle(secondary)
+                .foregroundStyle(Color.secondaryText)
             TextField("Task", text: $title, axis: .vertical)
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(ink)
+                .foregroundStyle(Color.ink)
                 .lineLimit(1...3)
                 .focused($titleFocused)
                 .accessibilityIdentifier("share-title")
             Rectangle()
-                .fill(secondary.opacity(0.35))
+                .fill(Color.secondaryText.opacity(0.35))
                 .frame(height: 1)
             if !notes.isEmpty {
                 Label {
                     Text(notes)
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundStyle(secondary)
+                        .font(TypeScale.monoText(.footnote))
+                        .foregroundStyle(Color.secondaryText)
                         .lineLimit(3)
                         .truncationMode(.middle)
                 } icon: {
                     Image(systemName: "link")
-                        .font(.system(size: 13, weight: .light))
-                        .foregroundStyle(secondary)
+                        .font(TypeScale.icon(13)) // inline with footnote text: documented small-glyph exception
+                        .foregroundStyle(Color.secondaryText)
                 }
             } else if loaded {
                 Text("Type @Area or #Project in the title to file it.")
-                    .font(.footnote)
-                    .foregroundStyle(secondary)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
             }
         }
         .padding(.horizontal, 20)
@@ -177,13 +155,13 @@ private struct ShareSlipView: View {
         .background {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(LinearGradient(
-                    colors: [paperTop, paperBottom],
+                    colors: [Color.paperTop, Color.paperBottom],
                     startPoint: .top, endPoint: .bottom
                 ))
         }
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(secondary.opacity(0.25), lineWidth: 1)
+                .strokeBorder(Color.secondaryText.opacity(0.25), lineWidth: 1)
         }
         .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.08),
                 radius: 8, y: 3)
@@ -193,11 +171,11 @@ private struct ShareSlipView: View {
         HStack(spacing: 6) {
             ForEach(0..<24, id: \.self) { _ in
                 Circle()
-                    .fill(page)
+                    .fill(Color.page)
                     .frame(width: 5, height: 5)
                     .overlay {
                         Circle().strokeBorder(
-                            secondary.opacity(0.3), lineWidth: 0.5
+                            Color.secondaryText.opacity(0.3), lineWidth: 0.5
                         )
                     }
             }
@@ -264,12 +242,11 @@ private struct ShareSlipView: View {
         titleFocused = title.isEmpty
     }
 
-    // Called on a background thread, so not on the main actor.
     private func loadURL(_ provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { continuation in
             provider.loadItem(
                 forTypeIdentifier: UTType.url.identifier, options: nil
-            ) { @Sendable item, _ in
+            ) { item, _ in
                 continuation.resume(returning: item as? URL)
             }
         }
@@ -279,7 +256,7 @@ private struct ShareSlipView: View {
         await withCheckedContinuation { continuation in
             provider.loadItem(
                 forTypeIdentifier: UTType.plainText.identifier, options: nil
-            ) { @Sendable item, _ in
+            ) { item, _ in
                 if let text = item as? String {
                     continuation.resume(returning: text)
                 } else if let data = item as? Data {

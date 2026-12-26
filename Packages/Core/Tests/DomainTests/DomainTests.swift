@@ -14,6 +14,28 @@ final class DomainTests: XCTestCase {
         }
     }
 
+    func testTagsAreCanonicalOrRefused() throws {
+        let task = try TaskItem(title: "Shop", tags: ["+Errands", "home", "errands", "follow-up"])
+        XCTAssertEqual(task.tags, ["errands", "home", "follow-up"])
+        XCTAssertTrue(task.hasTag("+ERRANDS"))
+        XCTAssertFalse(task.hasTag("+3"))
+        for bad in ["+3", "+", "two words", "a/b", String(repeating: "a", count: 41)] {
+            XCTAssertThrowsError(try TaskItem(title: "Shop", tags: [bad]), bad) { error in
+                XCTAssertEqual(error as? DomainError, .invalidTag(bad))
+            }
+        }
+        // Edited into a non-canonical state after creation: refused before saving, not silently fixed.
+        var edited = task
+        edited.tags = ["Errands"]
+        XCTAssertThrowsError(try edited.validateForSaving())
+        // A payload from before tags has no key and decodes with none; a present one round-trips.
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let untagged = try TaskItem(title: "Plain")
+        XCTAssertFalse(String(decoding: try encoder.encode(untagged), as: UTF8.self).contains("tags"))
+        XCTAssertEqual(try decoder.decode(TaskItem.self, from: encoder.encode(task)).tags, task.tags)
+        XCTAssertEqual(try decoder.decode(TaskItem.self, from: encoder.encode(untagged)).tags, [])
+    }
+
     func testOverdueDetection() throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let past = now.addingTimeInterval(-3600)

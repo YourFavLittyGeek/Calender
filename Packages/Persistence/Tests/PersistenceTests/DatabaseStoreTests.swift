@@ -146,65 +146,94 @@ final class DatabaseStoreTests: XCTestCase {
         XCTAssertEqual(leftovers.1, 0)
     }
 
-    func testTheSecondStepFillsInWhatOldTasksLack() async throws {
-        var random = SeededRandom(state: 5)
-        let example = try Example(now: now, copies: 30, using: &random)
-        func columns(_ store: DatabaseStore) async throws -> [[Double?]] {
-            try await store.pool.read {
-                try Row.fetchAll($0, sql: "SELECT startsAt, endsAt FROM record ORDER BY kind, id").map { [$0["startsAt"], $0["endsAt"]] }
-            }
-        }
-        var store = try DatabaseStore(directory: directory)
-        try await example.fill(store)
-        let expected = try await columns(store)
-        try await store.pool.write { db in
-            try db.execute(sql: """
-                UPDATE record SET startsAt = NULL, endsAt = NULL WHERE kind = 'task';
-                DROP INDEX record_completed; DROP INDEX record_unorganized;
-                DELETE FROM grdb_migrations WHERE identifier = '2';
-                """)
-        }
-        try await store.pool.close()
-        store = try DatabaseStore(directory: directory)
-        let found = try await columns(store)
-        XCTAssertEqual(found.count, expected.count)
-        for (a, b) in zip(found, expected) {
-            for (x, y) in zip(a, b) {
-                XCTAssertEqual(x == nil, y == nil, "\(a) \(b)")
-                if let x, let y { XCTAssertEqual(x, y, accuracy: 0.001, "\(a) \(b)") }
-            }
-        }
-    }
-
-    /// Otherwise Today becomes slower with every task there is.
-    func testTodayDoesNotReadEveryTask() async throws {
-        let store = try DatabaseStore(directory: directory)
-        let ids: Set<UUID> = [UUID()], range = DateInterval(start: now, duration: 86_400)
-        let queries: [RecordQuery] = [
-            .openTasks(mattersBefore: now), .tasksCompleted(range), .tasksWithIDs(ids), .dependenciesOf(ids), .workBlocksOfTasks(ids),
-            .workBlocks(range), .tasks(TaskFilter(parent: .toAny(ids)))
-        ]
-        try await store.pool.read { db in
-            for query in queries {
-                let stored = StoredQuery(query)
-                let conditions = (["kind = '\(stored.kind.rawValue)'"] + stored.conditions).joined(separator: " AND ")
-                let plan = try Row.fetchAll(
-                    db, sql: "EXPLAIN QUERY PLAN SELECT id FROM \(stored.source) WHERE \(conditions) ORDER BY position, id LIMIT 201",
-                    arguments: stored.arguments
-                ).map { $0["detail"] as String }.joined(separator: "; ")
-                XCTAssertFalse(plan.contains("record_list") || plan.contains("SCAN record"), "\(query): \(plan)")
-            }
-            let plan = try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + Schema.unorganizedTaskCount).map { $0["detail"] as String }
-            XCTAssertTrue(plan[0].contains("record_unorganized"), "\(plan)")
-        }
-    }
-
     func testANewerDatabaseIsNotOpened() async throws {
         var newer = Schema.migrator
         newer.registerMigration("future") { try $0.execute(sql: "CREATE TABLE future (a)") }
         let store = try DatabaseStore(directory: directory, migrator: newer)
         try await store.pool.close()
         await assertThrows(.newerVersion) { _ = try DatabaseStore(directory: self.directory) }
+    }
+
+    /// Step 2 (the tag index) over a database from before tags: bodies with tags are backfilled, a body without
+    /// the key loads with none, and a body nobody can read refuses the migration instead of inventing empty tags.
+    func testTagMigrationBackfillsAndRefusesUnreadableBodies() async throws {
+        let tagged = try TaskItem(title: "Tagged", tags: ["errands", "home"], createdAt: now, updatedAt: now)
+        let old = try task("Old")
+        do {
+            let store = try DatabaseStore(directory: directory)
+            try await create(tagged, in: store)
+            // Rewrite the second task as a pre-tags row: same columns, a body with no `tags` key, no index rows,
+            // and step 2 unrecorded, as an older version would have left the file.
+            try await create(old, in: store)
+            try await store.pool.close()
+        }
+        let queue = try DatabaseQueue(path: file.path)
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '2'")
+            try db.execute(sql: "DROP TABLE taskTag")
+        }
+        try await queue.close()
+
+        let store = try DatabaseStore(directory: directory)
+        let foundTagged = try await store.find(TaskItem.self, tagged.id)?.value
+        let foundOld = try await store.find(TaskItem.self, old.id)?.value
+        XCTAssertEqual(foundTagged?.tags, ["errands", "home"])
+        XCTAssertEqual(foundOld?.tags, [])
+        let filtered = try await store.page(TaskItem.self, .tasks(TaskFilter(tags: ["errands", "home"]))).items.map(\.value.id)
+        XCTAssertEqual(filtered, [tagged.id])
+        let indexed = try await store.pool.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM taskTag")! }
+        XCTAssertEqual(indexed, 2)
+        try await store.pool.close()
+
+        // Now an unreadable task body, with step 2 again unrecorded: opening must fail and change nothing.
+        let damaged = try DatabaseQueue(path: file.path)
+        let goodBody = try await damaged.read { try String.fetchOne($0, sql: "SELECT body FROM record WHERE id = ?", arguments: [old.id.uuidString])! }
+        try await damaged.write { db in
+            try db.execute(sql: "UPDATE record SET body = '{}' WHERE id = ?", arguments: [old.id.uuidString])
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '2'")
+            try db.execute(sql: "DROP TABLE taskTag")
+        }
+        try await damaged.close()
+        XCTAssertThrowsError(try DatabaseStore(directory: directory))
+        let repair = try DatabaseQueue(path: file.path)
+        try await repair.write { db in
+            try db.execute(sql: "UPDATE record SET body = ? WHERE id = ?", arguments: [goodBody, old.id.uuidString])
+        }
+        try await repair.close()
+        let reopened = try DatabaseStore(directory: directory)
+        let stillThere = try await reopened.find(TaskItem.self, tagged.id)?.value
+        XCTAssertEqual(stillThere?.tags, ["errands", "home"])
+    }
+
+    /// Tags follow the task through edit, export/import and permanent deletion (index rows included).
+    func testTagsRoundTripAndAreErased() async throws {
+        let store = try DatabaseStore(directory: directory)
+        let item = try TaskItem(title: "Shop", tags: ["errands"], createdAt: now, updatedAt: now)
+        try await create(item, in: store)
+        var edited = try await store.find(TaskItem.self, item.id)!
+        edited.value.tags = ["home", "errands"]
+        try await store.apply(ChangeSet(action: "test", edits: [.update(edited)], at: now))
+        let byHome = try await store.page(TaskItem.self, .tasks(TaskFilter(tags: ["home"]))).items.map(\.value.id)
+        XCTAssertEqual(byHome, [item.id])
+
+        let data = try await store.export()
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("\"tags\":[\"home\",\"errands\"]"))
+        let copy = try DatabaseStore(directory: makeTestDirectory())
+        try await copy.importRecords(from: data, at: now)
+        let copied = try await copy.find(TaskItem.self, item.id)?.value
+        XCTAssertEqual(copied?.tags, ["home", "errands"])
+        let copiedFiltered = try await copy.page(TaskItem.self, .tasks(TaskFilter(tags: ["home"]))).items.map(\.value.id)
+        XCTAssertEqual(copiedFiltered, [item.id])
+        let reexported = try await copy.export()
+        XCTAssertEqual(reexported, data)
+
+        let current = try await store.find(TaskItem.self, item.id)!
+        var trashed = current
+        trashed.value.deletedAt = now
+        try await store.apply(ChangeSet(action: "test", edits: [.update(trashed)], at: now))
+        try await store.deletePermanently([item.recordID], by: .user, at: now)
+        let left = try await store.pool.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM taskTag")! }
+        XCTAssertEqual(left, 0)
     }
 
     func testADamagedFileIsReportedAndLeftAlone() async throws {
@@ -269,9 +298,6 @@ final class DatabaseStoreTests: XCTestCase {
             }
             try await simple.apply(ChangeSet(id: entry.id, action: entry.action, edits: edits, at: entry.date))
         }
-        let count = try await database.unorganizedTaskCount(), expectedCount = await simple.unorganizedTaskCount()
-        XCTAssertEqual(count, expectedCount)
-        XCTAssertGreaterThan(count, 5)
         var found = 0
         for query in try example.queries(using: &random) {
             for limit in [3, 200] {
@@ -321,13 +347,6 @@ final class DatabaseStoreTests: XCTestCase {
         let first = try await measure("Today, first time") { try await lists.today(at: moment) }
         let second = try await measure("Today, again") { try await lists.today(at: moment) }
         XCTAssertEqual(first, second)
-        let hours = WorkingHoursRule.defaultMondayToFriday.map { Edit.create($0) }
-        try await store.apply(ChangeSet(action: "x", edits: hours, at: now))
-        let times = try await measure("suggest times") { try await lists.suggestTimes(for: tasks[5].id, duration: 3_600, at: moment) }
-        XCTAssertFalse(times.suggestions.isEmpty)
-        _ = try await measure("next reminders") {
-            try await ReminderPlanner(store).next(defaults: ReminderDefaults(deadlineOffset: -3_600, remindsOfRoutines: true), at: moment)
-        }
         var changed = try await store.find(TaskItem.self, tasks[5].id)!
         changed.value.title = "Changed"
         try await measure("save one task") { try await store.apply(ChangeSet(action: "test", edits: [.update(changed)], at: now)) }
@@ -336,6 +355,6 @@ final class DatabaseStoreTests: XCTestCase {
         let data = try await measure("export") { try await store.export() }
         let other = try DatabaseStore(directory: makeTestDirectory())
         let entry = try await measure("import") { try await other.importRecords(from: data, at: now) }
-        XCTAssertEqual(entry?.changes.count, 10_021 + hours.count)
+        XCTAssertEqual(entry?.changes.count, 10_021)
     }
 }

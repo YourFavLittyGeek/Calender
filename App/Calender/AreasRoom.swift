@@ -2,90 +2,60 @@ import SwiftUI
 import Domain
 import Application
 
-/// Areas: the real categories as pages on a rotating wheel (drag to
-/// spin, snaps to the front page, full name always readable),
-/// projects as a grid of cards led by their next task,
-/// routines as last-seven-days dots, and every open task grouped by
-/// project with the same four swipe actions as Today. Projects and
-/// areas are created here, as real records. The selected area is the
-/// same state Today filters by.
+/// Areas flow (flow mockup): the areas as pages on a wheel with
+/// equal linear pitch — drag 1:1, rubber-band past the ends, a
+/// flick carries pages, snap to the front page. Under it, the
+/// front area's recent projects as compact tiles (title top-left,
+/// small ring top-right, % centred and nothing else). Pressing
+/// the front page opens that area's projects as a list; pressing
+/// a project (tile or row) opens its tasks with the usual four
+/// automatic swipe actions and a + Add bar for the Event|Task
+/// sheet. The selected area is the same state Today filters by.
 struct AreasRoom: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selectedCategoryID: UUID?
-    @State private var selectedProject: Project?
-    @State private var showsNewProject = false
+    @State private var openedRoute: AreasRoute?
     @State private var showsNewArea = false
     @State private var showsManageAreas = false
-    @State private var showsNewRoutine = false
-    @State private var editingRoutine: Routine?
-    /// Project groups the user folded in "All open tasks" (by group id);
-    /// groups start expanded.
-    @State private var collapsedGroups: Set<String> = []
     /// Wheel position in page units (continuous while dragging,
-    /// snapped to a whole page on release). Page 0 is All, then the
-    /// areas, then New. Mirrors `selectedCategoryID` except while
-    /// the New page is frontmost (selection stays put).
+    /// snapped to a whole page on release). Page 0 is All, then
+    /// the areas, then New. Mirrors `selectedCategoryID` except
+    /// while the New page is frontmost (selection stays put).
     @State private var wheelPosition: Double = 0
-    @State private var wheelDragStart: (position: Double, angle: Double)?
-
-    private var selectedCategory: Domain.Category? { model.category(selectedCategoryID) }
-
-    private var visibleProjects: [Project] {
-        model.projects.filter { selectedCategoryID == nil || $0.categoryID == selectedCategoryID }
-    }
-
-    private var visibleRoutines: [Routine] {
-        model.routines.filter { selectedCategoryID == nil || $0.categoryID == selectedCategoryID }
-    }
-
-    private var visibleTasks: [TaskRow] {
-        model.openTasks.filter { row in
-            selectedCategoryID == nil || row.task.categoryID == selectedCategoryID
-                || model.project(row.task.projectID)?.categoryID == selectedCategoryID
-        }
-    }
+    @State private var wheelDragStart: Double?
+    @State private var wheelDragIgnored = false
 
     var body: some View {
         RoomFrame(title: "Areas") {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.xxl) {
-                    header
+                VStack(alignment: .leading, spacing: Spacing.l) {
+                    Text("Rotate · tap front page to open")
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
                     areaWheel
-                    projectsSection
-                    routinesSection
-                    tasksSection
+                        .padding(.horizontal, -Spacing.screenInset)
+                    recentSection
                 }
                 .padding(.horizontal, Spacing.screenInset)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.section)
             }
             .scrollIndicators(.hidden)
-        }
-        .sheet(item: $selectedProject) { project in
-            ProjectDetailView(projectID: project.id)
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showsNewProject) {
-            NewProjectSheet(categoryID: selectedCategoryID)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            // Inside RoomFrame's stack, or the destination
+            // never registers.
+            .navigationDestination(item: $openedRoute) { route in
+                switch route {
+                case .area(let categoryID):
+                    AreaProjectsScreen(categoryID: categoryID)
+                case .project(let projectID):
+                    ProjectDetailView(projectID: projectID, embedded: true)
+                }
+            }
         }
         .sheet(isPresented: $showsNewArea) {
             NewAreaSheet()
                 .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showsNewRoutine) {
-            RepetitionEditorSheet(
-                target: .newRoutine(categoryID: selectedCategoryID)
-            )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(item: $editingRoutine) { routine in
-            RepetitionEditorSheet(target: .routine(routine))
-                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsManageAreas) {
@@ -102,35 +72,101 @@ struct AreasRoom: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("\(model.categories.count) areas · \(model.projects.count) projects · \(model.openTasks.count) open tasks")
-                .font(TypeScale.subhead)
-                .foregroundStyle(Color.secondaryText)
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .animation(Motion.number(reduceMotion: reduceMotion), value: model.openTasks.count)
-            Text("Where your work lives.")
-                .font(TypeScale.subhead)
-                .foregroundStyle(Color.secondaryText)
+    // MARK: Recent projects of the front area
+
+    private var frontPage: WheelPage {
+        wheelPages[wheelFrontIndex]
+    }
+
+    private var recentProjects: [Project] {
+        guard !frontPage.isNew else { return [] }
+        return model.projects
+            .filter {
+                frontPage.categoryID == nil
+                    || $0.categoryID == frontPage.categoryID
+            }
+            .sorted {
+                projectRecency($0, model: model)
+                    > projectRecency($1, model: model)
+            }
+            .prefix(4)
+            .map { $0 }
+    }
+
+    private var recentSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(
+                frontPage.isNew
+                    ? "Recent"
+                    : "Recent in \(frontPage.name)"
+            )
+            .font(TypeScale.micro)
+            .tracking(1.4)
+            .textCase(.uppercase)
+            .foregroundStyle(Color.secondaryText)
+            .accessibilityAddTraits(.isHeader)
+
+            if recentProjects.isEmpty {
+                Text("No projects here yet.")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+                    .padding(.vertical, 4)
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 12),
+                        GridItem(.flexible(), spacing: 12)
+                    ],
+                    spacing: 12
+                ) {
+                    ForEach(recentProjects) { project in
+                        Button {
+                            openedRoute = .project(project.id)
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Text(project.title)
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .tracking(-0.3)
+                                    .foregroundStyle(Color.ink)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .frame(
+                                        maxWidth: .infinity,
+                                        alignment: .topLeading
+                                    )
+                                CompactProjectRing(project: project)
+                            }
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 14)
+                            .frame(height: 64, alignment: .top)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .cardSurface(radius: Radius.card)
+                        .accessibilityLabel(
+                            "\(project.title), "
+                                + "\(Int((model.progress(of: project) * 100).rounded())) percent"
+                        )
+                    }
+                }
+                .animation(
+                    Motion.smooth(reduceMotion: reduceMotion),
+                    value: recentProjects.map(\.id)
+                )
+            }
         }
     }
 
-    // MARK: Area rail
+    // MARK: Wheel
 
-    /// Open/done counts for one area (nil = all). A task counts toward
-    /// its own area, or its project's area when it has none of its own —
-    /// the same rule the task list below filters by.
-    private func areaStats(_ categoryID: UUID?) -> (open: Int, progress: Double) {
-        let rows = model.allTasks.filter { row in
+    /// Open count for one area (nil = all). A task counts toward
+    /// its own area, or its project's area when it has none of
+    /// its own.
+    private func areaOpenCount(_ categoryID: UUID?) -> Int {
+        model.openTasks.filter { row in
             categoryID == nil || row.task.categoryID == categoryID
                 || model.project(row.task.projectID)?.categoryID == categoryID
-        }
-        let done = rows.filter(\.task.isCompleted).count
-        return (
-            open: rows.count - done,
-            progress: rows.isEmpty ? 0 : Double(done) / Double(rows.count)
-        )
+        }.count
     }
 
     /// One page on the wheel: All, an area, or New.
@@ -147,15 +183,15 @@ struct AreasRoom: View {
     private var wheelPages: [WheelPage] {
         var pages = [WheelPage(
             id: "all", categoryID: nil, name: "All areas",
-            iconName: "square.stack.3d.up", colorHex: nil,
-            openCount: areaStats(nil).open, isNew: false
+            iconName: Glyph.rooms, colorHex: nil,
+            openCount: areaOpenCount(nil), isNew: false
         )]
         pages += model.categories.map { category in
             WheelPage(
                 id: category.id.uuidString, categoryID: category.id,
                 name: category.name, iconName: category.iconName,
                 colorHex: category.colorHex,
-                openCount: areaStats(category.id).open, isNew: false
+                openCount: areaOpenCount(category.id), isNew: false
             )
         }
         pages.append(WheelPage(
@@ -173,41 +209,34 @@ struct AreasRoom: View {
         wheelPages.firstIndex { !$0.isNew && $0.categoryID == categoryID } ?? 0
     }
 
-    /// The wheel (design A1, chosen 2026-12-26 after shelf names
-    /// truncated on device; dashed ring removed same day — it
-    /// read as dots): area pages only, soft shadows, one small
-    /// tick under the front page. Drag rotates by finger angle,
-    /// momentum + snap to the front page. The front card carries
-    /// the full name, count and icon; side pages tilt and fade
-    /// away. Rotating to New opens the new-area sheet and the
-    /// wheel settles back on the selected area.
+    /// Equal linear pitch (88pt) with 116×148 cards in a 192pt
+    /// band: each neighbour's exposed strip is the same width on
+    /// both sides of the front card, at rest and mid-drag. One
+    /// small tick under the front page, nothing else.
     private var areaWheel: some View {
-        GeometryReader { geo in
-            let center = CGPoint(x: geo.size.width / 2,
-                                 y: geo.size.height / 2 + Tuning.wheelCenterDrop)
-            ZStack {
-                ForEach(Array(wheelPages.enumerated()), id: \.element.id) { index, page in
-                    wheelCard(page, index: index)
-                        .position(x: geo.size.width / 2, y: geo.size.height / 2 - 8)
-                }
-                // Front indicator: a quiet tick, nothing else.
-                Capsule()
-                    .fill(Color.ink.opacity(0.85))
-                    .frame(width: Tuning.wheelTickWidth,
-                           height: Tuning.wheelTickHeight)
-                    .position(x: geo.size.width / 2,
-                              y: geo.size.height / 2 - 8
-                                  + Tuning.wheelCardHeight / 2
-                                  + Tuning.wheelTickGap)
+        ZStack {
+            ForEach(Array(wheelPages.enumerated()), id: \.element.id) { index, page in
+                wheelCard(page, index: index)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .contentShape(Rectangle())
-            .gesture(wheelDrag(center: center))
+            Capsule()
+                .fill(Color.ink.opacity(0.85))
+                .frame(
+                    width: Tuning.wheelTickWidth,
+                    height: Tuning.wheelTickHeight
+                )
+                .offset(y: Tuning.wheelCardHeight / 2
+                    + Tuning.wheelTickGap + 2)
+                .accessibilityHidden(true)
         }
+        .frame(maxWidth: .infinity)
         .frame(height: Tuning.wheelHeight)
         .clipped()
+        .contentShape(Rectangle())
+        .gesture(wheelDrag)
         .appSensoryFeedback(.selection, trigger: wheelFrontIndex)
-        .onAppear { wheelPosition = Double(wheelIndex(of: selectedCategoryID)) }
+        .onAppear {
+            wheelPosition = Double(wheelIndex(of: selectedCategoryID))
+        }
         .onChange(of: selectedCategoryID) { _, newValue in
             // Selection changed elsewhere (Today pills): follow,
             // unless the wheel itself just caused it.
@@ -219,11 +248,16 @@ struct AreasRoom: View {
             }
         }
         .onChange(of: model.categories.count) { _, _ in
-            wheelPosition = min(wheelPosition, Double(wheelPages.count - 1))
+            wheelPosition = min(
+                wheelPosition, Double(wheelPages.count - 1)
+            )
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(wheelAccessibilityLabel)
-        .accessibilityHint("Swipe up or down to rotate between areas")
+        .accessibilityHint(
+            "Swipe up or down to rotate between areas. "
+                + "Double tap to open the front area."
+        )
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: rotateWheel(to: wheelFrontIndex + 1)
@@ -231,14 +265,20 @@ struct AreasRoom: View {
             @unknown default: break
             }
         }
-        .accessibilityAction(named: "Manage Areas") { showsManageAreas = true }
+        .accessibilityAction(named: "Open") {
+            tapWheelPage(frontPage, index: wheelFrontIndex)
+        }
+        .accessibilityAction(named: "Manage Areas") {
+            showsManageAreas = true
+        }
         .accessibilityAction(named: "New Area") { showsNewArea = true }
     }
 
     private var wheelAccessibilityLabel: String {
-        let page = wheelPages[wheelFrontIndex]
+        let page = frontPage
         if page.isNew { return "Areas wheel, New area" }
-        return "Areas wheel, \(page.name), \(page.openCount) open tasks, selected"
+        return "Areas wheel, \(page.name), "
+            + "\(page.openCount) open tasks, selected"
     }
 
     @ViewBuilder
@@ -246,78 +286,104 @@ struct AreasRoom: View {
         let delta = Double(index) - wheelPosition
         let ad = abs(delta)
         if ad <= 2.6 {
-            let step = Tuning.wheelStepDegrees * Double.pi / 180
-            let x = sin(delta * step) * Tuning.wheelRadiusX
-            let y = (1 - cos(delta * step)) * Tuning.wheelArcDrop
-            let onCard: Color = page.colorHex.map(Color.onFill(hex:))
+            let onCard: Color = page.colorHex.map { Color.onFill(hex: $0) }
                 ?? (page.isNew ? Color.secondaryText : Color.page)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    if page.isNew {
+            Group {
+                if page.isNew {
+                    VStack(spacing: 6) {
                         Image(systemName: "plus")
-                            .font(TypeScale.icon(20))
-                    } else {
-                        Text("\(page.openCount)")
-                            .font(TypeScale.micro.weight(.bold))
-                            .monospacedDigit()
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(onCard.opacity(0.18), in: Capsule())
+                            .font(TypeScale.icon(22))
+                        Text("New area")
+                            .font(TypeScale.subhead)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: page.iconName)
-                        .font(TypeScale.icon(18))
+                    .frame(
+                        width: Tuning.wheelCardWidth,
+                        height: Tuning.wheelCardHeight
+                    )
+                } else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Spacer(minLength: 0)
+                            Text("\(page.openCount)")
+                                .font(TypeScale.microBold)
+                                .monospacedDigit()
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 2)
+                                .background(
+                                    onCard.opacity(0.24), in: Capsule()
+                                )
+                        }
+                        Spacer(minLength: 0)
+                        Text(page.name)
+                            .font(.system(size: 20, weight: .semibold))
+                            .tracking(-0.4)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: page.iconName)
+                            .font(TypeScale.icon(20))
+                    }
+                    .padding(13)
+                    .frame(
+                        width: Tuning.wheelCardWidth,
+                        height: Tuning.wheelCardHeight,
+                        alignment: .topLeading
+                    )
                 }
-                Spacer(minLength: 0)
-                Text(page.name)
-                    .font(TypeScale.headline)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-                Text(page.isNew ? "Tap to create" : "\(page.openCount) open")
-                    .font(TypeScale.caption)
-                    .monospacedDigit()
-                    .opacity(0.85)
             }
             .foregroundStyle(onCard)
-            .padding(12)
-            .frame(width: Tuning.wheelCardWidth, height: Tuning.wheelCardHeight)
             .background {
                 if page.isNew {
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .fill(Color.card.opacity(0.5))
+                    RoundedRectangle(
+                        cornerRadius: 18, style: .continuous
+                    )
+                    .fill(Color.card.opacity(0.5))
                 } else if let hex = page.colorHex {
                     // Flat area color, unmodified in both themes so
                     // the onFill contrast maths holds (device fix).
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .fill(Color.fill(hex: hex))
+                    RoundedRectangle(
+                        cornerRadius: 18, style: .continuous
+                    )
+                    .fill(Color.fill(hex: hex))
                 } else {
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .fill(Color.ink)
+                    RoundedRectangle(
+                        cornerRadius: 18, style: .continuous
+                    )
+                    .fill(Color.ink)
                 }
             }
             .overlay {
                 if page.isNew {
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .strokeBorder(Color.hairlineStrong,
-                                      style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-                } else if index == wheelFrontIndex && reduceMotion {
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .strokeBorder(Color.ink, lineWidth: 2)
+                    RoundedRectangle(
+                        cornerRadius: 18, style: .continuous
+                    )
+                    .strokeBorder(
+                        Color.secondaryText,
+                        style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
+                    )
                 } else {
-                    // Clean edge: hairline highlight, no ring art.
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                    RoundedRectangle(
+                        cornerRadius: 18, style: .continuous
+                    )
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
                 }
             }
             .shadow(
                 color: index == wheelFrontIndex && !page.isNew
-                    ? (page.colorHex.map { Color.fill(hex: $0) } ?? Color.ink).opacity(0.32)
+                    ? (page.colorHex.map { Color.fill(hex: $0) }
+                        ?? Color.ink).opacity(0.32)
                     : .black.opacity(0.10),
                 radius: index == wheelFrontIndex ? 18 : 9, y: 9
             )
-            .scaleEffect(reduceMotion ? 1 - ad * 0.04 : 1 - ad * 0.12)
-            .rotationEffect(.degrees(reduceMotion ? 0 : delta * Tuning.wheelTiltDegrees))
-            .offset(x: x, y: y)
+            .scaleEffect(1 - min(ad, 3) * 0.07)
+            .rotation3DEffect(
+                .degrees(reduceMotion ? 0 : -delta * Tuning.wheelTurnDegrees),
+                axis: (x: 0, y: 1, z: 0),
+                perspective: 0.35
+            )
+            // The linear pitch: neighbours sit exactly one pitch
+            // away, so both exposed strips stay equal.
+            .offset(x: delta * Double(Tuning.wheelPitch), y: -10)
             .opacity(pow(max(0, 1 - ad / 3.4), 1.35))
             .zIndex(-ad)
             .onTapGesture { tapWheelPage(page, index: index) }
@@ -330,67 +396,66 @@ struct AreasRoom: View {
             rotateWheel(to: index)
         } else if page.isNew {
             showsNewArea = true
-        } else if page.categoryID != nil {
-            // Tapping the front area again clears back to All,
-            // as the shelf did.
-            rotateWheel(to: 0)
+        } else {
+            // Pressing the front area opens its projects list.
+            select(page.categoryID)
+            openedRoute = .area(page.categoryID)
         }
     }
 
-    /// Rotate to a page and select it. Landing on New opens the
-    /// sheet instead and settles back on the current selection.
+    /// Rotate to a page and select it. Landing on New selects
+    /// nothing (the filter stays where it was); pressing the
+    /// front New page is what opens the new-area sheet.
     private func rotateWheel(to index: Int) {
         let clamped = min(max(index, 0), wheelPages.count - 1)
         let page = wheelPages[clamped]
         withAnimation(Motion.page(reduceMotion: reduceMotion)) {
             wheelPosition = Double(clamped)
         }
-        if page.isNew {
-            showsNewArea = true
-            withAnimation(Motion.page(reduceMotion: reduceMotion)) {
-                wheelPosition = Double(wheelIndex(of: selectedCategoryID))
-            }
-        } else {
+        if !page.isNew {
             select(page.categoryID)
         }
     }
 
-    private func wheelDrag(center: CGPoint) -> some Gesture {
+    private var wheelDrag: some Gesture {
         DragGesture(minimumDistance: 6)
             .onChanged { value in
-                // Vertical drags belong to the room's scroll view.
-                if wheelDragStart == nil,
-                   abs(value.translation.height) > abs(value.translation.width) * 1.4 {
-                    return
-                }
-                let angle = atan2(value.location.x - center.x,
-                                  center.y - value.location.y)
-                if wheelDragStart == nil {
-                    wheelDragStart = (wheelPosition, angle)
+                if wheelDragStart == nil, !wheelDragIgnored {
+                    // Vertical drags belong to the room's scroll.
+                    if abs(value.translation.height)
+                        > abs(value.translation.width) * 1.4 {
+                        wheelDragIgnored = true
+                        return
+                    }
+                    wheelDragStart = wheelPosition
                 }
                 guard let start = wheelDragStart else { return }
-                var delta = angle - start.angle
-                // Unwrap across the ±π seam.
-                if delta > .pi { delta -= 2 * .pi }
-                if delta < -.pi { delta += 2 * .pi }
-                let step = Tuning.wheelStepDegrees * Double.pi / 180
-                // Finger clockwise (right at the top) brings the
-                // previous page to the front.
-                var position = start.position - delta / step
+                // 1:1 — one pitch of finger travel, one page.
+                var position = start
+                    - Double(value.translation.width / Tuning.wheelPitch)
                 let limit = Double(wheelPages.count - 1)
-                if position < 0 { position *= Tuning.wheelRubberBand }
+                if position < 0 {
+                    position *= Tuning.wheelRubberBand
+                }
                 if position > limit {
-                    position = limit + (position - limit) * Tuning.wheelRubberBand
+                    position = limit
+                        + (position - limit) * Tuning.wheelRubberBand
                 }
                 wheelPosition = position
             }
             .onEnded { value in
+                defer {
+                    wheelDragStart = nil
+                    wheelDragIgnored = false
+                }
                 guard wheelDragStart != nil else { return }
-                wheelDragStart = nil
-                // Momentum: a flick carries pages with it.
+                // A flick carries pages with it.
                 let carry = reduceMotion ? 0
-                    : -Double(value.velocity.width) / Tuning.wheelFlickDivisor
-                rotateWheel(to: Int((wheelPosition + carry).rounded()))
+                    : -Double(value.velocity.width)
+                        / Tuning.wheelFlickDivisor
+                rotateWheel(
+                    to: Int((wheelPosition + carry).rounded())
+                )
             }
     }
 
@@ -409,138 +474,349 @@ struct AreasRoom: View {
             selectedCategoryID = categoryID
         }
     }
+}
 
-    // MARK: Projects
+/// Where the Areas flow can push: an area's projects list, or
+/// one project's tasks.
+enum AreasRoute: Hashable {
+    case area(UUID?)
+    case project(UUID)
+}
 
-    private var projectsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                SectionHeader(
-                    title: selectedCategory.map { "\($0.name) projects" } ?? "All projects",
-                    detail: "\(visibleProjects.count)"
-                )
-                if selectedCategoryID != nil {
-                    Button("Show all") { select(nil) }
-                        .font(TypeScale.caption.weight(.semibold))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Show projects in all areas")
-                }
+/// The small ring on recent tiles and list rows: 34pt, the
+/// project's area colour, % centred and nothing else.
+struct CompactProjectRing: View {
+    @Environment(AppModel.self) private var model
+    let project: Project
+
+    var body: some View {
+        let progress = model.progress(of: project)
+        ProgressRing(
+            progress: progress,
+            color: Color.fill(
+                hex: model.category(project.categoryID)?.colorHex
+                    ?? project.colorHex
+            ),
+            size: 34, lineWidth: 2.8,
+            label: "\(Int((progress * 100).rounded()))%",
+            labelSize: 9.5
+        )
+    }
+}
+
+/// When a project last moved: its own update, its tasks', or
+/// its events' — whichever is newest. Drives "Recent" order in
+/// the tiles and the list, so adding a task or event brings
+/// its project back to the front.
+func projectRecency(_ project: Project, model: AppModel) -> Date {
+    var latest = project.updatedAt
+    for row in model.tasks(inProject: project.id) {
+        latest = max(latest, row.task.updatedAt)
+    }
+    for block in model.workBlocks where block.projectID == project.id {
+        latest = max(latest, block.updatedAt)
+    }
+    return latest
+}
+
+/// "Just now", "2h ago", "Yesterday", "Mon", "Dec 18".
+func recentText(_ date: Date, today: LocalDay) -> String {
+    let day = LocalDay(containing: date, in: .current)
+    if day == today {
+        let hours = Int(Date().timeIntervalSince(date) / 3600)
+        if hours < 1 {
+            let minutes = Int(Date().timeIntervalSince(date) / 60)
+            return minutes < 2 ? "Just now" : "\(minutes)m ago"
+        }
+        return "\(hours)h ago"
+    }
+    if day == today.adding(days: -1) { return "Yesterday" }
+    if day >= today.adding(days: -6), day < today {
+        return date.formatted(.dateTime.weekday(.abbreviated))
+    }
+    return date.formatted(.dateTime.month(.abbreviated).day())
+}
+
+// MARK: - Area projects list
+
+/// Pressing the front area lands here: breadcrumb, area title,
+/// every project as a list row (dot, title, next task · open ·
+/// recent, ring), New project dashed below. Routines and
+/// unfiled open tasks of the area live under the list, so
+/// nothing the old Areas screen showed became unreachable.
+struct AreaProjectsScreen: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let categoryID: UUID?
+    @State private var openedProjectID: UUID?
+    @State private var showsNewProject = false
+    @State private var showsNewRoutine = false
+    @State private var editingRoutine: Routine?
+
+    private var category: Domain.Category? {
+        model.category(categoryID)
+    }
+
+    private var projects: [Project] {
+        model.projects
+            .filter { categoryID == nil || $0.categoryID == categoryID }
+            .sorted {
+                projectRecency($0, model: model)
+                    > projectRecency($1, model: model)
             }
+    }
 
-            if visibleProjects.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "folder")
-                        .font(TypeScale.icon(28))
-                        .foregroundStyle(Color.secondaryText)
-                    Text(model.projects.isEmpty ? "No projects yet"
-                         : "No projects in \(selectedCategory?.name ?? "this area")")
-                        .font(TypeScale.headline)
-                    Text("A project gathers tasks, milestones and progress in one place.")
-                        .font(TypeScale.subhead)
-                        .foregroundStyle(Color.secondaryText)
-                        .multilineTextAlignment(.center)
-                    Button("Create Project") { showsNewProject = true }
-                        .buttonStyle(PrimaryPillButtonStyle())
-                        .frame(minHeight: 44)
-                    if selectedCategoryID != nil {
-                        Button("Show all projects") { select(nil) }
-                            .buttonStyle(.bordered)
-                            .frame(minHeight: 44)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 28)
-            } else {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 158), spacing: 12)],
-                    spacing: 12
-                ) {
-                    ForEach(Array(visibleProjects.enumerated()), id: \.element.id) { index, project in
-                        ProjectCardView(project: project) {
-                            selectedProject = project
-                        }
-                        .staggeredAppear(index: index)
-                        .transition(reduceMotion ? AnyTransition.opacity
-                                    : .opacity.combined(with: .scale(scale: 0.96)))
-                    }
-                    // Creating a project lives in the grid, where the
-                    // eye already is, not in a button row above it.
-                    Button {
-                        showsNewProject = true
-                    } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: "plus")
-                                .font(TypeScale.icon(22))
-                            Text(selectedCategory.map { "New Project in \($0.name)" } ?? "New Project")
-                                .font(TypeScale.subhead.weight(.medium))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(2)
-                        }
-                        .foregroundStyle(Color.secondaryText)
-                        .frame(maxWidth: .infinity, minHeight: 132)
-                        .background(
-                            Color.card.opacity(0.5),
-                            in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                                .strokeBorder(
-                                    Color.hairlineStrong,
-                                    style: StrokeStyle(lineWidth: 1, dash: [5, 4])
-                                )
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("New Project")
-                }
-                // Rebuild the grid per selection: a lazy grid reusing
-                // card identities across a filter change can keep
-                // showing the previous area's cards.
-                .id(selectedCategoryID)
-                .animation(Motion.smooth(reduceMotion: reduceMotion), value: visibleProjects.map(\.id))
-            }
+    private var routines: [Routine] {
+        model.routines.filter {
+            categoryID == nil || $0.categoryID == categoryID
         }
     }
 
-    // MARK: Routines
+    private var unfiledTasks: [TaskRow] {
+        model.openTasks.filter { row in
+            row.task.projectID == nil
+                && (categoryID == nil || row.task.categoryID == categoryID)
+        }
+    }
 
+    private var openCount: Int {
+        projects.reduce(0) { total, project in
+            total + model.tasks(inProject: project.id)
+                .filter { !$0.task.isCompleted }.count
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.l) {
+                header
+                projectsList
+                routinesSection
+                unfiledSection
+            }
+            .padding(.horizontal, Spacing.screenInset)
+            .padding(.top, Spacing.s)
+            .padding(.bottom, Spacing.section)
+        }
+        .scrollIndicators(.hidden)
+        .background(Color.page.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $openedProjectID) { projectID in
+            ProjectDetailView(projectID: projectID, embedded: true)
+        }
+        .sheet(isPresented: $showsNewProject) {
+            NewProjectSheet(categoryID: categoryID)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsNewRoutine) {
+            RepetitionEditorSheet(
+                target: .newRoutine(categoryID: categoryID)
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $editingRoutine) { routine in
+            RepetitionEditorSheet(target: .routine(routine))
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .accessibilityIdentifier("area-projects")
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { dismiss() } label: {
+                HStack(spacing: 2) {
+                    Image(systemName: "chevron.left")
+                        .font(TypeScale.icon(16))
+                    Text("Areas")
+                        .font(.system(size: 15))
+                }
+                .foregroundStyle(Color.ink)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to Areas")
+
+            HStack(spacing: 5) {
+                Text("Areas")
+                Image(systemName: "chevron.right")
+                    .font(TypeScale.icon(11))
+                Text(category?.name ?? "All areas")
+                    .foregroundStyle(Color.ink)
+                    .fontWeight(.semibold)
+            }
+            .font(TypeScale.micro)
+            .tracking(1.6)
+            .textCase(.uppercase)
+            .foregroundStyle(Color.secondaryText)
+            .accessibilityHidden(true)
+
+            Text(category?.name ?? "All areas")
+                .font(.system(size: 34, weight: .bold))
+                .tracking(-0.7)
+                .foregroundStyle(Color.ink)
+                .lineLimit(2)
+                .accessibilityAddTraits(.isHeader)
+            Text(
+                "\(projects.count) projects · \(openCount) open tasks"
+            )
+            .font(TypeScale.subhead)
+            .foregroundStyle(Color.secondaryText)
+            .monospacedDigit()
+        }
+    }
+
+    private var projectsList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "All projects", detail: "\(projects.count)")
+            if projects.isEmpty {
+                Text("No projects yet.")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+                    .padding(.vertical, 4)
+            }
+            ForEach(projects) { project in
+                Button {
+                    openedProjectID = project.id
+                } label: {
+                    projectRow(project)
+                }
+                .buttonStyle(.plain)
+                .cardSurface(radius: Radius.card)
+                .accessibilityLabel(rowAccessibilityLabel(project))
+            }
+            Button {
+                showsNewProject = true
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "plus")
+                        .font(TypeScale.icon(16))
+                    Text("New project")
+                        .font(TypeScale.subhead)
+                }
+                .foregroundStyle(Color.secondaryText)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 48)
+                .overlay {
+                    RoundedRectangle(
+                        cornerRadius: 15, style: .continuous
+                    )
+                    .strokeBorder(
+                        Color.secondaryText.opacity(0.6),
+                        style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
+                    )
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                category.map { "New project in \($0.name)" }
+                    ?? "New project"
+            )
+        }
+        .animation(
+            Motion.smooth(reduceMotion: reduceMotion),
+            value: projects.map(\.id)
+        )
+    }
+
+    private func projectRow(_ project: Project) -> some View {
+        let tasks = model.tasks(inProject: project.id)
+        let open = tasks.filter { !$0.task.isCompleted }.count
+        let next = tasks.first { !$0.task.isCompleted }
+        return HStack(spacing: 12) {
+            Circle()
+                .fill(
+                    Color.fill(
+                        hex: model.category(project.categoryID)?.colorHex
+                            ?? project.colorHex
+                    )
+                )
+                .frame(width: 9, height: 9)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .tracking(-0.3)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                HStack(spacing: 4) {
+                    if let next {
+                        Image(systemName: "arrow.right")
+                            .font(TypeScale.icon(12))
+                        Text(next.task.title)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    } else {
+                        Text("All done")
+                    }
+                    Text(
+                        "· \(open) open · "
+                            + recentText(
+                                projectRecency(project, model: model),
+                                today: model.todayDay
+                            )
+                    )
+                    .lineLimit(1)
+                    .fixedSize()
+                }
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
+                .monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            CompactProjectRing(project: project)
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+    }
+
+    private func rowAccessibilityLabel(_ project: Project) -> String {
+        let tasks = model.tasks(inProject: project.id)
+        let open = tasks.filter { !$0.task.isCompleted }.count
+        var parts = [
+            "\(project.title), \(open) open, "
+                + "\(Int((model.progress(of: project) * 100).rounded())) percent"
+        ]
+        if let next = tasks.first(where: { !$0.task.isCompleted }) {
+            parts.append("next: \(next.task.title)")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    @ViewBuilder
     private var routinesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                SectionHeader(title: "Routines", detail: "\(visibleRoutines.count)")
+                SectionHeader(
+                    title: "Routines", detail: "\(routines.count)"
+                )
                 Button {
                     showsNewRoutine = true
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "plus")
-                            .font(TypeScale.caption.weight(.semibold))
+                            .font(TypeScale.captionSemibold)
                         Text("New Routine")
-                            .font(TypeScale.caption.weight(.semibold))
+                            .font(TypeScale.captionSemibold)
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("new-routine")
-                .accessibilityLabel(
-                    selectedCategory.map { "New routine in \($0.name)" }
-                        ?? "New routine"
-                )
             }
-            if visibleRoutines.isEmpty {
-                Text("No routines\(selectedCategory.map { " in \($0.name)" } ?? "").")
+            if routines.isEmpty {
+                Text("No routines\(category.map { " in \($0.name)" } ?? "").")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
-                    .padding(.vertical, 4)
-                Button("Create Routine") { showsNewRoutine = true }
-                    .buttonStyle(PrimaryPillButtonStyle())
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("create-routine-empty")
             }
-            ForEach(visibleRoutines) { routine in
+            ForEach(routines) { routine in
                 RoutineCardView(routine: routine) {
                     editingRoutine = routine
                 }
@@ -552,98 +828,22 @@ struct AreasRoom: View {
                         showsNewRoutine = true
                     }
                 }
-                .transition(.opacity)
             }
         }
-        .animation(Motion.smooth(reduceMotion: reduceMotion), value: visibleRoutines.map(\.id))
-    }
-
-    // MARK: All open tasks
-
-    /// Open tasks grouped under their project, in project order, with
-    /// unfiled tasks last. Order inside a group is the list's own.
-    private struct TaskGroup: Identifiable {
-        let id: String
-        let title: String
-        let rows: [TaskRow]
-    }
-
-    private var taskGroups: [TaskGroup] {
-        var groups: [TaskGroup] = []
-        for project in model.projects {
-            let rows = visibleTasks.filter { $0.task.projectID == project.id }
-            if !rows.isEmpty {
-                groups.append(TaskGroup(id: project.id.uuidString, title: project.title, rows: rows))
-            }
-        }
-        let filed = Set(groups.flatMap { $0.rows.map(\.id) })
-        let unfiled = visibleTasks.filter { !filed.contains($0.id) }
-        if !unfiled.isEmpty {
-            groups.append(TaskGroup(id: "no-project", title: "No project", rows: unfiled))
-        }
-        return groups
-    }
-
-    private var tasksSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(
-                title: selectedCategory.map { "Open tasks in \($0.name)" } ?? "All open tasks",
-                detail: "\(visibleTasks.count)"
-            )
-            if visibleTasks.isEmpty {
-                Text("No open tasks\(selectedCategoryID == nil ? "" : " in this area"). Tap + to add one.")
-                    .font(TypeScale.subhead)
-                    .foregroundStyle(Color.secondaryText)
-                    .padding(.vertical, 8)
-            } else {
-                ForEach(taskGroups) { group in
-                    taskGroup(group)
-                }
-            }
-        }
-        .animation(Motion.smooth(reduceMotion: reduceMotion), value: visibleTasks.map(\.id))
     }
 
     @ViewBuilder
-    private func taskGroup(_ group: TaskGroup) -> some View {
-        let isCollapsed = collapsedGroups.contains(group.id)
-        Button {
-            withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
-                if isCollapsed {
-                    collapsedGroups.remove(group.id)
-                } else {
-                    collapsedGroups.insert(group.id)
+    private var unfiledSection: some View {
+        if !unfiledTasks.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(
+                    title: "No project", detail: "\(unfiledTasks.count)"
+                )
+                ForEach(unfiledTasks) { row in
+                    TaskCardView(
+                        row: row, showsProject: false, swipeEnabled: true
+                    )
                 }
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right")
-                    .font(TypeScale.caption.weight(.light))
-                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-                Text(group.title)
-                    .font(TypeScale.subhead.weight(.semibold))
-                    .lineLimit(1)
-                Text("\(group.rows.count)")
-                    .font(TypeScale.caption)
-                    .foregroundStyle(Color.secondaryText)
-                    .monospacedDigit()
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Color.ink)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            isCollapsed ? "Show \(group.title) tasks" : "Hide \(group.title) tasks"
-        )
-        if !isCollapsed {
-            ForEach(group.rows) { row in
-                // The same four swipe actions as Today, same settings
-                // and undo; the group header is the project context,
-                // so the card drops its project tag.
-                TaskCardView(row: row, showsProject: false, swipeEnabled: true)
-                    .transition(.opacity)
             }
         }
     }
@@ -659,12 +859,6 @@ struct ProjectCardView: View {
     private var tasks: [TaskRow] { model.tasks(inProject: project.id) }
     private var doneCount: Int { tasks.filter(\.task.isCompleted).count }
     private var progress: Double { model.progress(of: project) }
-    private var nextMilestone: Milestone? {
-        model.milestones(inProject: project.id)
-            .filter { !$0.isCompleted }
-            .sorted { ($0.targetDay?.daysSinceEpoch ?? .max) < ($1.targetDay?.daysSinceEpoch ?? .max) }
-            .first
-    }
 
     var body: some View {
         Button(action: action) {
@@ -674,8 +868,8 @@ struct ProjectCardView: View {
                         RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                             .fill(Color.fill(hex: project.colorHex).opacity(0.16))
                             .frame(width: 34, height: 34)
-                        Image(systemName: "folder")
-                            .font(TypeScale.icon(16))
+                        Image(systemName: Glyph.project)
+                            .font(TypeScale.icon(.row))
                             .foregroundStyle(Color.text(hex: project.colorHex))
                     }
                     Spacer()
@@ -705,7 +899,7 @@ struct ProjectCardView: View {
                                 .font(TypeScale.caption.weight(.light))
                                 .foregroundStyle(Color.text(hex: project.colorHex))
                             Text(next.task.title)
-                                .font(TypeScale.body.weight(.medium))
+                                .font(TypeScale.bodyMedium)
                                 .foregroundStyle(Color.ink)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
@@ -714,7 +908,7 @@ struct ProjectCardView: View {
                     } else if project.status != .completed {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(Color.milestone)
+                                .fill(Color.amber)
                                 .frame(width: 7, height: 7)
                             Text("No next task")
                                 .font(TypeScale.subhead)
@@ -726,21 +920,6 @@ struct ProjectCardView: View {
                         tasks.contains { $0.id == dependency.taskID }
                     }) {
                         TagPill(text: "Deps", systemImage: "link")
-                    }
-                    if let milestone = nextMilestone {
-                        HStack(spacing: 4) {
-                            Image(systemName: "diamond")
-                                .font(TypeScale.micro.weight(.light))
-                            Text(milestone.title).lineLimit(1)
-                            if let day = milestone.targetDay {
-                                Text("· \(day.shortText)").monospacedDigit()
-                            }
-                        }
-                        .font(TypeScale.caption.weight(.medium))
-                        .foregroundStyle(Color.milestone)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.milestone.opacity(0.12), in: Capsule())
                     }
                 }
                 Spacer(minLength: 0)
@@ -760,9 +939,6 @@ struct ProjectCardView: View {
             parts.append("next: \(next.task.title)")
         } else if project.status != .completed {
             parts.append("no next task")
-        }
-        if let milestone = nextMilestone {
-            parts.append("next milestone: \(milestone.title)")
         }
         return parts.joined(separator: ", ")
     }
@@ -815,10 +991,10 @@ struct RoutineCardView: View {
     }
 
     /// The bookmark ribbon's color: the routine's area (its spine
-    /// color), or the milestone amber when it has no area.
+    /// color), or amber when it has no area.
     private var ribbonColor: Color {
         model.category(routine.categoryID).map { Color.fill(hex: $0.colorHex) }
-            ?? Color.milestone
+            ?? Color.amber
     }
 
     var body: some View {
@@ -842,13 +1018,13 @@ struct RoutineCardView: View {
                     .fill(Color.pill)
                     .frame(width: 34, height: 34)
                 Image(systemName: "repeat")
-                    .font(TypeScale.icon(15))
+                    .font(TypeScale.icon(.badge))
                     .foregroundStyle(
                         model.category(routine.categoryID).map { Color.text(hex: $0.colorHex) } ?? Color.ink
                     )
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(routine.title).font(TypeScale.body.weight(.medium))
+                Text(routine.title).font(TypeScale.bodyMedium)
                 Text(detail)
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
@@ -859,7 +1035,7 @@ struct RoutineCardView: View {
                 HStack(spacing: 4) {
                     ForEach(Array(weekDots.enumerated()), id: \.offset) { _, done in
                         Circle()
-                            .fill(done ? Color.milestone : Color.pill)
+                            .fill(done ? Color.amber : Color.pill)
                             .frame(width: 7, height: 7)
                     }
                 }
@@ -933,19 +1109,21 @@ private struct BookmarkRibbon: Shape {
 
 // MARK: - Project detail
 
-/// A project up close, opened like a book chapter: spine-color band,
-/// Didot title, "page x of y" progress, its tasks (completable here),
-/// milestones as chapter marks, and the dependency-link panel with
-/// real validation.
+/// A project's tasks. In the Areas flow it is a pushed screen
+/// (breadcrumb, title, open/done, thin progress bar, tasks with
+/// the four automatic swipe actions, its events, and a + Add
+/// bar opening the Event|Task sheet for this project). From
+/// Search/Inbox it is still a sheet, opened like a book chapter.
+/// The dependency-link panel with real validation stays below
+/// the tasks in both.
 struct ProjectDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let projectID: UUID
+    /// Pushed inside Areas (no own stack, back instead of Done).
+    var embedded = false
     @State private var showsAddTask = false
-    @State private var newMilestoneTitle = ""
-    @State private var milestoneHasDay = false
-    @State private var milestoneDay = Date()
     @State private var sourceTaskID: UUID?
     @State private var targetTaskID: UUID?
     @State private var linkMessage: String?
@@ -954,44 +1132,32 @@ struct ProjectDetailView: View {
 
     private var project: Project? { model.project(projectID) }
     private var tasks: [TaskRow] { model.tasks(inProject: projectID) }
-    private var milestones: [Milestone] { model.milestones(inProject: projectID) }
     private var projectDependencies: [TaskDependency] {
         let ids = Set(tasks.map(\.id))
         return model.dependencies.filter { ids.contains($0.taskID) }
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                if let project {
-                    VStack(alignment: .leading, spacing: 22) {
-                        header(project)
-                        tasksSection(project)
-                        milestonesSection
-                        dependencyPanel
-                    }
-                    .padding(Spacing.screenInset)
-                    .padding(.bottom, Spacing.screenInset)
-                } else {
-                    ContentUnavailableView(
-                        "Project not found", systemImage: "folder",
-                        description: Text("It may have been moved to Trash.")
-                    )
-                    .padding(.top, 60)
-                }
-            }
-            .background(Color.page.ignoresSafeArea())
-            .navigationTitle(project?.title ?? "Project")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+        Group {
+            if embedded {
+                content
+                    .toolbar(.hidden, for: .navigationBar)
+            } else {
+                NavigationStack {
+                    content
+                        .navigationTitle(project?.title ?? "Project")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { dismiss() }
+                            }
+                        }
                 }
             }
         }
         .sheet(isPresented: $showsAddTask) {
-            AddTaskSheet(plansToday: false, projectID: projectID, categoryID: project?.categoryID)
-                .presentationDetents([.medium, .large])
+            AddItemSheet(projectID: projectID)
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         // Focus opens over the rooms, so make way for it.
@@ -1001,10 +1167,152 @@ struct ProjectDetailView: View {
         .feedbackHost()
     }
 
+    private var content: some View {
+        ScrollView {
+            if let project {
+                VStack(alignment: .leading, spacing: 22) {
+                    if embedded {
+                        embeddedHeader(project)
+                    } else {
+                        header(project)
+                    }
+                    tasksSection(project)
+                    eventsSection
+                    dependencyPanel
+                }
+                .padding(.horizontal, Spacing.screenInset)
+                .padding(.top, embedded ? Spacing.s : Spacing.screenInset)
+                .padding(.bottom, Spacing.section)
+            } else {
+                ContentUnavailableView(
+                    "Project not found", systemImage: "folder",
+                    description: Text("It may have been moved to Trash.")
+                )
+                .padding(.top, 60)
+            }
+        }
+        .scrollIndicators(.hidden)
+        .background(Color.page.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if project != nil { addBar }
+        }
+        .accessibilityIdentifier("project-tasks")
+    }
+
+    /// The mockup's + Add bar, inside the screen above the tab
+    /// bar: opens the Event|Task sheet for this project.
+    private var addBar: some View {
+        Button {
+            showsAddTask = true
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "plus")
+                    .font(TypeScale.icon(16))
+                Text("Add")
+                    .font(.system(size: 16, weight: .semibold))
+            }
+            .foregroundStyle(Color.page)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 50)
+            .background(Color.ink, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.screenInset)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .accessibilityLabel("Add task or event to this project")
+        .accessibilityIdentifier("project-add")
+    }
+
+    /// Pushed-screen header: back, breadcrumb, title, open/done,
+    /// and the thin progress bar.
+    private func embeddedHeader(_ project: Project) -> some View {
+        let progress = model.progress(of: project)
+        let done = tasks.filter(\.task.isCompleted).count
+        let category = model.category(project.categoryID)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button { dismiss() } label: {
+                HStack(spacing: 2) {
+                    Image(systemName: "chevron.left")
+                        .font(TypeScale.icon(16))
+                    Text("Projects")
+                        .font(.system(size: 15))
+                }
+                .foregroundStyle(Color.ink)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to projects")
+
+            HStack(spacing: 5) {
+                Text(category?.name ?? "No area")
+                Image(systemName: "chevron.right")
+                    .font(TypeScale.icon(11))
+                Text(project.title)
+                    .foregroundStyle(Color.ink)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+            }
+            .font(TypeScale.micro)
+            .tracking(1.6)
+            .textCase(.uppercase)
+            .foregroundStyle(Color.secondaryText)
+            .accessibilityHidden(true)
+
+            Text(project.title)
+                .font(.system(size: 34, weight: .bold))
+                .tracking(-0.7)
+                .foregroundStyle(Color.ink)
+                .lineLimit(2)
+                .accessibilityAddTraits(.isHeader)
+            Text("\(tasks.count - done) open · \(done) done")
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
+                .monospacedDigit()
+
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.pill)
+                    Capsule()
+                        .fill(Color.ink)
+                        .frame(
+                            width: geometry.size.width
+                                * max(0, min(1, progress))
+                        )
+                }
+            }
+            .frame(height: 3)
+            .padding(.top, 9)
+            .animation(
+                Motion.number(reduceMotion: reduceMotion),
+                value: progress
+            )
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Events created in this project (its work blocks with no
+    /// task of their own), soonest first. The same swipe as the
+    /// day summary: right short tomorrow, right long Trash.
+    @ViewBuilder
+    private var eventsSection: some View {
+        let events = model.events(inProject: projectID)
+        if !events.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Events", detail: "\(events.count)")
+                ForEach(events) { block in
+                    EventBlockCard(block: block)
+                }
+            }
+        }
+    }
+
     /// Book-chapter opening: the area's spine color as a band across
     /// the top, the project title set large in Didot, an ornament
-    /// rule, then progress as "page x of y" over a thin bar. Tasks,
-    /// milestones and dependencies follow below, unchanged.
+    /// rule, then progress as "page x of y" over a thin bar. Tasks
+    /// and dependencies follow below, unchanged.
     private func header(_ project: Project) -> some View {
         let progress = model.progress(of: project)
         let done = tasks.filter(\.task.isCompleted).count
@@ -1016,7 +1324,7 @@ struct ProjectDetailView: View {
             // The spine-color band: area name in tracked caps, status
             // (when not active) at the trailing end.
             HStack(spacing: 7) {
-                Image(systemName: category?.iconName ?? "folder")
+                Image(systemName: category?.iconName ?? Glyph.area)
                     .font(TypeScale.caption.weight(.light))
                 Text((category?.name ?? "No area").uppercased())
                     .font(TypeScale.micro)
@@ -1079,7 +1387,7 @@ struct ProjectDetailView: View {
                         .foregroundStyle(Color.secondaryText)
                 } else {
                     Text("Page \(done) of \(tasks.count) · \(Int((progress * 100).rounded()))%")
-                        .font(TypeScale.caption.weight(.semibold))
+                        .font(TypeScale.captionSemibold)
                         .tracking(1.2)
                         .foregroundStyle(Color.secondaryText)
                         .monospacedDigit()
@@ -1112,130 +1420,23 @@ struct ProjectDetailView: View {
 
     private func tasksSection(_ project: Project) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                SectionHeader(title: "Tasks", detail: "\(tasks.count)")
-                Button {
-                    showsAddTask = true
-                } label: {
-                    Label("Add Task", systemImage: "plus")
-                        .font(TypeScale.subhead.weight(.semibold))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+            SectionHeader(title: "Tasks", detail: "\(tasks.count)")
             if tasks.isEmpty {
-                Text("No tasks in this project yet. Add the first one, or type #\(project.title) in quick capture.")
+                Text("Nothing here yet. Tap + Add below, or type #\(project.title) in quick capture.")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
             } else {
                 ForEach(tasks) { row in
-                    TaskCardView(row: row, showsProject: false)
-                }
-            }
-        }
-    }
-
-    private var milestonesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Milestones", detail: "\(milestones.filter(\.isCompleted).count)/\(milestones.count)")
-            ForEach(Array(milestones.enumerated()), id: \.element.id) { index, milestone in
-                HStack(spacing: 4) {
-                    Button {
-                        Task { await model.setMilestoneCompleted(milestone, !milestone.isCompleted) }
-                    } label: {
-                        AnimatedCheckbox(isDone: milestone.isCompleted, color: Color.milestone)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(
-                        milestone.isCompleted ? "Reopen \(milestone.title)" : "Complete \(milestone.title)"
+                    // The usual four automatic swipe actions,
+                    // soft tint, one light icon.
+                    TaskCardView(
+                        row: row, showsProject: false,
+                        swipeEnabled: true
                     )
-                    // Chapter mark: diamond over its roman numeral,
-                    // filled once the chapter is reached (completed).
-                    VStack(spacing: 2) {
-                        Image(systemName: milestone.isCompleted ? "diamond.fill" : "diamond")
-                            .font(TypeScale.caption.weight(.light))
-                            .foregroundStyle(Color.milestone)
-                        Text(romanNumeral(index + 1))
-                            .font(TypeScale.display(14))
-                            .tracking(1)
-                            .foregroundStyle(
-                                milestone.isCompleted ? Color.secondaryText : Color.milestone
-                            )
-                    }
-                    .frame(minWidth: 36)
-                    .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(milestone.title)
-                            .font(TypeScale.body.weight(.medium))
-                            .strikethrough(milestone.isCompleted)
-                            .foregroundStyle(milestone.isCompleted ? Color.secondaryText : Color.ink)
-                        if let day = milestone.targetDay {
-                            Text(day.text)
-                                .font(TypeScale.caption)
-                                .foregroundStyle(Color.secondaryText)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8)
-                .cardSurface(radius: Radius.card)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    TextField("New milestone", text: $newMilestoneTitle)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(minHeight: 44)
-                    Button("Add") {
-                        let title = newMilestoneTitle.trimmingCharacters(in: .whitespaces)
-                        guard !title.isEmpty else { return }
-                        let day = milestoneHasDay
-                            ? LocalDay(containing: milestoneDay, in: .current) : nil
-                        newMilestoneTitle = ""
-                        Task {
-                            _ = await model.createMilestone(
-                                projectID: projectID, title: title, targetDay: day
-                            )
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(newMilestoneTitle.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .frame(minHeight: 44)
-                }
-                Toggle("Target day", isOn: $milestoneHasDay)
-                    .font(TypeScale.subhead)
-                if milestoneHasDay {
-                    DatePicker("Target day", selection: $milestoneDay, displayedComponents: .date)
-                        .datePickerStyle(.compact)
-                        .labelsHidden()
                 }
             }
-            .padding(Spacing.cardPadding)
-            .cardSurface(radius: Radius.card)
         }
     }
-
-    /// Roman numeral for a milestone's chapter mark (I, II, III…).
-    private func romanNumeral(_ value: Int) -> String {
-        let table: [(Int, String)] = [
-            (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
-            (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
-            (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")
-        ]
-        var remaining = max(1, value)
-        var result = ""
-        for (amount, symbol) in table {
-            while remaining >= amount {
-                result += symbol
-                remaining -= amount
-            }
-        }
-        return result
-    }
-
-    // MARK: Dependency panel
 
     private var dependencyPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1259,6 +1460,7 @@ struct ProjectDetailView: View {
                 .frame(minHeight: 44)
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down")
+                        .font(TypeScale.icon(12))
                         .foregroundStyle(Color.secondaryText)
                     Text("waits for")
                         .font(TypeScale.subhead)
@@ -1279,7 +1481,7 @@ struct ProjectDetailView: View {
                     HStack {
                         if isLinking { ProgressView() }
                         Text("Validate and Link")
-                            .font(TypeScale.body.weight(.semibold))
+                            .font(TypeScale.bodySemibold)
                     }
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .contentShape(Rectangle())
@@ -1307,7 +1509,9 @@ struct ProjectDetailView: View {
 
             ForEach(projectDependencies) { dependency in
                 HStack(spacing: 8) {
-                    Image(systemName: "link").foregroundStyle(Color.secondaryText)
+                    Image(systemName: "link")
+                        .font(TypeScale.icon(.row))
+                        .foregroundStyle(Color.secondaryText)
                     Text("\(title(of: dependency.taskID)) waits for \(title(of: dependency.dependsOnTaskID))")
                         .font(TypeScale.subhead)
                     Spacer(minLength: 0)
@@ -1315,6 +1519,7 @@ struct ProjectDetailView: View {
                         Task { await model.removeDependency(dependency) }
                     } label: {
                         Image(systemName: "trash")
+                            .font(TypeScale.icon(.row))
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -1382,7 +1587,7 @@ struct ColorChoiceRow: View {
                             .frame(width: 30, height: 30)
                         if selectedHex == choice.hex {
                             Image(systemName: "checkmark")
-                                .font(TypeScale.caption.weight(.bold))
+                                .font(TypeScale.captionBold)
                                 .foregroundStyle(Color.onFill(hex: choice.hex))
                         }
                     }
@@ -1494,6 +1699,7 @@ struct NewAreaSheet: View {
                                 iconName = icon
                             } label: {
                                 Image(systemName: icon)
+                                    .font(TypeScale.icon(.row))
                                     .frame(minWidth: 44, minHeight: 44)
                                     .background(
                                         Color.pill,

@@ -31,8 +31,8 @@ ring %, Settings value rows.
 
 Passing as-is: ink/paper 16.40, ink/card 17.87, secondary/paper 5.13,
 secondary/card 5.59, secondary/cardHover 4.87, overdue/paper 6.03,
-milestone/paper 6.51; AMOLED ink 18.77, secondary 7.94 (card 7.28),
-overdue 9.20, milestone 12.58; selected tab 16.40/18.77. Area text
+amber/paper 6.51; AMOLED ink 18.77, secondary 7.94 (card 7.28),
+overdue 9.20, amber 12.58; selected tab 16.40/18.77. Area text
 partners (`Color.text(hex:)`) adjust to >=4.5:1 on both themes for
 every seed colour (verified computationally, e.g. #10B981 -> #0B7A55
 4.91 light, raw 8.28 dark).

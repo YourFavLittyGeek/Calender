@@ -26,6 +26,8 @@ struct TaskEditorSheet: View {
     @State private var deadline: Deadline?
     @State private var estimate: TimeInterval?
     @State private var priority: Priority
+    /// Tags as typed, `+errands +home`. Parsed on save; see `parsedTags`.
+    @State private var tagsText: String
     @State private var picker: PickerKind?
     @State private var showsRepetition = false
     @State private var newSubtask = ""
@@ -48,6 +50,15 @@ struct TaskEditorSheet: View {
         _deadline = State(initialValue: task.deadline)
         _estimate = State(initialValue: task.estimatedDuration)
         _priority = State(initialValue: task.priority)
+        _tagsText = State(initialValue: task.tags.map { "+\($0)" }.joined(separator: " "))
+    }
+
+    /// The tags in the field, canonical, or nil if one cannot be a tag.
+    /// Commas and spaces both separate; the `+` is optional here because
+    /// the field itself says these are tags.
+    private var parsedTags: [String]? {
+        let words = tagsText.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
+        return try? TaskItem.normalizedTags(words)
     }
 
     /// The live task, for repetition state and subtasks.
@@ -62,6 +73,7 @@ struct TaskEditorSheet: View {
             || categoryID != task.categoryID || projectID != task.projectID
             || plannedDay != task.plannedDay || deadline != task.deadline
             || estimate != task.estimatedDuration || priority != task.priority
+            || parsedTags != task.tags
             || !newSubtask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -75,13 +87,13 @@ struct TaskEditorSheet: View {
                     .accessibilityIdentifier("editor-title")
 
                 ledgerRow(
-                    icon: "square.grid.2x2", label: "Area",
+                    icon: Glyph.area, label: "Area",
                     value: model.category(categoryID)?.name ?? "None",
                     identifier: "editor-area",
                     next: { cycleArea(1) }, previous: { cycleArea(-1) }
                 ) { picker = .area }
                 ledgerRow(
-                    icon: "folder", label: "Project",
+                    icon: Glyph.project, label: "Project",
                     value: model.project(projectID)?.title ?? "None",
                     identifier: "editor-project",
                     next: { cycleProject(1) }, previous: { cycleProject(-1) }
@@ -111,6 +123,7 @@ struct TaskEditorSheet: View {
                     next: { cyclePriority(1) }, previous: { cyclePriority(-1) }
                 ) { picker = .priority }
                 repeatRow
+                tagsRow
 
                 ZStack(alignment: .topLeading) {
                     if notes.isEmpty {
@@ -217,7 +230,7 @@ struct TaskEditorSheet: View {
         ) {
             HStack(spacing: 10) {
                 Image(systemName: icon)
-                    .font(TypeScale.icon(16))
+                    .font(TypeScale.icon(.row))
                     .foregroundStyle(Color.secondaryText)
                     .frame(width: 20)
                     .accessibilityHidden(true)
@@ -229,7 +242,7 @@ struct TaskEditorSheet: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Text(value)
-                    .font(TypeScale.callout.weight(.semibold))
+                    .font(TypeScale.calloutSemibold)
                     .foregroundStyle(Color.ink)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -253,7 +266,7 @@ struct TaskEditorSheet: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "repeat")
-                    .font(TypeScale.icon(16))
+                    .font(TypeScale.icon(.row))
                     .foregroundStyle(Color.secondaryText)
                     .frame(width: 20)
                     .accessibilityHidden(true)
@@ -264,12 +277,12 @@ struct TaskEditorSheet: View {
                     .frame(width: 82, alignment: .leading)
                 Spacer(minLength: 0)
                 Text(live.schedule == nil ? "Never" : "Repeating")
-                    .font(TypeScale.callout.weight(.semibold))
+                    .font(TypeScale.calloutSemibold)
                     .foregroundStyle(live.isCompleted ? Color.secondaryText : Color.ink)
                     .lineLimit(1)
                 if !live.isCompleted {
                     Image(systemName: "chevron.right")
-                        .font(TypeScale.caption.weight(.semibold))
+                        .font(TypeScale.captionSemibold)
                         .foregroundStyle(Color.secondaryText)
                         .accessibilityHidden(true)
                 }
@@ -290,6 +303,41 @@ struct TaskEditorSheet: View {
                 ? "Repeat, \(live.schedule == nil ? "never" : "repeating"). A completed task cannot change repetition."
                 : "Repeat, \(live.schedule == nil ? "never" : "repeating"). Opens the repetition editor."
         )
+    }
+
+    /// Tags, edited as typed in capture: `+errands +home`. One line, in
+    /// the same card as the ledger rows; the field is the display, so
+    /// what is shown is exactly what will be parsed on save.
+    private var tagsRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: Glyph.tag)
+                .font(TypeScale.icon(.row))
+                .foregroundStyle(Color.secondaryText)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text("TAGS")
+                .font(TypeScale.micro)
+                .tracking(1.2)
+                .foregroundStyle(Color.secondaryText)
+                .frame(width: 82, alignment: .leading)
+                .lineLimit(1)
+            TextField("+errands +home", text: $tagsText)
+                .font(TypeScale.calloutSemibold)
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.done)
+                .accessibilityIdentifier("editor-tags")
+                .accessibilityLabel("Tags, separated by spaces, each starting with plus")
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                .strokeBorder(parsedTags == nil ? Color.overdue : Color.hairline, lineWidth: 1)
+        }
     }
 
     // MARK: Subtasks
@@ -360,14 +408,14 @@ struct TaskEditorSheet: View {
             right: AutomaticSwipeAction(
                 title: done ? "Reopen \(row.task.title)" : "Complete \(row.task.title)",
                 symbol: done ? "arrow.uturn.backward" : "checkmark",
-                tint: done ? .indigo : Color(red: 0.16, green: 0.55, blue: 0.30)
+                tint: done ? .indigo : Color.actionComplete
             ) {
                 Task { await model.setCompleted(row, !done, undoable: true) }
             },
             left: AutomaticSwipeAction(
                 title: "Delete \(row.task.title) to Trash",
                 symbol: "trash",
-                tint: Color(red: 0.78, green: 0.16, blue: 0.14)
+                tint: Color.actionDelete
             ) {
                 Task { await model.trash(row) }
             },
@@ -423,13 +471,17 @@ struct TaskEditorSheet: View {
     }
 
     private func save() {
+        guard let tags = parsedTags else {
+            problem = "That tag cannot be used. Tags look like +errands: a letter, then letters, numbers, - or _. Nothing was changed."
+            return
+        }
         saving = true
         Task {
             let failure = await model.saveTaskEdits(live, AppModel.TaskEdits(
                 title: title, notes: notes, categoryID: categoryID,
                 projectID: projectID, plannedDay: plannedDay,
                 deadline: deadline, estimatedDuration: estimate,
-                priority: priority
+                priority: priority, tags: tags
             ))
             if let failure {
                 problem = failure
@@ -742,7 +794,7 @@ struct HistorySheet: View {
                             filter = item
                         } label: {
                             Text(item.rawValue)
-                                .font(TypeScale.caption.weight(.semibold))
+                                .font(TypeScale.captionSemibold)
                                 .foregroundStyle(filter == item ? Color.page : Color.ink)
                                 .padding(.horizontal, 12)
                                 .frame(minHeight: 36)
@@ -781,8 +833,10 @@ struct HistorySheet: View {
                             ForEach(sections, id: \.day) { section in
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        // 22pt is below the Didot floor:
+                                        // SF title, same size/weight feel.
                                         Text("\(section.day.day)")
-                                            .font(TypeScale.display(22))
+                                            .font(TypeScale.title)
                                             .foregroundStyle(Color.ink)
                                             .monospacedDigit()
                                         Text(section.day.shortText.uppercased())
@@ -874,7 +928,7 @@ struct HistorySheet: View {
         ) {
             HStack(spacing: 10) {
                 Image(systemName: presentation.symbol)
-                    .font(TypeScale.icon(15))
+                    .font(TypeScale.icon(.badge))
                     .foregroundStyle(presentation.tint)
                     .frame(width: 30, height: 30)
                     .background(presentation.tint.opacity(0.14),
@@ -882,7 +936,7 @@ struct HistorySheet: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(presentation.title)
-                        .font(TypeScale.callout.weight(.medium))
+                        .font(TypeScale.calloutMedium)
                         .strikethrough(action.undone)
                         .foregroundStyle(action.undone ? Color.secondaryText : Color.ink)
                         .lineLimit(1)
@@ -937,7 +991,7 @@ struct HistorySheet: View {
         let name = recordName(entry)
         let verb: (String, String, Color) = switch entry.action {
         case "taskCreated": ("Created", "plus", .green)
-        case "taskCompleted": ("Completed", "checkmark", Color(red: 0.16, green: 0.55, blue: 0.30))
+        case "taskCompleted": ("Completed", "checkmark", Color.actionComplete)
         case "taskReopened": ("Reopened", "arrow.uturn.backward", .indigo)
         case "taskEdited": ("Edited", "pencil", .indigo)
         case "taskEstimateSet": ("Estimate set", "clock", .indigo)
@@ -947,14 +1001,14 @@ struct HistorySheet: View {
         case "taskArchived", "projectArchived": ("Archived", "archivebox", .brown)
         case "taskUnarchived", "projectUnarchived": ("Unarchived", "tray.and.arrow.up", .brown)
         case "taskRepetitionChanged", "routineChanged": ("Repetition changed", "repeat", .purple)
-        case "occurrenceCompleted": ("Occurrence completed", "checkmark", Color(red: 0.16, green: 0.55, blue: 0.30))
+        case "occurrenceCompleted": ("Occurrence completed", "checkmark", Color.actionComplete)
         case "occurrenceSkipped": ("Occurrence skipped", "forward.end", .secondaryText)
         case "occurrenceUndone": ("Occurrence reopened", "arrow.uturn.backward", .indigo)
         case "occurrenceMoved", "seriesShiftedOneDayLater": ("Occurrence moved", "sunrise", .indigo)
         case "occurrenceCorrectedInPast": ("Past corrected", "clock.arrow.circlepath", .orange)
-        case "movedToTrash": ("Deleted to Trash", "trash", Color(red: 0.78, green: 0.16, blue: 0.14))
+        case "movedToTrash": ("Deleted to Trash", "trash", Color.actionDelete)
         case "restored": ("Restored", "arrow.uturn.backward", .green)
-        case "deletedPermanently": ("Deleted permanently", "trash.slash", Color(red: 0.78, green: 0.16, blue: 0.14))
+        case "deletedPermanently": ("Deleted permanently", "trash.slash", Color.actionDelete)
         case "focusStarted": ("Focus started", "scope", .orange)
         case "focusPaused": ("Focus paused", "pause", .orange)
         case "focusResumed": ("Focus resumed", "play", .orange)
@@ -999,9 +1053,8 @@ struct HistorySheet: View {
         case .category(let value): value.name
         case .task(let value): value.title
         case .project(let value): value.title
-        case .milestone(let value): value.title
         case .routine(let value): value.title
-        case .dependency, .workBlock, .event, .workingHours,
+        case .milestone, .dependency, .workBlock, .event, .workingHours,
              .reminder, .focusSession, .trashEntry: nil
         }
     }

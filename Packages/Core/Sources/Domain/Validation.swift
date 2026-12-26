@@ -18,6 +18,13 @@ enum Validation {
         }
     }
 
+    /// Tags are stored canonical, so equality, filtering and the tag index never disagree about case or spelling.
+    static func tags(_ tags: [String]) throws {
+        guard tags.count <= TaskItem.maximumTags else { throw DomainError.invalidTag(tags[TaskItem.maximumTags]) }
+        for tag in tags where TaskItem.normalizedTag(tag) != tag { throw DomainError.invalidTag(tag) }
+        if Set(tags).count != tags.count { throw DomainError.invalidTag(tags.first { tag in tags.filter { $0 == tag }.count > 1 } ?? "") }
+    }
+
     static func duration(_ duration: TimeInterval?) throws {
         if let duration, !(duration > 0 && duration.isFinite) { throw DomainError.invalidDuration(duration) }
     }

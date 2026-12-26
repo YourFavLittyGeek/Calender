@@ -37,10 +37,6 @@ struct FocusOverlay: View {
     /// Either calm setting stills the lamp.
     private var calm: Bool { reduceMotion || reduceAnimation }
 
-    /// Warm lamp light; the arc and status accents share it.
-    private static let lamp = Color(red: 1.0, green: 0.76, blue: 0.42)
-    private static let warmWhite = Color(red: 1.0, green: 0.96, blue: 0.90)
-
     private var taskTitle: String {
         model.taskRow(session.taskID)?.task.title ?? "Focus"
     }
@@ -58,8 +54,8 @@ struct FocusOverlay: View {
                         minimize()
                     } label: {
                         Image(systemName: "chevron.down")
-                            .font(TypeScale.body.weight(.semibold))
-                            .foregroundStyle(Self.warmWhite)
+                            .font(TypeScale.bodySemibold)
+                            .foregroundStyle(Color.warmWhite)
                             .frame(width: 44, height: 44)
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay {
@@ -85,7 +81,7 @@ struct FocusOverlay: View {
                         Text(timeText(remaining))
                             .font(TypeScale.display(76))
                             .monospacedDigit()
-                            .foregroundStyle(Self.warmWhite)
+                            .foregroundStyle(Color.warmWhite)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .frame(width: 230)
@@ -94,7 +90,7 @@ struct FocusOverlay: View {
                             .font(TypeScale.micro)
                             .tracking(1.4)
                             .textCase(.uppercase)
-                            .foregroundStyle(Self.lamp.opacity(0.85))
+                            .foregroundStyle(Color.lamp.opacity(0.85))
                     }
                 }
                 .background { lampGlow }
@@ -104,10 +100,10 @@ struct FocusOverlay: View {
                 VStack(spacing: 6) {
                     Text(taskTitle)
                         .font(TypeScale.title)
-                        .foregroundStyle(Self.warmWhite)
+                        .foregroundStyle(Color.warmWhite)
                         .multilineTextAlignment(.center)
                     Text("\(durationText(session.plannedDuration)) planned · \(durationText(focused)) focused")
-                        .font(.system(size: 14, design: .monospaced))
+                        .font(TypeScale.mono(14))
                         .foregroundStyle(Color.white.opacity(0.60))
                         .monospacedDigit()
                 }
@@ -170,7 +166,7 @@ struct FocusOverlay: View {
     /// lamp's pool of light is the only bright thing in it.
     private var roomBackground: some View {
         ZStack {
-            Color(red: 0.035, green: 0.028, blue: 0.022)
+            Color.lampRoom
             RadialGradient(
                 colors: [Color.clear, Color.black.opacity(0.55)],
                 center: .center, startRadius: 180, endRadius: 560
@@ -196,8 +192,8 @@ struct FocusOverlay: View {
             Circle()
                 .fill(RadialGradient(
                     colors: [
-                        Self.lamp.opacity(0.35),
-                        Self.lamp.opacity(0.14),
+                        Color.lamp.opacity(0.35),
+                        Color.lamp.opacity(0.14),
                         Color.clear,
                     ],
                     center: .center, startRadius: 0, endRadius: 230
@@ -228,11 +224,11 @@ struct FocusOverlay: View {
             Circle()
                 .trim(from: 0, to: max(0.001, min(1, progress)))
                 .stroke(
-                    Self.lamp,
+                    Color.lamp,
                     style: StrokeStyle(lineWidth: 3, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-                .shadow(color: Self.lamp.opacity(0.35), radius: 6)
+                .shadow(color: Color.lamp.opacity(0.35), radius: 6)
                 .animation(Motion.number(reduceMotion: reduceMotion), value: progress)
         }
         .frame(width: 272, height: 272)
@@ -242,10 +238,10 @@ struct FocusOverlay: View {
     private var statusPill: some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(session.isPaused ? Color.white.opacity(0.45) : Self.lamp)
+                .fill(session.isPaused ? Color.white.opacity(0.45) : Color.lamp)
                 .frame(width: 7, height: 7)
                 .shadow(
-                    color: session.isPaused ? Color.clear : Self.lamp.opacity(0.35),
+                    color: session.isPaused ? Color.clear : Color.lamp.opacity(0.35),
                     radius: 5
                 )
             Image(systemName: session.isPaused ? "pause" : "timer")
@@ -282,12 +278,12 @@ struct FocusOverlay: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(TypeScale.icon(22))
-                .foregroundStyle(Self.warmWhite)
+                .foregroundStyle(Color.warmWhite)
                 .frame(width: 56, height: 56)
                 .background(.ultraThinMaterial, in: Circle())
                 .overlay {
                     Circle().fill(
-                        prominent ? Self.lamp.opacity(0.30) : Color.white.opacity(0.05)
+                        prominent ? Color.lamp.opacity(0.30) : Color.white.opacity(0.05)
                     )
                 }
                 .overlay {
@@ -296,7 +292,7 @@ struct FocusOverlay: View {
                     )
                 }
                 .shadow(
-                    color: prominent ? Self.lamp.opacity(0.35) : Color.black.opacity(0.30),
+                    color: prominent ? Color.lamp.opacity(0.35) : Color.black.opacity(0.30),
                     radius: 12, x: 0, y: 4
                 )
                 .contentShape(Circle())
@@ -327,36 +323,34 @@ struct FocusPill: View {
     }
     @State private var pulsing = false
 
-    private static let lamp = Color(red: 1.0, green: 0.76, blue: 0.42)
-    private static let warmWhite = Color(red: 1.0, green: 0.96, blue: 0.90)
 
     var body: some View {
         Button(action: expand) {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(session.isPaused ? Color.white.opacity(0.45) : Self.lamp)
+                    .fill(session.isPaused ? Color.white.opacity(0.45) : Color.lamp)
                     .frame(width: 8, height: 8)
                     .shadow(
-                        color: session.isPaused ? Color.clear : Self.lamp.opacity(0.35),
+                        color: session.isPaused ? Color.clear : Color.lamp.opacity(0.35),
                         radius: 6
                     )
                     .scaleEffect(pulsing && !session.isPaused ? 1.35 : 1)
                     .opacity(pulsing && !session.isPaused ? 0.60 : 1)
                 Text(model.taskRow(session.taskID)?.task.title ?? "Focus")
                     .font(TypeScale.subhead)
-                    .foregroundStyle(Self.warmWhite)
+                    .foregroundStyle(Color.warmWhite)
                     .lineLimit(1)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    // Didot, as on the overlay; system font substitutes
-                    // if it is ever unavailable.
+                    // Below the 28pt Didot floor, so the pill timer
+                    // is mono SF (the overlay's 76pt timer is Didot).
                     Text(timeText(session.remaining(at: context.date)))
-                        .font(TypeScale.display(19))
+                        .font(TypeScale.monoText(.headline, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(Self.warmWhite)
+                        .foregroundStyle(Color.warmWhite)
                         .contentTransition(.numericText(value: session.remaining(at: context.date)))
                 }
                 Image(systemName: session.isPaused ? "pause" : "timer")
-                    .font(TypeScale.caption.weight(.semibold))
+                    .font(TypeScale.captionSemibold)
                     .foregroundStyle(Color.white.opacity(0.65))
             }
             .padding(.horizontal, 16)
@@ -366,7 +360,7 @@ struct FocusPill: View {
                 RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Color.black.opacity(0.45))
             }
             .overlay { RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Color.white.opacity(0.20), lineWidth: 1) }
-            .shadow(color: Self.lamp.opacity(0.22), radius: 14, x: 0, y: 6)
+            .shadow(color: Color.lamp.opacity(0.22), radius: 14, x: 0, y: 6)
             .shadow(color: .black.opacity(0.30), radius: 10, x: 0, y: 4)
             .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
@@ -452,8 +446,7 @@ final class FocusEndSoundPlayer {
             }
             guard let buffer = Self.chimeBuffer() else { return }
             if !engine.isRunning { try engine.start() }
-            // Called on an audio thread, so not on the main actor.
-            player.scheduleBuffer(buffer) { @Sendable [weak self] in
+            player.scheduleBuffer(buffer) { [weak self] in
                 Task { @MainActor in
                     self?.engine.stop()
                     try? AVAudioSession.sharedInstance()

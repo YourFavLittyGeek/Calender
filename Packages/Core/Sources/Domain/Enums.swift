@@ -3,6 +3,8 @@ import Foundation
 /// Domain-level errors thrown by validation, dependency, and progress logic.
 public enum DomainError: Error, Equatable, Sendable {
     case emptyTitle
+    /// A tag that is not in canonical form (see `TaskItem.normalizedTag`).
+    case invalidTag(String)
     case invalidDuration(TimeInterval)
     case invalidDateRange(start: Date, end: Date)
     case selfDependency(taskID: UUID)

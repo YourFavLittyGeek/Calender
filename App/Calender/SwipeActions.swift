@@ -95,19 +95,20 @@ enum SwipeActionKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Fill behind the card while swiping. White text sits on these, so
-    /// they stay saturated in both themes. Tomorrow is indigo and
+    /// Colour of the soft tint and the light icon behind the card
+    /// while swiping (flow mockup): the fill is this colour at low
+    /// opacity, never a saturated slab. Tomorrow is indigo and
     /// Reschedule… is blue, so the two reschedules are told apart
     /// mid-swipe; delete uses the destructive red.
     var tint: Color {
         switch self {
-        case .complete: Color(red: 0.16, green: 0.55, blue: 0.30)
-        case .rescheduleTomorrow: Color(red: 0.35, green: 0.32, blue: 0.85)
-        case .reschedulePicker: Color(red: 0.13, green: 0.42, blue: 0.85)
-        case .focus: Color(red: 0.45, green: 0.30, blue: 0.80)
-        case .skipOccurrence: Color(red: 0.42, green: 0.42, blue: 0.46)
-        case .archive: Color(red: 0.36, green: 0.36, blue: 0.40)
-        case .delete: Color(red: 0.78, green: 0.16, blue: 0.14)
+        case .complete: Color.actionComplete
+        case .rescheduleTomorrow: Color.actionTomorrow
+        case .reschedulePicker: Color.actionReschedule
+        case .focus: Color.actionFocus
+        case .skipOccurrence: Color.actionSkip
+        case .archive: Color.actionArchive
+        case .delete: Color.actionDelete
         case .none: .gray
         }
     }
@@ -494,7 +495,10 @@ struct TodaySwipeCard<Content: View>: View {
         if let kind = currentKind, kind != .none {
             let action = currentAction
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .fill(action?.tint ?? Color.gray.opacity(0.35))
+                // Soft tint only: it deepens a little as the drag
+                // grows, and the icon carries the action's colour.
+                .fill((action?.tint ?? Color.gray)
+                    .opacity(0.08 + 0.12 * min(1, abs(offset) / SwipeThresholds.long)))
                 // The short and long colours crossfade instead of snapping.
                 .animation(.easeInOut(duration: SwipeMotion.tierCrossfade), value: kind)
                 .overlay(alignment: offset < 0 ? .trailing : .leading) {
@@ -502,8 +506,9 @@ struct TodaySwipeCard<Content: View>: View {
                     // the card. The name lives in VoiceOver, the menu
                     // and Settings, where there is room to read it.
                     Image(systemName: action?.swipeSymbol ?? kind.swipeSymbol)
-                        .font(TypeScale.icon(24))
-                        .foregroundStyle(.white.opacity(action == nil ? 0.75 : 1))
+                        .font(TypeScale.icon(.swipe))
+                        .foregroundStyle((action?.tint ?? Color.gray)
+                            .opacity(action == nil ? 0.55 : 1))
                         .padding(.horizontal, 22)
                         // A new tier pops in from 0.8 scale; the identity
                         // change is what replays it on every crossing.
@@ -514,7 +519,7 @@ struct TodaySwipeCard<Content: View>: View {
                         // animation so it tracks the finger directly.
                         .offset(x: offset * 0.10)
                 }
-                .opacity(min(1, abs(offset) / SwipeThresholds.short))
+                .opacity(min(1, abs(offset) / 24))
                 .accessibilityHidden(true)
         }
     }
@@ -697,10 +702,6 @@ struct AutomaticSwipeRow<Content: View>: View {
     /// long-press menu and VoiceOver actions when titled.
     var tapTitle: String?
     var onTap: (() -> Void)?
-    /// What VoiceOver reads for the whole row. Set here and not outside:
-    /// there it would make a new element without the actions below.
-    let spokenLabel: String
-    let identifier: String
     @ViewBuilder let content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -721,7 +722,7 @@ struct AutomaticSwipeRow<Content: View>: View {
                     .fill(current.tint.opacity(0.05 + 0.11 * progress))
                     .overlay(alignment: offset > 0 ? .leading : .trailing) {
                         Image(systemName: current.symbol)
-                            .font(TypeScale.icon(20))
+                            .font(TypeScale.icon(.swipe))
                             .foregroundStyle(current.tint)
                             .padding(.horizontal, 14)
                             .scaleEffect(reduceMotion || AppSettings.reduceAnimation
@@ -748,11 +749,6 @@ struct AutomaticSwipeRow<Content: View>: View {
                 Button(left.title, systemImage: left.symbol) { left.perform() }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spokenLabel)
-        .accessibilityIdentifier(identifier)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { onTap?() }
         .accessibilityActions {
             if let tapTitle, let onTap {
                 Button(tapTitle) { onTap() }

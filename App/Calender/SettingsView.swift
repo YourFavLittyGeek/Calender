@@ -15,7 +15,7 @@ struct SettingsIconBadge: View {
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(TypeScale.icon(15))
+            .font(TypeScale.icon(.badge))
             .foregroundStyle(tint)
             .frame(width: 30, height: 30)
             .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -171,6 +171,13 @@ struct SettingsView: View {
         }
         .liveTheme()
         .task { await NotificationManager.shared.refreshAuthorization() }
+        .onAppear {
+            // Milestones left the UI; a stored milestone-based
+            // progress choice now counts by tasks.
+            if projectProgress == ProjectProgressMethod.milestoneBased.rawValue {
+                projectProgress = ProjectProgressMethod.taskCount.rawValue
+            }
+        }
     }
 
     // MARK: 1 General
@@ -189,7 +196,7 @@ struct SettingsView: View {
                     Text(setting.title).tag(setting.rawValue)
                 }
             } label: {
-                SettingsRowLabel(title: "Start room", systemImage: "square.grid.2x2", tint: .blue)
+                SettingsRowLabel(title: "Start room", systemImage: Glyph.rooms, tint: .blue)
             }
             Picker(selection: $cardDensity) {
                 ForEach(CardDensitySetting.allCases) { setting in
@@ -241,7 +248,7 @@ struct SettingsView: View {
                     Text(category.name).tag(category.id.uuidString)
                 }
             } label: {
-                SettingsRowLabel(title: "Default area for new tasks", systemImage: "tag", tint: .purple)
+                SettingsRowLabel(title: "Default area for new tasks", systemImage: Glyph.area, tint: .purple)
             }
             Picker(selection: $defaultDuration) {
                 Text("None").tag(0)
@@ -376,7 +383,7 @@ struct SettingsView: View {
                 } label: {
                     SettingsRowLabel(
                         title: "Turn on in iOS Settings",
-                        systemImage: "gear", tint: .orange
+                        systemImage: Glyph.settings, tint: .orange
                     )
                 }
                 .accessibilityIdentifier("settings-notifications-open-ios-settings")
@@ -511,14 +518,14 @@ struct SettingsView: View {
     private var areasAndProjects: some View {
         Section {
             NavigationLink { ManageAreasScreen() } label: {
-                SettingsRowLabel(title: "Manage Areas", systemImage: "square.grid.2x2", tint: .purple)
+                SettingsRowLabel(title: "Manage Areas", systemImage: Glyph.area, tint: .purple)
             }
             NavigationLink { ManageProjectsScreen() } label: {
-                SettingsRowLabel(title: "Manage Projects", systemImage: "folder", tint: .blue)
+                SettingsRowLabel(title: "Manage Projects", systemImage: Glyph.project, tint: .blue)
             }
             Picker(selection: $projectProgress) {
                 ForEach(
-                    [ProjectProgressMethod.taskCount, .milestoneBased, .manual],
+                    [ProjectProgressMethod.taskCount, .manual],
                     id: \.self
                 ) { method in
                     Text(method.settingsTitle).tag(method.rawValue)
@@ -586,7 +593,7 @@ struct SettingsView: View {
             NavigationLink { DeleteAllDataScreen() } label: {
                 SettingsRowLabel(
                     title: "Delete All Data",
-                    systemImage: "trash.fill", tint: .red
+                    systemImage: "trash", tint: .red
                 )
             }
             .accessibilityIdentifier("settings-delete-all-data")
@@ -841,7 +848,7 @@ private struct SpeedTestView: View {
                 Button { run() } label: {
                     SettingsRowLabel(
                         title: isRunning ? "Measuring…" : "Start",
-                        systemImage: "play.fill", tint: .green
+                        systemImage: "play", tint: .green
                     )
                 }
                 .disabled(isRunning)
@@ -1002,7 +1009,7 @@ struct SwipeSettingsView: View {
                 .foregroundStyle(Color.ink)
                 .frame(width: 96, alignment: .leading)
             Image(systemName: "arrow.right")
-                .font(TypeScale.caption.weight(.semibold))
+                .font(TypeScale.captionSemibold)
                 .foregroundStyle(Color.secondaryText)
                 .accessibilityHidden(true)
             Picker(tier.title, selection: selection) {

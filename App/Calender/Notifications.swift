@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
-@preconcurrency import UserNotifications
+import UserNotifications
 import Domain
 import Application
 
@@ -227,11 +227,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             categoryID: content.categoryIdentifier,
             threadID: content.threadIdentifier,
             interruptionLevel: content.interruptionLevel,
-            userInfo: info.reduce(into: [:]) { result, entry in
-                if let key = entry.key as? String, let value = entry.value as? String {
-                    result[key] = value
-                }
-            },
+            userInfo: info.compactMapValues { $0 as? String },
             snoozeCount: (info[NotificationID.snoozeCountKey] as? NSNumber)?.intValue ?? 0
         )
         await handle(extracted)
@@ -319,8 +315,9 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         var info: [String: Any] = response.userInfo
         info[NotificationID.snoozeCountKey] = NSNumber(value: response.snoozeCount + 1)
         content.userInfo = info
-        let steps: [TimeInterval] = [15 * 60, 3600, 24 * 3600]
-        let interval = fixedInterval ?? steps[response.snoozeCount % 3]
+        let interval = fixedInterval ?? [15 * 60.0, 3600, 24 * 3600][
+            response.snoozeCount % 3
+        ]
         let request = UNNotificationRequest(
             identifier: NotificationID.snoozePrefix + UUID().uuidString,
             content: content,
@@ -342,10 +339,10 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         for pending in queue {
             await model.applyNotificationAction(pending)
         }
-        // Read once more, also when nothing changed: this recomputes
-        // the schedule, and an action the app refused comes back in
-        // the widgets, which had already taken its row away.
-        await model.refresh()
+        // The mutations above refresh the model, which recomputes the
+        // schedule; recompute once more so a queue that changed
+        // nothing still leaves badge/pending correct.
+        recompute(from: model)
     }
 }
 
@@ -406,22 +403,10 @@ extension NotificationManager {
         // Rebuild ours; keep snoozed copies unless their task or
         // occurrence is no longer open (completed/skipped/deleted).
         let openIDs = snapshot.openRecordIDs
-        let openOccurrences = snapshot.openOccurrenceKeys
         let staleSnoozes = ours.filter { request in
             guard request.identifier.hasPrefix(NotificationID.snoozePrefix)
             else { return false }
-            // A summary belongs to no task: its snooze stays as long
-            // as that summary is on.
-            switch request.content.userInfo[NotificationID.kindKey] as? String {
-            case "digest-morning": return !prefs.morningPlanning
-            case "digest-evening": return !prefs.eveningReview
-            default: break
-            }
             let recordID = request.content.userInfo[NotificationID.recordIDKey] as? String
-            // About one occurrence: the series being open is not enough.
-            if let recordID, let day = request.content.userInfo[NotificationID.originalDayKey] as? String {
-                return !openOccurrences.contains(recordID + "/" + day)
-            }
             return recordID.map { !openIDs.contains($0) } ?? true
         }
         center.removePendingNotificationRequests(
@@ -541,10 +526,10 @@ extension NotificationManager {
     /// have no moment, so they fire at the morning-planning time on the
     /// deadline day (the day before, when the lead is a day or more).
     /// A reminder whose fire time has already passed is not scheduled
-    /// late — no catch-up spam. Time-sensitive needs an entitlement
-    /// that only a paid membership can sign, so the app does not request
-    /// it and iOS delivers these as active: they do not break through
-    /// Focus modes.
+    /// late — no catch-up spam. Time-sensitive: breaks through Focus
+    /// modes with the entitlement in the app target (stage 2); if the
+    /// signing team cannot provision it, iOS delivers these as
+    /// active, which is safe.
     private func deadlineNotifications(
         _ snapshot: NotificationSnapshot, _ prefs: NotificationPreferences,
         now: Date
@@ -771,13 +756,6 @@ private struct NotificationSnapshot: Sendable {
                 .map { $0.ownerID.uuidString })
     }
 
-    /// Series and original day of what is neither completed, skipped
-    /// (those never reach the model) nor paused.
-    var openOccurrenceKeys: Set<String> {
-        Set(occurrences.filter { !$0.isCompleted && !$0.isPaused }
-            .map { $0.ownerID.uuidString + "/" + $0.originalDay.description })
-    }
-
     /// Open tasks planned or due that day, plus that day's open
     /// occurrences. Digest bodies only — never titles.
     func plannedCount(on day: LocalDay) -> Int {
@@ -862,11 +840,6 @@ extension AppModel {
         NotificationManager.shared.recompute(from: self)
     }
 
-    /// The day after the tap, which may have waited in the queue.
-    private func tomorrow(for pending: PendingNotificationAction) -> LocalDay {
-        .tomorrow(tappedAt: pending.queuedAt, carriedOutOn: todayDay, in: .current)
-    }
-
     /// One queued action from a notification. Mirrors the swipe
     /// actions exactly: Complete completes, Tomorrow moves the planned
     /// day (deadline untouched) or the single occurrence, Focus starts
@@ -883,7 +856,7 @@ extension AppModel {
             case .complete:
                 await setCompleted(row, true)
             case .tomorrow:
-                await reschedule(row, to: tomorrow(for: pending))
+                await reschedule(row, to: todayDay.adding(days: 1))
             case .focus:
                 await startFocus(
                     on: id,
@@ -905,9 +878,7 @@ extension AppModel {
             case .skip:
                 report(await occurrence(.skip, of: row))
             case .tomorrow:
-                report(await moveOccurrenceToTomorrow(
-                    row, day: tomorrow(for: pending)
-                ))
+                report(await moveOccurrenceToTomorrow(row))
             case .focus:
                 await startFocus(
                     on: id,
@@ -1055,7 +1026,7 @@ struct NotificationPrimingSheet: View {
     private func receiptRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .font(TypeScale.caption.weight(.semibold))
+                .font(TypeScale.captionSemibold)
                 .tracking(0.8)
                 .textCase(.uppercase)
                 .foregroundStyle(Color.secondaryText)
@@ -1063,7 +1034,7 @@ struct NotificationPrimingSheet: View {
             DottedLeader(dash: [1.5, 3.5])
                 .layoutPriority(-1)
             Text(value)
-                .font(.system(size: 14, design: .monospaced))
+                .font(TypeScale.mono(14))
                 .foregroundStyle(Color.ink)
                 .multilineTextAlignment(.trailing)
         }
@@ -1102,18 +1073,18 @@ struct NotificationPreviewB: View {
             VStack(spacing: 0) {
                 Text(day.start(in: .current)
                     .formatted(.dateTime.weekday(.abbreviated)).uppercased())
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .font(TypeScale.mono(10, weight: .semibold))
                     .tracking(1.2)
                     .foregroundStyle(Color.overdue)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .offset(x: 0.6)
                 Text("\(day.day)")
-                    .font(TypeScale.display(34).weight(.bold))
+                    .font(TypeScale.displayBold(34))
                     .foregroundStyle(Color.ink)
                     .monospacedDigit()
                 Text(day.start(in: .current)
                     .formatted(.dateTime.month(.abbreviated)).uppercased())
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(TypeScale.mono(11, weight: .semibold))
                     .tracking(2)
                     .foregroundStyle(Color.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -1125,17 +1096,39 @@ struct NotificationPreviewB: View {
         .padding(.top, 18)
         .padding(.bottom, 14)
         .background {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            // Through-paper clips (STEP 5, shared SpiralClips):
+            // loop + back legs behind the paper card, front
+            // legs over it into their holes. Two clips at their
+            // existing centres (39 from each edge), 10x26.
+            ZStack(alignment: .top) {
+                SpiralClips(
+                    count: 2, layer: .behindPaper,
+                    distribution: .edgeCentres,
+                    horizontalPadding: 39,
+                    clipWidth: 10, clipHeight: 26, clipOffsetY: -7
+                )
+                RoundedRectangle(
+                    cornerRadius: Radius.card, style: .continuous
+                )
                 .fill(LinearGradient(
                     colors: [Color.paperTop, Color.paperBottom],
                     startPoint: .top, endPoint: .bottom
                 ))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .overlay {
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .strokeBorder(Color.paperBorder, lineWidth: 1)
         }
-        .overlay(alignment: .top) { clips }
+        .overlay(alignment: .top) {
+            SpiralClips(
+                count: 2, layer: .overPaper,
+                distribution: .edgeCentres,
+                horizontalPadding: 39,
+                clipWidth: 10, clipHeight: 26, clipOffsetY: -7
+            )
+        }
         .tokenShadow(.card)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Preview of a Calender notification: \(title), \(context), \(day.shortText). Actions: Complete, Tomorrow, Focus.")
@@ -1143,40 +1136,10 @@ struct NotificationPreviewB: View {
 
     private func previewAction(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(TypeScale.icon(16))
+            .font(TypeScale.icon(.row))
             .foregroundStyle(Color.secondaryText)
             .frame(width: 34, height: 34)
             .background(Color.pill, in: Circle())
             .accessibilityHidden(true)
-    }
-
-    /// Two metal clips over the top edge, lit like the calendar pad's
-    /// rings: bright spine, darker jaw, soft shadow on the paper.
-    private var clips: some View {
-        HStack {
-            clip
-            Spacer()
-            clip
-        }
-        .padding(.horizontal, 34)
-        .offset(y: -7)
-        .accessibilityHidden(true)
-    }
-
-    private var clip: some View {
-        Capsule()
-            .fill(LinearGradient(
-                colors: [
-                    Color(red: 0.92, green: 0.93, blue: 0.95),
-                    Color(red: 0.62, green: 0.64, blue: 0.68),
-                    Color(red: 0.38, green: 0.39, blue: 0.43)
-                ],
-                startPoint: .leading, endPoint: .trailing
-            ))
-            .frame(width: 10, height: 26)
-            .overlay {
-                Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
-            }
-            .shadow(color: .black.opacity(0.18), radius: 2, y: 2)
     }
 }

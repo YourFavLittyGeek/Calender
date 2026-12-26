@@ -6,7 +6,9 @@ import AppIntents
 //
 // Same world as the rooms, shrunk to widget sizes: task + date
 // column (small C and medium B — date always right, ring below
-// the date at bottom-right), spiral pad (large, upcoming below),
+// the date at bottom-right), the live-date desk page alone
+// (small; the app icon prints no date, this timeline swaps at
+// midnight), spiral pad (large, upcoming below),
 // taller book-spine shelf with next-task strip (medium), desk
 // lamp (small; idle play, running icon trio), and the Lock
 // Screen trio (circular ring, rectangular check + sunrise +
@@ -29,96 +31,10 @@ import AppIntents
 // the snapshot is yesterday's — the date is still right and the
 // counts say "Open Calender" instead of inventing a day.
 //
-// Tokens are restated here (the extension cannot see Design.swift,
-// as with the Live Activity): warm paper / AMOLED by colour
-// scheme, red weekday, bold Didot day, mono month, ring in the
-// desk page's bottom-right corner, simplified metallic clips.
-
-private enum Paper {
-    static func top(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.10, green: 0.10, blue: 0.125)
-            : Color.white
-    }
-    static func bottom(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.047, green: 0.047, blue: 0.063)
-            : Color(red: 0.953, green: 0.937, blue: 0.914)
-    }
-    static func ink(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.961, green: 0.949, blue: 0.918)
-            : Color(red: 0.102, green: 0.090, blue: 0.071)
-    }
-    static func secondary(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.655, green: 0.620, blue: 0.565)
-            : Color(red: 0.431, green: 0.404, blue: 0.361)
-    }
-    static func hairline(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.12)
-            : Color.black.opacity(0.09)
-    }
-    static func overdue(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 1.0, green: 0.55, blue: 0.50)
-            : Color(red: 0.706, green: 0.137, blue: 0.094)
-    }
-    static let milestone = Color(red: 0.573, green: 0.251, blue: 0.055)
-    static let ringGreen = Color(red: 0.18, green: 0.70, blue: 0.42)
-    /// Swipe Tomorrow's indigo, for the sunrise Schedule circle.
-    static func tomorrow(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.55, green: 0.58, blue: 1.0)
-            : Color(red: 0.25, green: 0.28, blue: 0.85)
-    }
-    static let lamp = Color(red: 1.0, green: 0.76, blue: 0.42)
-    static let lampRoom = Color(red: 0.035, green: 0.028, blue: 0.022)
-    static let warmWhite = Color(red: 1.0, green: 0.96, blue: 0.90)
-
-    static func didot(_ size: CGFloat, bold: Bool = false) -> Font {
-        .custom(
-            bold ? "Didot-Bold" : "Didot", size: size,
-            relativeTo: .largeTitle
-        )
-    }
-
-    /// Stored area colour from hex; secondary ink when absent/bad.
-    static func fill(hex: String?, scheme: ColorScheme) -> Color {
-        guard let rgb = rgb(hex) else { return secondary(scheme) }
-        return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
-    }
-
-    /// White or warm ink on an area fill, whichever contrasts more
-    /// (the app's Color.onFill rule; white alone failed 4.5:1 on
-    /// most seed colours).
-    static func onFill(hex: String?) -> Color {
-        guard let rgb = rgb(hex) else { return .white }
-        func linear(_ value: Double) -> Double {
-            value <= 0.03928 ? value / 12.92
-                : pow((value + 0.055) / 1.055, 2.4)
-        }
-        let luminance = 0.2126 * linear(rgb.0)
-            + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
-        let whiteContrast = 1.05 / (luminance + 0.05)
-        let inkContrast = (luminance + 0.05) / 0.058
-        return whiteContrast >= inkContrast
-            ? .white
-            : Color(red: 0.102, green: 0.090, blue: 0.071)
-    }
-
-    private static func rgb(_ hex: String?) -> (Double, Double, Double)? {
-        guard let hex else { return nil }
-        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        guard digits.count == 6, let value = UInt32(digits, radix: 16)
-        else { return nil }
-        return (
-            Double((value >> 16) & 0xFF) / 255,
-            Double((value >> 8) & 0xFF) / 255,
-            Double(value & 0xFF) / 255
-        )
-    }
-}
+// Tokens come from App/Shared/DesignTokensShared.swift (compiled
+// into this target): warm paper / AMOLED, red weekday, bold Didot
+// day, mono month, ring in the desk page's bottom-right corner,
+// simplified metallic clips. No restated palette here.
 
 // MARK: - Timeline
 
@@ -190,39 +106,17 @@ struct CalenderWidgetProvider: TimelineProvider {
 
 // MARK: - Shared pieces
 
-/// Simplified metallic clips: the pad's spiral, reduced to what a
-/// widget can hold — gradient capsule, punch hole, soft shadow.
-private struct WidgetClips: View {
-    var count: Int
-
-    var body: some View {
-        HStack {
-            ForEach(0..<count, id: \.self) { _ in
-                Capsule()
-                    .fill(LinearGradient(
-                        colors: [
-                            Color(red: 0.23, green: 0.23, blue: 0.24),
-                            Color(red: 0.56, green: 0.56, blue: 0.58),
-                            Color(red: 0.95, green: 0.95, blue: 0.97),
-                            Color(red: 0.68, green: 0.68, blue: 0.70),
-                            Color(red: 0.11, green: 0.11, blue: 0.12),
-                        ],
-                        startPoint: .leading, endPoint: .trailing
-                    ))
-                    .frame(width: 7, height: 16)
-                    .overlay(alignment: .bottom) {
-                        Circle()
-                            .fill(Color.black.opacity(0.45))
-                            .frame(width: 3.5, height: 3.5)
-                            .padding(.bottom, 2)
-                    }
-                    .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
-                if count > 1 { Spacer(minLength: 0) }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
+// Clips are the shared `SpiralClips` (DesignTokensShared,
+// STEP 5): wire through the paper, leg centre = hole centre.
+// Widgets use its `.complete` layer — the paper here is the
+// WidgetKit containerBackground, which cannot be sandwiched
+// between behind/over layers, so the back leg is edge-clipped
+// at the top edge instead. Counts/footprints unchanged
+// (3/3/5/7, 7x16); `horizontalPadding` is now the edge-to-
+// first/last-centre inset (old outer padding + half the old
+// 7pt capsule), so clip centres stay where they were — the
+// large pad's centres now sit exactly over the grid columns,
+// as its budget comment always intended.
 
 /// Red weekday, bold Didot day, mono month — notification B's date
 /// column, from the entry's own date so it is right even when the
@@ -230,7 +124,6 @@ private struct WidgetClips: View {
 private struct DateColumn: View {
     let date: Date
     var daySize: CGFloat = 56
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         // FRI / day / DEC share one optical centre: each line is
@@ -242,15 +135,15 @@ private struct DateColumn: View {
             Text(date.formatted(.dateTime.weekday(.abbreviated)).uppercased())
                 .font(.system(.caption, weight: .bold))
                 .tracking(2.2)
-                .foregroundStyle(Paper.overdue(scheme))
+                .foregroundStyle(Color.overdue)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .offset(x: 1.1)
             Text("\(Calendar.current.component(.day, from: date))")
-                .font(Paper.didot(daySize, bold: true))
+                .font(TypeScale.displayBold(daySize))
                 .monospacedDigit()
-                .foregroundStyle(Paper.ink(scheme))
+                .foregroundStyle(Color.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(
@@ -259,9 +152,9 @@ private struct DateColumn: View {
                     alignment: .center
                 )
             Text(date.formatted(.dateTime.month(.abbreviated)).uppercased())
-                .font(.system(.caption, design: .monospaced))
+                .font(TypeScale.monoText(.caption))
                 .tracking(4)
-                .foregroundStyle(Paper.secondary(scheme))
+                .foregroundStyle(Color.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -276,23 +169,22 @@ private struct DateColumn: View {
 private struct DoneRing: View {
     let snapshot: WidgetSnapshot?
     var size: CGFloat = 36
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Paper.hairline(scheme), lineWidth: 3.5)
+                .stroke(Color.hairline, lineWidth: 3.5)
             Circle()
                 .trim(from: 0, to: snapshot?.doneFraction ?? 0)
                 .stroke(
-                    Paper.ringGreen,
+                    Color.ringGreen,
                     style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
             Text(label)
                 .font(.system(size: size * 0.28, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(Paper.ink(scheme))
+                .foregroundStyle(Color.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .frame(width: size, height: size, alignment: .center)
@@ -327,7 +219,6 @@ private struct DoneRing: View {
 private struct WidgetTaskRow: View {
     let item: WidgetItem
     var showSchedule: Bool = false
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         // Fixed columns: circles 26, dot 8, title flexible and
@@ -336,12 +227,12 @@ private struct WidgetTaskRow: View {
         HStack(alignment: .center, spacing: 8) {
             Button(intent: CompleteWidgetItemIntent(item: item)) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .light))
-                    .foregroundStyle(Paper.secondary(scheme))
+                    .font(TypeScale.icon(11))
+                    .foregroundStyle(Color.secondaryText)
                     .frame(width: 26, height: 26)
                     .overlay {
                         Circle().strokeBorder(
-                            Paper.secondary(scheme).opacity(0.55),
+                            Color.secondaryText.opacity(0.55),
                             lineWidth: 1.5
                         )
                     }
@@ -352,12 +243,12 @@ private struct WidgetTaskRow: View {
             if showSchedule {
                 Button(intent: ScheduleWidgetItemIntent(item: item)) {
                     Image(systemName: "sunrise")
-                        .font(.system(size: 11, weight: .light))
-                        .foregroundStyle(Paper.tomorrow(scheme))
+                        .font(TypeScale.icon(11))
+                        .foregroundStyle(Color.tomorrow)
                         .frame(width: 26, height: 26)
                         .overlay {
                             Circle().strokeBorder(
-                                Paper.tomorrow(scheme).opacity(0.55),
+                                Color.tomorrow.opacity(0.55),
                                 lineWidth: 1.5
                             )
                         }
@@ -369,20 +260,20 @@ private struct WidgetTaskRow: View {
                 )
             }
             RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(Paper.fill(hex: item.colorHex, scheme: scheme))
+                .fill(Color.fill(hex: item.colorHex))
                 .frame(width: 8, height: 8)
             Text(item.title ?? "Task")
                 .font(.system(.subheadline, weight: .semibold))
-                .foregroundStyle(Paper.ink(scheme))
+                .foregroundStyle(Color.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let timeText = item.timeText {
                 Text(timeText)
-                    .font(.system(.caption, design: .monospaced))
+                    .font(TypeScale.monoText(.caption))
                     .monospacedDigit()
                     .foregroundStyle(item.isOverdue
-                        ? Paper.overdue(scheme) : Paper.secondary(scheme))
+                        ? Color.overdue : Color.secondaryText)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -393,11 +284,10 @@ private struct WidgetTaskRow: View {
 }
 
 private struct PaperBackground: View {
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         LinearGradient(
-            colors: [Paper.top(scheme), Paper.bottom(scheme)],
+            colors: [Color.paperTop, Color.paperBottom],
             startPoint: .topLeading, endPoint: .bottomTrailing
         )
     }
@@ -423,7 +313,6 @@ struct TodayWidget: Widget {
 private struct TodayWidgetView: View {
     let entry: CalenderWidgetEntry
     @Environment(\.widgetFamily) private var family
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
@@ -446,20 +335,20 @@ private struct TodayWidgetView: View {
                 Text("NEXT")
                     .font(.system(size: 9, weight: .bold))
                     .tracking(2)
-                    .foregroundStyle(Paper.secondary(scheme))
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
                 Text(nextTitle)
                     .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(Paper.ink(scheme))
+                    .foregroundStyle(Color.ink)
                     .lineLimit(3)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(nextMeta)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TypeScale.mono(10))
                     .minimumScaleFactor(0.8)
                     .monospacedDigit()
                     .foregroundStyle(nextIsOverdue
-                        ? Paper.overdue(scheme) : Paper.secondary(scheme))
+                        ? Color.overdue : Color.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -468,12 +357,12 @@ private struct TodayWidgetView: View {
                   HStack(spacing: 8) {
                     Button(intent: CompleteWidgetItemIntent(item: next)) {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 12, weight: .light))
-                            .foregroundStyle(Paper.secondary(scheme))
+                            .font(TypeScale.icon(12))
+                            .foregroundStyle(Color.secondaryText)
                             .frame(width: 28, height: 28)
                             .overlay {
                                 Circle().strokeBorder(
-                                    Paper.secondary(scheme).opacity(0.55),
+                                    Color.secondaryText.opacity(0.55),
                                     lineWidth: 1.5
                                 )
                             }
@@ -485,12 +374,12 @@ private struct TodayWidgetView: View {
                     )
                     Button(intent: ScheduleWidgetItemIntent(item: next)) {
                         Image(systemName: "sunrise")
-                            .font(.system(size: 12, weight: .light))
-                            .foregroundStyle(Paper.tomorrow(scheme))
+                            .font(TypeScale.icon(12))
+                            .foregroundStyle(Color.tomorrow)
                             .frame(width: 28, height: 28)
                             .overlay {
                                 Circle().strokeBorder(
-                                    Paper.tomorrow(scheme).opacity(0.55),
+                                    Color.tomorrow.opacity(0.55),
                                     lineWidth: 1.5
                                 )
                             }
@@ -508,13 +397,15 @@ private struct TodayWidgetView: View {
                 alignment: .topLeading
             )
             Rectangle()
-                .fill(Paper.hairline(scheme))
+                .fill(Color.hairline)
                 .frame(width: 1)
                 .frame(maxHeight: .infinity)
             VStack(spacing: 2) {
-                WidgetClips(count: 3)
-                    .padding(.horizontal, 4)
-                    .offset(y: -6)
+                SpiralClips(
+                    count: 3, distribution: .edgeCentres,
+                    horizontalPadding: 7.5,
+                    clipWidth: 7, clipHeight: 16, clipOffsetY: -6
+                )
                 DateColumn(date: entry.date, daySize: 36)
                 Spacer(minLength: 0)
                 // Bottom edge shared with the check/sunrise duo;
@@ -565,7 +456,7 @@ private struct TodayWidgetView: View {
                 } else {
                     Text(entry.live == nil ? "Open Calender" : "All done ✓")
                         .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(Paper.secondary(scheme))
+                        .foregroundStyle(Color.secondaryText)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -575,13 +466,15 @@ private struct TodayWidgetView: View {
                 alignment: .leading
             )
             Rectangle()
-                .fill(Paper.hairline(scheme))
+                .fill(Color.hairline)
                 .frame(width: 1)
                 .frame(maxHeight: .infinity)
             VStack(spacing: 2) {
-                WidgetClips(count: 3)
-                    .padding(.horizontal, 6)
-                    .offset(y: -6)
+                SpiralClips(
+                    count: 3, distribution: .edgeCentres,
+                    horizontalPadding: 9.5,
+                    clipWidth: 7, clipHeight: 16, clipOffsetY: -6
+                )
                 DateColumn(date: entry.date, daySize: 40)
                 Spacer(minLength: 0)
                 DoneRing(snapshot: entry.live)
@@ -593,6 +486,145 @@ private struct TodayWidgetView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
+}
+
+// MARK: - Live Date (small)
+//
+// The app icon carries no date any more (STEP 4: iOS cannot
+// redraw icon artwork at midnight, so "FRIDAY 25" was wrong 364
+// days a year — the icon is now just the spiral-clipped page and
+// the ring). This widget is where the live date lives instead:
+// the desk page alone, red weekday / bold Didot day / mono month
+// centred under the clips, progress ring in the bottom-right
+// corner, tap opens Today (calender://today).
+//
+// The date has NO App Group dependency: it is derived only from
+// the timeline entry's own date. The snapshot is read solely for
+// the ring, and only while it describes the entry's day — after
+// midnight the ring resets to empty rather than showing
+// yesterday's fraction, and with no snapshot at all (app never
+// opened, group unprovisioned) the date is still exactly right.
+
+struct LiveDateEntry: TimelineEntry {
+    var date: Date
+    var snapshot: WidgetSnapshot?
+
+    /// Ring numbers only while the snapshot describes this
+    /// entry's day; nil (empty ring) from 00:00 until the app
+    /// next writes a snapshot.
+    var liveSnapshot: WidgetSnapshot? {
+        guard let snapshot,
+              Calendar.current.isDate(
+                  snapshot.dayStart, inSameDayAs: date
+              )
+        else { return nil }
+        return snapshot
+    }
+}
+
+struct LiveDateProvider: TimelineProvider {
+    func placeholder(in context: Context) -> LiveDateEntry {
+        // Real today, no snapshot: the gallery placeholder is
+        // redacted by the system, and even unredacted it must
+        // never show an invented date.
+        LiveDateEntry(date: Date(), snapshot: nil)
+    }
+
+    func getSnapshot(
+        in context: Context,
+        completion: @escaping (LiveDateEntry) -> Void
+    ) {
+        completion(LiveDateEntry(
+            date: Date(), snapshot: WidgetSharedStore.snapshot
+        ))
+    }
+
+    func getTimeline(
+        in context: Context,
+        completion: @escaping (Timeline<LiveDateEntry>) -> Void
+    ) {
+        let now = Date()
+        let calendar = Calendar.current
+        let snapshot = WidgetSharedStore.snapshot
+        // One entry now, then an entry at each of the next seven
+        // midnights (startOfDay + whole days, so DST days swap at
+        // local 00:00). WidgetKit swaps to the midnight entry at
+        // 00:00 even if the policy refresh below is late, the app
+        // stays closed, or the App Group never provisioned — the
+        // date cannot go stale. The policy asks for a fresh
+        // timeline at the first midnight so the ring picks up the
+        // new day's snapshot promptly; the app also reloads all
+        // timelines on every snapshot change.
+        let today = calendar.startOfDay(for: now)
+        let midnights = (1...7).compactMap {
+            calendar.date(byAdding: .day, value: $0, to: today)
+        }
+        let entries = [LiveDateEntry(date: now, snapshot: snapshot)]
+            + midnights.map {
+                LiveDateEntry(date: $0, snapshot: snapshot)
+            }
+        completion(Timeline(
+            entries: entries,
+            policy: .after(
+                midnights.first ?? now.addingTimeInterval(3600)
+            )
+        ))
+    }
+}
+
+struct DateWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(
+            kind: "CalenderDateWidget",
+            provider: LiveDateProvider()
+        ) { entry in
+            DateWidgetView(entry: entry)
+                .containerBackground(for: .widget) { PaperBackground() }
+        }
+        .configurationDisplayName("Live Date")
+        .description("Today's weekday, day and month on the spiral-clipped desk page, with the progress ring. The date updates at midnight; tap to open Today.")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+private struct DateWidgetView: View {
+    let entry: LiveDateEntry
+
+    var body: some View {
+        // Budget, small 158x158 less system margins (~126pt of
+        // height): clips 16 + date column ~85 (weekday, Didot
+        // day at 50, mono month) fits with the ring overlaid in
+        // the desk page's bottom-right corner instead of in the
+        // flow, so nothing can push the month off the page.
+        // Weekday/day/month share DateColumn's one optical
+        // centre, clips centred over them.
+        VStack(spacing: 2) {
+            SpiralClips(
+                count: 5, distribution: .edgeCentres,
+                horizontalPadding: 17.5,
+                clipWidth: 7, clipHeight: 16, clipOffsetY: -6
+            )
+            DateColumn(date: entry.date, daySize: 50)
+            Spacer(minLength: 0)
+        }
+        .frame(
+            maxWidth: .infinity, maxHeight: .infinity,
+            alignment: .top
+        )
+        .overlay(alignment: .bottomTrailing) {
+            DoneRing(snapshot: entry.liveSnapshot, size: 34)
+        }
+        .widgetURL(WidgetLink.today)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            entry.date.formatted(
+                .dateTime.weekday(.wide).month(.wide).day()
+            ) + ". "
+                + DoneRing(snapshot: entry.liveSnapshot)
+                    .accessibilityLabelText
+        )
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
 }
 
 // MARK: - Shelf (medium)
@@ -615,7 +647,6 @@ struct ShelfWidget: Widget {
 
 private struct ShelfWidgetView: View {
     let entry: CalenderWidgetEntry
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         // Exact budget, medium 338x158, own padding 12x10 ->
@@ -632,7 +663,7 @@ private struct ShelfWidgetView: View {
                     }
                 }
                 Rectangle()
-                    .fill(Paper.ink(scheme))
+                    .fill(Color.ink)
                     .frame(height: 4)
                 strip(snapshot)
                     .padding(.top, 6)
@@ -640,7 +671,7 @@ private struct ShelfWidgetView: View {
                 Spacer(minLength: 0)
                 Text("Open Calender")
                     .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(Paper.secondary(scheme))
+                    .foregroundStyle(Color.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 0)
             }
@@ -658,15 +689,15 @@ private struct ShelfWidgetView: View {
                 "Next · \($0.title ?? "Task")"
             } ?? "All done ✓")
                 .font(.system(.caption, weight: .semibold))
-                .foregroundStyle(Paper.ink(scheme))
+                .foregroundStyle(Color.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let time = snapshot.nextItem?.timeText {
                 Text(time)
-                    .font(.system(.caption, design: .monospaced))
+                    .font(TypeScale.monoText(.caption))
                     .monospacedDigit()
-                    .foregroundStyle(Paper.secondary(scheme))
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -686,11 +717,11 @@ private struct ShelfWidgetView: View {
                 Text("\(area.openCount)")
                     .font(.system(size: 11, weight: .bold))
                     .monospacedDigit()
-                    .foregroundStyle(Paper.onFill(hex: area.colorHex))
+                    .foregroundStyle(Color.onFill(hex: area.colorHex))
                     .lineLimit(1)
                     .frame(minWidth: 24, minHeight: 14, alignment: .center)
                     .background(
-                        Paper.onFill(hex: area.colorHex).opacity(0.22),
+                        Color.onFill(hex: area.colorHex).opacity(0.22),
                         in: Capsule()
                     )
                 Spacer(minLength: 2)
@@ -702,7 +733,7 @@ private struct ShelfWidgetView: View {
                         .font(.system(size: 10, weight: .bold))
                         .tracking(1)
                         .minimumScaleFactor(0.7)
-                        .foregroundStyle(Paper.onFill(hex: area.colorHex))
+                        .foregroundStyle(Color.onFill(hex: area.colorHex))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(width: nameHeight, alignment: .center)
@@ -712,8 +743,8 @@ private struct ShelfWidgetView: View {
                 }
                 Spacer(minLength: 2)
                 Image(systemName: area.iconName)
-                    .font(.system(size: 12, weight: .light))
-                    .foregroundStyle(Paper.onFill(hex: area.colorHex))
+                    .font(TypeScale.icon(12))
+                    .foregroundStyle(Color.onFill(hex: area.colorHex))
                     .frame(width: 14, height: 14, alignment: .center)
             }
             .padding(.vertical, 6)
@@ -721,7 +752,7 @@ private struct ShelfWidgetView: View {
             .frame(height: height)
             .clipped()
             .background(
-                Paper.fill(hex: area.colorHex, scheme: scheme)
+                Color.fill(hex: area.colorHex)
                     .opacity(area.openCount == 0 ? 0.45 : 1),
                 in: UnevenRoundedRectangle(
                     topLeadingRadius: 8, bottomLeadingRadius: 3,
@@ -757,7 +788,6 @@ struct PadWidget: Widget {
 
 private struct PadWidgetView: View {
     let entry: CalenderWidgetEntry
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         // Exact budget, large 338x354, own padding 12 ->
@@ -770,10 +800,14 @@ private struct PadWidgetView: View {
         // and "N open" sit on the grid's left/right insets.
         VStack(spacing: 6) {
             // Clip centres over the grid columns: column width
-            // (314 - 6x3) / 7 = 42.29, centre 21.14, clip 7 wide
-            // -> horizontal padding 17.6.
-            WidgetClips(count: 7)
-                .padding(.horizontal, 17.6)
+            // (314 - 6x3) / 7 = 42.29, first centre 21.14 from
+            // the inner edge, spacing one column pitch (45.29)
+            // via edgeCentres — exact, leg centre = hole centre.
+            SpiralClips(
+                count: 7, distribution: .edgeCentres,
+                horizontalPadding: 21.14,
+                clipWidth: 7, clipHeight: 16, clipOffsetY: -6
+            )
             header
             if let snapshot = entry.live {
                 weekdayRow(snapshot)
@@ -783,7 +817,7 @@ private struct PadWidgetView: View {
                 Spacer(minLength: 0)
                 Text("Open Calender")
                     .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(Paper.secondary(scheme))
+                    .foregroundStyle(Color.secondaryText)
                 Spacer(minLength: 0)
             }
         }
@@ -795,17 +829,17 @@ private struct PadWidgetView: View {
         HStack(alignment: .firstTextBaseline) {
             Text(entry.date.formatted(.dateTime.month(.wide)))
                 .font(.system(.headline, weight: .bold))
-                .foregroundStyle(Paper.ink(scheme))
+                .foregroundStyle(Color.ink)
             Text("\(Calendar.current.component(.year, from: entry.date))")
                 .font(.system(.headline))
                 .monospacedDigit()
-                .foregroundStyle(Paper.secondary(scheme))
+                .foregroundStyle(Color.secondaryText)
             Spacer(minLength: 8)
             if let snapshot = entry.live {
                 Text("\(snapshot.openCount) open")
-                    .font(.system(.caption, design: .monospaced))
+                    .font(TypeScale.monoText(.caption))
                     .monospacedDigit()
-                    .foregroundStyle(Paper.secondary(scheme))
+                    .foregroundStyle(Color.secondaryText)
                     .fixedSize(horizontal: true, vertical: false)
             }
         }
@@ -822,7 +856,7 @@ private struct PadWidgetView: View {
                 Text(initial)
                     .font(.system(size: 9, weight: .bold))
                     .tracking(1)
-                    .foregroundStyle(Paper.secondary(scheme))
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .frame(height: 10)
@@ -849,24 +883,20 @@ private struct PadWidgetView: View {
         ZStack(alignment: .bottomTrailing) {
             if let icon = day.tileIconName, day.inMonth {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(day.isMilestone
-                        ? Paper.milestone
-                        : Paper.fill(hex: day.tileColorHex, scheme: scheme)
-                            .opacity(0.88))
+                    .fill(Color.fill(hex: day.tileColorHex)
+                        .opacity(0.88))
                     .frame(width: 26, height: 26)
                     .overlay {
                         Image(systemName: icon)
-                            .font(.system(size: 12, weight: .light))
-                            .foregroundStyle(day.isMilestone
-                                ? Color.white
-                                : Paper.onFill(hex: day.tileColorHex))
+                            .font(TypeScale.icon(12))
+                            .foregroundStyle(Color.onFill(hex: day.tileColorHex))
                     }
                     .overlay {
                         if day.isToday {
                             RoundedRectangle(
                                 cornerRadius: 8, style: .continuous
                             )
-                            .strokeBorder(Paper.ink(scheme), lineWidth: 1.8)
+                            .strokeBorder(Color.ink, lineWidth: 1.8)
                             .frame(width: 26, height: 26)
                         }
                     }
@@ -877,13 +907,13 @@ private struct PadWidgetView: View {
                         Text("\(day.dayNumber)")
                             .font(.system(size: 8, weight: .bold))
                             .monospacedDigit()
-                            .foregroundStyle(Paper.secondary(scheme))
+                            .foregroundStyle(Color.secondaryText)
                             .lineLimit(1)
                             .frame(
                                 minWidth: 14, minHeight: 11,
                                 alignment: .center
                             )
-                            .background(Paper.top(scheme), in: Capsule())
+                            .background(Color.paperTop, in: Capsule())
                             .padding(.trailing, 1)
                             .padding(.bottom, 1)
                     }
@@ -891,16 +921,16 @@ private struct PadWidgetView: View {
                 Text("\(day.dayNumber)")
                     .font(.system(.subheadline, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(Paper.top(scheme))
+                    .foregroundStyle(Color.paperTop)
                     .frame(width: 26, height: 26)
-                    .background(Paper.ink(scheme), in: Circle())
+                    .background(Color.ink, in: Circle())
             } else {
                 Text("\(day.dayNumber)")
                     .font(.system(.subheadline))
                     .monospacedDigit()
                     .foregroundStyle(day.inMonth
-                        ? Paper.ink(scheme)
-                        : Paper.secondary(scheme).opacity(0.45))
+                        ? Color.ink
+                        : Color.secondaryText.opacity(0.45))
                     .frame(width: 26, height: 26)
             }
         }
@@ -922,13 +952,13 @@ private struct PadWidgetView: View {
         // the grid above never shifts and no gap opens up.
         VStack(spacing: 0) {
             Rectangle()
-                .fill(Paper.hairline(scheme))
+                .fill(Color.hairline)
                 .frame(height: 1)
             VStack(spacing: 5) {
                 if rows.isEmpty {
                     Text("Nothing upcoming")
                         .font(.system(.caption))
-                        .foregroundStyle(Paper.secondary(scheme))
+                        .foregroundStyle(Color.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 26)
                 } else {
@@ -954,9 +984,9 @@ struct FocusWidget: Widget {
             FocusWidgetView(entry: entry)
                 .containerBackground(for: .widget) {
                     ZStack {
-                        Paper.lampRoom
+                        Color.lampRoom
                         RadialGradient(
-                            colors: [Paper.lamp.opacity(0.32), .clear],
+                            colors: [Color.lamp.opacity(0.32), .clear],
                             center: .top, startRadius: 0, endRadius: 150
                         )
                     }
@@ -983,14 +1013,14 @@ private struct FocusWidgetView: View {
             Text("FOCUS")
                 .font(.system(size: 10, weight: .bold))
                 .tracking(2.4)
-                .foregroundStyle(Paper.lamp)
+                .foregroundStyle(Color.lamp)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .offset(x: 1.2)
             timerText
             Text(subtitle)
                 .font(.system(.caption, weight: .semibold))
-                .foregroundStyle(Paper.warmWhite.opacity(0.75))
+                .foregroundStyle(Color.warmWhite.opacity(0.75))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .multilineTextAlignment(.center)
@@ -1002,7 +1032,7 @@ private struct FocusWidgetView: View {
         .background {
             if isRunning {
                 RadialGradient(
-                    colors: [Paper.lamp.opacity(0.30), .clear],
+                    colors: [Color.lamp.opacity(0.30), .clear],
                     center: .center, startRadius: 0, endRadius: 110
                 )
                 .allowsHitTesting(false)
@@ -1027,9 +1057,9 @@ private struct FocusWidgetView: View {
                 Text("\(focus?.startMinutes ?? 25):00")
             }
         }
-        .font(Paper.didot(isRunning ? 44 : 38))
+        .font(TypeScale.display(isRunning ? 44 : 38))
         .monospacedDigit()
-        .foregroundStyle(Paper.warmWhite)
+        .foregroundStyle(Color.warmWhite)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         .multilineTextAlignment(.center)
@@ -1093,8 +1123,8 @@ private struct FocusWidgetView: View {
 
     private func circle(_ symbol: String, size: CGFloat) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.42, weight: .light))
-            .foregroundStyle(Paper.warmWhite)
+            .font(TypeScale.icon(size * 0.42))
+            .foregroundStyle(Color.warmWhite)
             .frame(width: size, height: size, alignment: .center)
             .background(Color.white.opacity(0.10), in: Circle())
             .overlay {
@@ -1154,7 +1184,7 @@ private struct LockWidgetView: View {
                 .monospacedDigit()
         }
         .gaugeStyle(.accessoryCircular)
-        .tint(Paper.ringGreen)
+        .tint(Color.ringGreen)
         .accessibilityLabel(DoneRing(snapshot: entry.live).accessibilityLabelText)
     }
 
@@ -1178,7 +1208,7 @@ private struct LockWidgetView: View {
                 )
             } else {
                 Image(systemName: "checkmark.circle")
-                    .font(.system(size: 16, weight: .light))
+                    .font(TypeScale.icon(16))
                     .frame(width: 26, height: 26, alignment: .center)
             }
             VStack(alignment: .leading, spacing: 1) {
@@ -1188,7 +1218,7 @@ private struct LockWidgetView: View {
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(subtitle)
-                    .font(.system(.caption, design: .monospaced))
+                    .font(TypeScale.monoText(.caption))
                     .monospacedDigit()
                     .opacity(0.65)
                     .lineLimit(1)
@@ -1202,7 +1232,7 @@ private struct LockWidgetView: View {
 
     private func lockCircle(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 11, weight: .light))
+            .font(TypeScale.icon(11))
             .frame(width: 26, height: 26, alignment: .center)
             .overlay {
                 Circle().strokeBorder(

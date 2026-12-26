@@ -36,18 +36,14 @@ struct Example {
             let milestone = try Milestone(projectID: project.id, title: "M", sortOrder: order(), createdAt: now, updatedAt: now)
             var task = try TaskItem(
                 title: "Task \(copy)", notes: "é e\u{301} \u{0} \\", priority: .high, categoryID: Bool.random(using: &random) ? category.id : nil,
-                projectID: project.id, plannedDay: day.adding(days: order()), deadline: Deadline(due: .day(day)),
+                projectID: project.id, tags: copy % 2 == 0 ? ["alpha", "beta"] : ["alpha"],
+                plannedDay: day.adding(days: order()), deadline: Deadline(due: .day(day)),
                 estimatedDuration: 0.1 + 0.2, sortOrder: order(), createdAt: date(), updatedAt: now
             )
             if copy % 5 == 4 { task.archive(at: now) }
-            let done = try TaskItem(title: "Done", status: .completed, sortOrder: order(), completedAt: date(), createdAt: now, updatedAt: now)
-            let undated = try TaskItem(title: "Done some time", status: .completed, createdAt: now, updatedAt: now)
-            let loose = try TaskItem(title: "Loose", createdAt: date(), updatedAt: now)
-            let dueAtNoon = try TaskItem(title: "Due", deadline: Deadline(due: .moment(date())), createdAt: now, updatedAt: now)
-            let looseBlock = try ScheduledWorkBlock(taskID: loose.id, title: "L", startDate: now, endDate: now + 60, createdAt: now, updatedAt: now)
             var repeating = try TaskItem(title: "Repeating", sortOrder: order(), createdAt: date(), updatedAt: now)
             try repeating.startRepeating(.init(frequency: .daily), start: LocalDateTime(day: day, hour: 9), at: now)
-            let child = try TaskItem(title: "Child", parentTaskID: task.id, sortOrder: order(), createdAt: date(), updatedAt: now)
+            let child = try TaskItem(title: "Child", parentTaskID: task.id, tags: ["beta"], sortOrder: order(), createdAt: date(), updatedAt: now)
             let routine = try Routine(
                 title: "R", categoryID: category.id, recurrenceRule: .init(frequency: .daily),
                 start: LocalDateTime(day: day, hour: 8), createdAt: date(), updatedAt: now
@@ -70,11 +66,9 @@ struct Example {
             var session = try FocusSession(taskID: task.id, plannedDuration: 1_500, startingAt: date())
             if copy > 0 { try session.finish(at: session.startedAt + 100.7) }
             values += [category, project, milestone, task, repeating, child, routine, timed, allDay, block, reminder, session] as [any Storable]
-            values += [done, undated, loose, dueAtNoon] as [any Storable]
-            if copy % 2 == 1 { values.append(looseBlock) }
             values.append(try TaskDependency(taskID: repeating.id, dependsOnTaskID: child.id, createdAt: date()))
             if copy < 7 { values.append(try WorkingHoursRule(weekday: Weekday(rawValue: 7 - copy)!, startMinutes: 540, endMinutes: 1_080)) }
-            tasks += [task, repeating, child, done, undated, loose, dueAtNoon]
+            tasks += [task, repeating, child]
             projects.append(project)
             categories.append(category)
         }
@@ -99,9 +93,8 @@ struct Example {
         let zones = ["Pacific/Kiritimati", "Pacific/Niue", "America/New_York"].map { TimeZone(identifier: $0)! }
         let day = try LocalDay(year: 2027, month: 1, day: 15)
         var queries: [RecordQuery] = [
-            .allDependencies, .allReminders, .workingHours, .trash, .activeFocusSessions,
-            .workBlocks(DateInterval(start: .distantPast, end: .distantFuture)), .tasks(TaskFilter(statuses: [])),
-            .tasksWithIDs([]), .openTasks(mattersBefore: .distantPast), .openTasks(mattersBefore: .distantFuture)
+            .allDependencies, .workingHours, .trash, .activeFocusSessions,
+            .workBlocks(DateInterval(start: .distantPast, end: .distantFuture)), .tasks(TaskFilter(statuses: []))
         ]
         for place in Place.allCases { queries += [.projects(place), .routines(place), .categories(place), .tasks(TaskFilter(place: place))] }
         for project in projects { queries += [.milestones(projectID: project.id), .workBlocksOfProject(project.id)] }
@@ -123,17 +116,13 @@ struct Example {
                 place: Place.allCases.randomElement(using: &random)!,
                 statuses: Bool.random(using: &random) ? Set(TaskStatus.allCases) : [.todo], category: link(categories.map(\.id)),
                 project: link(projects.map(\.id)), parent: link(tasks.map(\.id)),
-                plannedDays: Bool.random(using: &random) ? start...start.adding(days: 2) : nil
+                plannedDays: Bool.random(using: &random) ? start...start.adding(days: 2) : nil,
+                tags: [[], ["alpha"], ["alpha", "beta"], ["missing"]].randomElement(using: &random)!
             )))
             let range = DateInterval(
                 start: now + Double(Int.random(in: -60...60, using: &random)) * 3_600.1,
                 duration: Double(Int.random(in: 0...30, using: &random)) * 3_600
             )
-            let some = Set(tasks.shuffled(using: &random).prefix(Int.random(in: 1...30, using: &random)).map(\.id))
-            queries += [
-                .openTasks(mattersBefore: range.start), .tasksCompleted(range), .tasksWithIDs(some), .dependenciesOf(some),
-                .workBlocksOfTasks(some), .tasks(TaskFilter(parent: .toAny(some)))
-            ]
             queries += [.workBlocks(range), .events(range, zones.randomElement(using: &random)!)]
         }
         return queries

@@ -73,7 +73,7 @@ Built (stage 1; see notifications-design.md). Off until enabled in Settings, whe
 |---|---|---|---|
 | Manage areas (rename, color, icon, reorder, archive) | list editor | — | Built |
 | Manage projects (rename, area, color, archive) | list editor | — | Built |
-| New project progress | By tasks / By milestones / Manual | By tasks | Built |
+| New project progress | By tasks / Manual | By tasks | Built |
 
 ## 7. Data and backup
 

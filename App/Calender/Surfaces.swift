@@ -37,7 +37,7 @@ struct EmptyStateView: View {
             if let actionTitle, let action {
                 Button(action: action) {
                     Text(actionTitle)
-                        .font(TypeScale.body.weight(.semibold))
+                        .font(TypeScale.bodySemibold)
                         .foregroundStyle(Color.page)
                         .padding(.horizontal, Spacing.xl)
                         .frame(minHeight: 44)
@@ -114,6 +114,8 @@ struct SurfaceSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    /// The one tag Search is filtered to, canonical, or nil for all.
+    @State private var selectedTag: String?
     @State private var selectedProject: Project?
     /// Rows with an unarchive/restore in flight, so a second tap
     /// cannot act on a row that is already leaving.
@@ -201,12 +203,24 @@ struct SurfaceSheet: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The query without a leading `+`, for matching tags as typed.
+    private var tagNeedle: String {
+        trimmedQuery.hasPrefix("+") ? String(trimmedQuery.dropFirst()) : trimmedQuery
+    }
+
+    private func matchesQuery(title: String, notes: String, tags: [String] = []) -> Bool {
+        trimmedQuery.isEmpty
+            || title.localizedCaseInsensitiveContains(trimmedQuery)
+            || notes.localizedCaseInsensitiveContains(trimmedQuery)
+            || (!tagNeedle.isEmpty && tags.contains { $0.localizedCaseInsensitiveContains(tagNeedle) })
+    }
+
     private var matchingTasks: [TaskRow] {
-        guard !trimmedQuery.isEmpty else { return [] }
+        guard !trimmedQuery.isEmpty || selectedTag != nil else { return [] }
         return model.allTasks
-            .filter {
-                $0.task.title.localizedCaseInsensitiveContains(trimmedQuery)
-                    || $0.task.notes.localizedCaseInsensitiveContains(trimmedQuery)
+            .filter { row in
+                matchesQuery(title: row.task.title, notes: row.task.notes, tags: row.task.tags)
+                    && (selectedTag == nil || row.task.tags.contains(selectedTag!))
             }
             .sorted {
                 if $0.task.isCompleted != $1.task.isCompleted {
@@ -217,7 +231,7 @@ struct SurfaceSheet: View {
     }
 
     private var matchingProjects: [Project] {
-        guard !trimmedQuery.isEmpty else { return [] }
+        guard !trimmedQuery.isEmpty, selectedTag == nil else { return [] }
         return model.projects.filter {
             $0.title.localizedCaseInsensitiveContains(trimmedQuery)
                 || $0.summary.localizedCaseInsensitiveContains(trimmedQuery)
@@ -225,22 +239,22 @@ struct SurfaceSheet: View {
     }
 
     private var matchingAreas: [Domain.Category] {
-        guard !trimmedQuery.isEmpty else { return [] }
+        guard !trimmedQuery.isEmpty, selectedTag == nil else { return [] }
         return model.categories.filter {
             $0.name.localizedCaseInsensitiveContains(trimmedQuery)
         }
     }
 
     private var matchingArchivedTasks: [TaskItem] {
-        guard !trimmedQuery.isEmpty else { return [] }
-        return model.archivedTasks.filter {
-            $0.title.localizedCaseInsensitiveContains(trimmedQuery)
-                || $0.notes.localizedCaseInsensitiveContains(trimmedQuery)
+        guard !trimmedQuery.isEmpty || selectedTag != nil else { return [] }
+        return model.archivedTasks.filter { task in
+            matchesQuery(title: task.title, notes: task.notes, tags: task.tags)
+                && (selectedTag == nil || task.tags.contains(selectedTag!))
         }
     }
 
     private var matchingArchivedProjects: [Project] {
-        guard !trimmedQuery.isEmpty else { return [] }
+        guard !trimmedQuery.isEmpty, selectedTag == nil else { return [] }
         return model.archivedProjects.filter {
             $0.title.localizedCaseInsensitiveContains(trimmedQuery)
                 || $0.summary.localizedCaseInsensitiveContains(trimmedQuery)
@@ -252,15 +266,67 @@ struct SurfaceSheet: View {
     /// Trashed items are loaded for the Trash surface but are not
     /// searched; the empty state says so instead of implying nothing
     /// exists.
+    /// One chip per tag in use, plus All. Tapping the chosen tag again
+    /// clears it. Hidden entirely when no task is tagged.
+    @ViewBuilder
+    private var tagFilterRow: some View {
+        if !model.allTags.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    tagChip(nil, label: "All")
+                    ForEach(model.allTags, id: \.self) { tag in
+                        tagChip(tag, label: "+\(tag)")
+                    }
+                }
+                .padding(.horizontal, Spacing.screenInset)
+                .padding(.vertical, 8)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func tagChip(_ tag: String?, label: String) -> some View {
+        let isSelected = selectedTag == tag
+        return Button {
+            selectedTag = isSelected && tag != nil ? nil : tag
+        } label: {
+            Text(label)
+                .font(TypeScale.captionSemibold)
+                .foregroundStyle(isSelected ? Color.page : Color.ink)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
+                .background(isSelected ? Color.ink : Color.card, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(Color.hairline, lineWidth: 1)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier(tag.map { "search-tag-\($0)" } ?? "search-tag-all")
+        .accessibilityLabel(tag.map { "Filter to tasks tagged \($0)" } ?? "Show tasks with any tag")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
     @ViewBuilder
     private var searchContent: some View {
+        VStack(spacing: 0) {
+            tagFilterRow
+            searchResults
+        }
+        .searchable(text: $query, prompt: "Tasks, projects, areas, +tags")
+        .autocorrectionDisabled()
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
         Group {
-            if trimmedQuery.isEmpty {
+            if trimmedQuery.isEmpty && selectedTag == nil {
                 EmptyStateView(
                     systemImage: Surface.search.symbol,
                     headline: "Search everything",
-                    subtitle: "Tasks, projects and areas, by title or notes, "
-                        + "including the archive. Deleted items are not "
+                    subtitle: "Tasks, projects and areas, by title, notes or "
+                        + "+tag, including the archive. Deleted items are not "
                         + "searched; they are in Trash."
                 )
             } else if matchingTasks.isEmpty && matchingProjects.isEmpty
@@ -349,8 +415,6 @@ struct SurfaceSheet: View {
                 .scrollContentBackground(.hidden)
             }
         }
-        .searchable(text: $query, prompt: "Tasks, projects, areas")
-        .autocorrectionDisabled()
     }
 
     // MARK: Inbox
@@ -540,9 +604,9 @@ struct SurfaceSheet: View {
     }
 
     /// The deleted items themselves (the entry's roots), by their
-    /// real titles. A root the model does not load — a milestone or
-    /// work block deleted on its own, which the UI never does — is
-    /// named by kind rather than invented.
+    /// real titles. A root the model does not load — a work block
+    /// deleted on its own, which the UI never does — is named by
+    /// kind rather than invented.
     private func trashTitle(_ entry: TrashEntry) -> String {
         let titles = entry.roots
             .sorted { ($0.kind.rawValue, $0.id.uuidString) < ($1.kind.rawValue, $1.id.uuidString) }
@@ -560,7 +624,6 @@ struct SurfaceSheet: View {
                 case .routine:
                     model.trashedRoutines.first { $0.id == root.id }?.title
                         ?? "Deleted routine"
-                case .milestone: "Deleted milestone"
                 case .workBlock: "Deleted work block"
                 default: "Deleted item"
                 }
@@ -673,14 +736,17 @@ struct SurfaceSheet: View {
                 ?? "Added " + task.createdAt.formatted(
                     date: .abbreviated, time: .omitted
                 )
+        let detailWithTags = task.tags.isEmpty
+            ? detail
+            : detail + " · " + task.tags.map { "+\($0)" }.joined(separator: " ")
         if task.isCompleted {
-            simpleRow(title: task.title, dotHex: area?.colorHex, detail: detail)
+            simpleRow(title: task.title, dotHex: area?.colorHex, detail: detailWithTags)
                 .opacity(0.65)
         } else {
             Button {
                 onSelectArea(area?.id)
             } label: {
-                simpleRow(title: task.title, dotHex: area?.colorHex, detail: detail)
+                simpleRow(title: task.title, dotHex: area?.colorHex, detail: detailWithTags)
             }
             .buttonStyle(.plain)
         }
@@ -720,7 +786,7 @@ struct SurfaceSheet: View {
     private func simpleRow(title: String, dotHex: String?, detail: String) -> some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(dotHex.map(Color.fill(hex:)) ?? Color.hairlineStrong)
+                .fill(dotHex.map { Color.fill(hex: $0) } ?? Color.hairlineStrong)
                 .frame(width: 9, height: 9)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

@@ -110,7 +110,6 @@ final class AppModel {
     private var dataDirectory: URL?
     private var backupDirectory: URL?
     private var listening: Task<Void, Never>?
-    private var isAddingCaptures = false
     private var now: Moment { Moment(Date(), in: .current) }
 
     /// Today where the user is.
@@ -212,7 +211,7 @@ final class AppModel {
         }
     }
 
-    func refresh() async {
+    private func refresh() async {
         guard let store else { return }
         await reportingProblems { try await read(store) }
     }
@@ -605,15 +604,31 @@ final class AppModel {
         allTasks.filter { $0.task.projectID == projectID }
     }
 
-    func milestones(inProject projectID: UUID) -> [Milestone] {
-        milestones.filter { $0.projectID == projectID }
+    /// Every tag on a current or archived task, alphabetically. Tags have
+    /// no records of their own, so this is derived, never stored: a tag
+    /// nobody carries is simply not here.
+    var allTags: [String] {
+        Set(allTasks.flatMap(\.task.tags) + archivedTasks.flatMap(\.tags)).sorted()
+    }
+
+    /// Current tasks carrying `tag` (typed with or without its `+`).
+    func tasks(tagged raw: String) -> [TaskRow] {
+        guard let tag = TaskItem.normalizedTag(raw) else { return [] }
+        return allTasks.filter { $0.task.tags.contains(tag) }
     }
 
     func progress(of project: Project) -> Double {
-        ProjectProgressCalculator.progress(
+        // Milestones are not shown in the UI, so a project still set
+        // to milestone-based progress counts by tasks instead. The
+        // stored records and setting are left untouched.
+        var project = project
+        if project.progressMethod == .milestoneBased {
+            project.progressMethod = .taskCount
+        }
+        return ProjectProgressCalculator.progress(
             for: project,
             tasks: allTasks.map(\.task),
-            milestones: milestones
+            milestones: []
         )
     }
 
@@ -629,10 +644,12 @@ final class AppModel {
     /// What would be saved. `#Project` and `@Area` resolve against the real
     /// projects and areas; an unknown name is kept in the entry so the sheet
     /// can warn about it, and is put back into the title when saving (it is
-    /// never created silently).
+    /// never created silently). `+tag` needs no existing record and is
+    /// never unknown. `tags` are tags the entry starts with (a capture
+    /// sheet's tag picker, later); typed ones are added to them.
     func understood(
         _ text: String, plannedToday: Bool, projectID: UUID? = nil, categoryID: UUID? = nil,
-        plannedDay: LocalDay? = nil, ignoring: [String] = []
+        plannedDay: LocalDay? = nil, ignoring: [String] = [], tags: [String] = []
     ) -> TypedEntry {
         let monthFirst = DateFormatter.dateFormat(fromTemplate: "dM", options: 0, locale: .current)?.hasPrefix("M") ?? false
         // Settings → Default area fills in only when the entry was not
@@ -645,7 +662,8 @@ final class AppModel {
             },
             // An explicit day (Calendar's add-on-day) wins over plannedToday;
             // a day typed in the entry still wins over both, inside the parser.
-            day: plannedDay ?? (plannedToday ? now.today : nil)
+            day: plannedDay ?? (plannedToday ? now.today : nil),
+            tags: tags
         )
         return EntryParser(
             projects: projects, categories: categories, dayComesFirst: !monthFirst,
@@ -696,9 +714,18 @@ final class AppModel {
     /// - Returns: The created task's ID, or nil if it was not saved.
     ///   Capture's Repeat button needs the ID to apply the chosen
     ///   repetition to exactly the task it just saved.
-    func add(_ entry: TypedEntry) async -> UUID? {
+    /// - Parameter tags: Extra tags beyond the entry's own `+tag`s, for a
+    ///   capture sheet that picks tags without typing them. Validated
+    ///   before anything is saved, so a bad tag saves nothing.
+    func add(_ entry: TypedEntry, tags: [String] = []) async -> UUID? {
         guard let store else { return nil }
         var entry = entry
+        do {
+            entry.addTags(try TaskItem.normalizedTags(tags))
+        } catch {
+            problem = "That tag cannot be used. Tags look like +errands: a letter, then letters, numbers, - or _."
+            return nil
+        }
         // Unknown names go back into the title; nothing is created silently.
         for index in entry.parts.indices.reversed() {
             switch entry.parts[index].value {
@@ -737,6 +764,137 @@ final class AppModel {
         return isSaved ? created : nil
     }
 
+    /// The Event|Task sheet's task: every field chosen explicitly,
+    /// nothing parsed out of the title except `+tag`s (the sheet
+    /// strips those before calling). A chosen time books a work
+    /// block for the task, exactly as a typed scheduled time does;
+    /// a chosen day without a time is the planned day. Both records
+    /// are built and validated before either is saved, so a bad
+    /// tag or range saves nothing. Returns the task's ID, or nil
+    /// with `problem` set; if only the block fails, the task is
+    /// saved and the problem says so, so saving again must not
+    /// create a second task (the sheet keeps the ID).
+    func addTask(
+        title: String, notes: String, projectID: UUID?,
+        categoryID: UUID?, tags: [String], plannedDay: LocalDay?,
+        scheduledStart: Date?, durationMinutes: Int
+    ) async -> UUID? {
+        guard let store else { return nil }
+        let task: TaskItem
+        let block: ScheduledWorkBlock?
+        do {
+            task = try TaskItem(
+                title: title, notes: notes, categoryID: categoryID,
+                projectID: projectID, tags: tags,
+                plannedDay: scheduledStart == nil ? plannedDay : nil,
+                estimatedDuration: scheduledStart == nil
+                    ? nil : TimeInterval(max(1, durationMinutes) * 60),
+                createdAt: now.date, updatedAt: now.date
+            )
+            block = try scheduledStart.map { start in
+                try ScheduledWorkBlock(
+                    taskID: task.id, projectID: projectID,
+                    title: task.title, startDate: start,
+                    endDate: start + TimeInterval(max(1, durationMinutes) * 60),
+                    createdAt: now.date, updatedAt: now.date
+                )
+            }
+        } catch {
+            problem = Self.text(for: error)
+            return nil
+        }
+        var created: UUID?
+        let isSaved = await reportingProblems {
+            try await PlanningActions(store).create(task, at: now)
+            created = task.id
+        }
+        guard isSaved, let created else { return nil }
+        if let block {
+            await reportingProblems {
+                do {
+                    try await PlanningActions(store).create(block, at: now)
+                } catch {
+                    problem = "The task was saved, but its time could "
+                        + "not be booked: \(Self.text(for: error))"
+                    throw error
+                }
+            }
+        }
+        return created
+    }
+
+    /// The Event|Task sheet's event. An event created here is a
+    /// manual work block — the core record that carries a project
+    /// and a start/end (all-day is a midnight-to-midnight span).
+    /// External event snapshots are never fabricated: they belong
+    /// to Apple/Google and arrive read-only. Returns false with
+    /// `problem` set when nothing was saved.
+    func addEvent(
+        title: String, projectID: UUID?, start: Date, end: Date
+    ) async -> Bool {
+        guard let store else { return false }
+        return await reportingProblems {
+            let block = try ScheduledWorkBlock(
+                projectID: projectID, title: title,
+                startDate: start, endDate: end,
+                createdAt: now.date, updatedAt: now.date
+            )
+            try await PlanningActions(store).create(block, at: now)
+        }
+    }
+
+    /// Events of one project the user created here (work blocks
+    /// with no task of their own), soonest first. A task's booked
+    /// block is not listed again as an event.
+    func events(inProject projectID: UUID) -> [ScheduledWorkBlock] {
+        workBlocks
+            .filter { $0.projectID == projectID && $0.taskID == nil }
+            .sorted { $0.startDate < $1.startDate }
+    }
+
+    /// Swipe-right on an event in the day summary: the whole span
+    /// moves one day later, keeping its times (and its all-day
+    /// shape). Undoable, like a task reschedule.
+    func moveEventToTomorrow(_ block: ScheduledWorkBlock) async {
+        guard let store else { return }
+        await reportingProblems {
+            let entry = try await PlanningActions(store).edit(
+                ScheduledWorkBlock.self, [block.id],
+                action: "workBlockMoved", at: now
+            ) {
+                // Calendar days, not 24 hours, so an all-day span
+                // stays midnight-to-midnight across a DST change.
+                $0.startDate = Calendar.current.date(
+                    byAdding: .day, value: 1, to: $0.startDate
+                ) ?? $0.startDate
+                $0.endDate = Calendar.current.date(
+                    byAdding: .day, value: 1, to: $0.endDate
+                ) ?? $0.endDate
+            }
+            offerUndo(
+                entry,
+                message: "\u{201C}\(block.title)\u{201D} moved to tomorrow"
+            )
+        }
+    }
+
+    /// Long swipe-right on an event: to Trash, with Undo. Only
+    /// blocks created here can go; external events are read-only.
+    func trashEvent(_ block: ScheduledWorkBlock) async {
+        guard let store else { return }
+        await reportingProblems {
+            let entry = try await PlanningActions(store).trash(
+                [block.recordID], keepDays: AppSettings.trashKeepDays,
+                at: now
+            )
+            offerUndo(
+                entry,
+                message: "Deleted \u{201C}\(block.title)\u{201D} to Trash",
+                feedback: .warning
+            )
+        }
+    }
+
     /// Tasks queued outside the app — Add Task shortcut, share
     /// sheet — created through the same parser as typed capture,
     /// so @Area/#Project/dates mean the same thing and creation
@@ -744,15 +902,12 @@ final class AppModel {
     /// no title (only "@Life", say) is dropped with a problem
     /// shown, never saved as an empty task; a save that fails
     /// keeps its capture and the rest queued for the next drain.
-    /// A capture leaves the queue only after its task is saved.
     func drainPendingCaptures() async {
         guard state == .ready, store != nil else { return }
-        // Two at once would add the same capture twice.
-        guard !isAddingCaptures else { return }
-        isAddingCaptures = true
-        defer { isAddingCaptures = false }
-        // Read again each time: another can arrive while one is saved.
-        while let capture = PendingCapture.loadQueue().first {
+        let queue = PendingCapture.loadQueue()
+        guard !queue.isEmpty else { return }
+        PendingCapture.saveQueue([])
+        for (index, capture) in queue.enumerated() {
             let plannedDay = capture.plannedDay.flatMap { text -> LocalDay? in
                 let parts = text.split(separator: "-").map { Int($0) }
                 guard parts.count == 3, let year = parts[0],
@@ -766,16 +921,16 @@ final class AppModel {
             let entry = understood(
                 entryText, plannedToday: false, plannedDay: plannedDay
             )
-            if entry.title.trimmingCharacters(
+            guard !entry.title.trimmingCharacters(
                 in: .whitespacesAndNewlines
-            ).isEmpty {
+            ).isEmpty else {
                 problem = "A shared task had no title, so it was not added."
-            } else if await add(entry) == nil {
+                continue
+            }
+            if await add(entry) == nil {
+                PendingCapture.saveQueue(Array(queue[index...]))
                 return
             }
-            // Only now. If the app ends just before this, the task is
-            // there twice, which is better than not at all.
-            PendingCapture.remove(capture.id)
         }
     }
 
@@ -934,6 +1089,9 @@ final class AppModel {
         var deadline: Deadline?
         var estimatedDuration: TimeInterval?
         var priority: Priority
+        /// Canonical or as typed (`+errands`); normalized on save, and a
+        /// tag that cannot be one refuses the whole save.
+        var tags: [String] = []
     }
 
     /// Saves the editor. Returns a readable problem, or nil. The
@@ -946,9 +1104,11 @@ final class AppModel {
         guard let store else { return "Your data is not open." }
         let title = edits.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return "A title is needed. Nothing was changed." }
-        // Moving a subtask to a project would take it from its parent.
-        guard task.parentTaskID == nil || edits.projectID == task.projectID else {
-            return "A subtask stays in its parent's project. Nothing was changed."
+        let tags: [String]
+        do {
+            tags = try TaskItem.normalizedTags(edits.tags)
+        } catch {
+            return "That tag cannot be used. Tags look like +errands: a letter, then letters, numbers, - or _. Nothing was changed."
         }
         do {
             let actions = PlanningActions(store)
@@ -962,6 +1122,7 @@ final class AppModel {
                 item.deadline = edits.deadline
                 item.estimatedDuration = edits.estimatedDuration
                 item.priority = edits.priority
+                item.tags = tags
             }
             if edits.projectID != task.projectID {
                 try await actions.move([task.id], toProject: edits.projectID, at: now)
@@ -974,7 +1135,7 @@ final class AppModel {
 
     /// Adds a subtask under `parent`, inheriting its area; the core
     /// files it in the parent's project. Returns a problem, or nil.
-    func addSubtask(to parent: TaskItem, title: String) async -> String? {
+    func addSubtask(to parent: TaskItem, title: String, tags: [String] = []) async -> String? {
         guard let store else { return "Your data is not open." }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "A title is needed." }
@@ -983,6 +1144,7 @@ final class AppModel {
                 title: trimmed,
                 categoryID: parent.categoryID,
                 parentTaskID: parent.id,
+                tags: tags,
                 createdAt: now.date, updatedAt: now.date
             )
             try await PlanningActions(store).create(subtask, at: now)
@@ -1006,7 +1168,6 @@ final class AppModel {
     struct HistorySnapshot {
         var entries: [HistoryEntry] = []
         var undoStates: [UUID: UndoState] = [:]
-        var toggles = HistoryToggles([])
     }
 
     func loadHistory(limit: Int = 120) async -> HistorySnapshot {
@@ -1017,9 +1178,7 @@ final class AppModel {
             for entry in entries {
                 states[entry.id] = try await store.undoState(of: entry.id)
             }
-            return HistorySnapshot(
-                entries: entries, undoStates: states, toggles: HistoryToggles(entries)
-            )
+            return HistorySnapshot(entries: entries, undoStates: states)
         } catch {
             problem = Self.text(for: error)
             return HistorySnapshot()
@@ -1237,9 +1396,9 @@ final class AppModel {
     /// Moves only this occurrence to the day after today, whatever day it
     /// was on, keeping its time of day.
     func moveOccurrenceToTomorrow(
-        _ row: CalendarOccurrence, day: LocalDay? = nil, undoMessage: String? = nil
+        _ row: CalendarOccurrence, undoMessage: String? = nil
     ) async -> OccurrenceOutcome {
-        await move(row, to: day ?? todayDay.adding(days: 1), undoMessage: undoMessage)
+        await move(row, to: todayDay.adding(days: 1), undoMessage: undoMessage)
     }
 
     /// Moves only this occurrence to `day`, keeping its time of day. The
@@ -1276,16 +1435,8 @@ final class AppModel {
                 schedule = nil
             }
             let floor = max(row.originalDay, todayDay)
-            guard let next = occurrenceRows
-                .filter({
-                    $0.owner == row.owner && $0.originalDay >= floor
-                        && !$0.isCompleted
-                })
-                .min(by: { $0.originalDay < $1.originalDay }),
-                // The rule that this occurrence comes from; today's may
-                // be an earlier one.
-                let plan = schedule?.version(on: next.originalDay)?.plan
-            else {
+            guard let plan = schedule?.version(on: floor)?.plan
+                    ?? schedule?.versions.last?.plan else {
                 throw SeriesError.nothingAhead
             }
             var rule = plan.rule
@@ -1310,16 +1461,18 @@ final class AppModel {
             if case .onDay(let end) = rule.end {
                 rule.end = .onDay(end.adding(days: 1))
             }
-            let shiftedRule = rule
+            guard let next = occurrenceRows
+                .filter({
+                    $0.owner == row.owner && $0.originalDay >= floor
+                        && !$0.isCompleted
+                })
+                .min(by: { $0.originalDay < $1.originalDay }) else {
+                throw SeriesError.nothingAhead
+            }
             let start = LocalDateTime(next.originalDate, in: .current)
                 .on(next.originalDay.adding(days: 1))
             let effectiveFrom = next.originalDay
             let today = todayDay
-            if let planned = schedule?.plannedChange(
-                onOrAfter: effectiveFrom, today: today
-            ), !(await confirm(Self.replacing(planned, of: row.title))) {
-                return .cancelled
-            }
             let date = now.date
             let actions = PlanningActions(store)
             switch row.owner.kind {
@@ -1329,7 +1482,7 @@ final class AppModel {
                     action: "seriesShiftedOneDayLater", at: now
                 ) {
                     try $0.changeSchedule(
-                        to: shiftedRule, start: start, effectiveFrom: effectiveFrom,
+                        to: rule, start: start, effectiveFrom: effectiveFrom,
                         today: today, replacingUpcoming: true, at: date
                     )
                 }
@@ -1339,7 +1492,7 @@ final class AppModel {
                     action: "seriesShiftedOneDayLater", at: now
                 ) {
                     try $0.changeSchedule(
-                        to: shiftedRule, start: start, effectiveFrom: effectiveFrom,
+                        to: rule, start: start, effectiveFrom: effectiveFrom,
                         today: today, replacingUpcoming: true, at: date
                     )
                 }
@@ -1350,17 +1503,6 @@ final class AppModel {
         } catch {
             return .failed(Self.text(for: error))
         }
-    }
-
-    private static func replacing(_ planned: ScheduleVersion, of title: String) -> Question {
-        let day = planned.effectiveFrom.shortText
-        return Question(
-            title: "Replace what is planned?",
-            message: planned.plan == nil
-                ? "“\(title)” is set to end on \(day). Shifting the series removes that end, so it goes on."
-                : "“\(title)” already has a change planned from \(day). Shifting the series replaces that change.",
-            confirmTitle: "Shift and Replace"
-        )
     }
 
     // MARK: Questions, and where messages show
@@ -1393,7 +1535,7 @@ final class AppModel {
         feedbackHosts.removeAll { $0 == id }
     }
 
-    // MARK: Projects, areas, milestones
+    // MARK: Projects and areas
 
     func createProject(title: String, categoryID: UUID?, colorHex: String) async -> Bool {
         guard let store else { return false }
@@ -1416,31 +1558,6 @@ final class AppModel {
                 createdAt: now.date, updatedAt: now.date
             )
             try await PlanningActions(store).create(category, at: now)
-        }
-    }
-
-    func createMilestone(projectID: UUID, title: String, targetDay: LocalDay?) async -> Bool {
-        guard let store else { return false }
-        return await reportingProblems {
-            let milestone = try Milestone(
-                projectID: projectID, title: title, targetDay: targetDay,
-                sortOrder: milestones(inProject: projectID).count,
-                createdAt: now.date, updatedAt: now.date
-            )
-            try await PlanningActions(store).create(milestone, at: now)
-        }
-    }
-
-    func setMilestoneCompleted(_ milestone: Milestone, _ isCompleted: Bool) async {
-        guard let store else { return }
-        let date = now.date
-        await reportingProblems {
-            try await PlanningActions(store).edit(
-                Milestone.self, [milestone.id],
-                action: isCompleted ? "milestoneCompleted" : "milestoneReopened", at: now
-            ) { item in
-                if isCompleted { item.complete(at: date) } else { item.reopen(at: date) }
-            }
         }
     }
 
@@ -1808,7 +1925,7 @@ final class AppModel {
         }
     }
 
-    /// Deletes a project to Trash, with its tasks and milestones.
+    /// Deletes a project to Trash, with its tasks.
     func trashProject(_ project: Project) async {
         guard let store else { return }
         await reportingProblems {
@@ -1870,14 +1987,14 @@ final class AppModel {
     /// the title does not change either.
     func updateRoutine(
         _ routine: Routine, title: String, notes: String,
-        categoryID: UUID?, durationMinutes: Int, draft: RepetitionDraft?
+        categoryID: UUID?, durationMinutes: Int, draft: RepetitionDraft
     ) async -> String? {
         guard let store else { return "Your data is not open." }
-        let rule = draft?.rule
-        let start = draft?.startDateTime
+        let rule = draft.rule
+        let start = draft.startDateTime
         let today = todayDay
         let date = now.date
-        let startsNewSeries = draft?.startsNewSeries ?? false
+        let startsNewSeries = draft.startsNewSeries
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let duration: TimeInterval? = durationMinutes > 0
             ? TimeInterval(durationMinutes * 60) : nil
@@ -1889,8 +2006,6 @@ final class AppModel {
                 item.notes = notes
                 item.categoryID = categoryID
                 item.estimatedDuration = duration
-                // Nil: only the details changed, so the days stay.
-                guard let rule, let start else { return }
                 if startsNewSeries {
                     try item.startNewSeries(
                         with: rule, start: start, today: today,
@@ -2071,26 +2186,20 @@ final class AppModel {
     /// not offered: the core has no replace import, and deleting
     /// everything first would lose the data if the file then
     /// failed. Returns what happened, or a problem.
-    func importData(_ data: Data) async -> ImportOutcome {
-        guard let store else { return .failed("Your data is not open.") }
+    func importData(_ data: Data) async -> String {
+        guard let store else { return "Your data is not open." }
         do {
             let entry = try await store.importRecords(from: data, at: now.date)
             if let entry {
                 offerUndo(entry, message: "Imported data", feedback: .success)
-                return .done("Imported. Undo is offered for a few seconds; "
-                    + "records that were already here unchanged were skipped.")
+                return "Imported. Undo is offered for a few seconds; "
+                    + "records that were already here unchanged were skipped."
             }
-            return .done("Nothing new to import: everything in that file is "
-                + "already here, unchanged.")
+            return "Nothing new to import: everything in that file is "
+                + "already here, unchanged."
         } catch {
-            return .failed(Self.text(for: error))
+            return Self.text(for: error)
         }
-    }
-
-    enum ImportOutcome: Equatable {
-        case done(String)
-        /// Nothing was imported.
-        case failed(String)
     }
 
     enum ImportProblem: Error {
@@ -2194,7 +2303,7 @@ final class AppModel {
         case .task: "Tasks"
         case .dependency: "Dependencies"
         case .project: "Projects"
-        case .milestone: "Milestones"
+        case .milestone: "Project items"
         case .routine: "Routines"
         case .workBlock: "Work blocks"
         case .event: "Events"
@@ -2234,21 +2343,24 @@ final class AppModel {
         // pool is left writing to a deleted database.
         store = nil
         backups = nil
-        let isDataGone = FolderContents.remove(in: dataDirectory)
-        let areBackupsGone = FolderContents.remove(in: backupDirectory)
-        removeExportFile()
-        let isExportGone = !FileManager.default.fileExists(atPath: Self.exportURL.path)
-        // Tasks and taps that still wait to be applied are data too:
-        // opening would add them to the empty database.
-        PendingCapture.saveQueue([])
-        PendingNotificationAction.saveQueue([])
-        FocusSharedStore.saveCommands([])
-        if isDataGone {
-            UserDefaults.standard.removeObject(forKey: "seededBuiltInAreas")
-            UserDefaults.standard.removeObject(
-                forKey: AppSettings.defaultAreaIDKey
-            )
+        do {
+            for directory in [dataDirectory, backupDirectory] {
+                let files = try FileManager.default.contentsOfDirectory(
+                    at: directory, includingPropertiesForKeys: nil
+                )
+                for file in files {
+                    try FileManager.default.removeItem(at: file)
+                }
+            }
+            removeExportFile()
+        } catch {
+            // Whatever was removed stays removed; reopen below
+            // shows the true state instead of guessing.
         }
+        UserDefaults.standard.removeObject(forKey: "seededBuiltInAreas")
+        UserDefaults.standard.removeObject(
+            forKey: AppSettings.defaultAreaIDKey
+        )
         backupList = []
         newestBackup = nil
         backupStatus = nil
@@ -2258,18 +2370,6 @@ final class AppModel {
         syncWriteBack(force: true)
         refreshNotifications()
         refreshLiveActivity()
-        guard isDataGone, areBackupsGone, isExportGone else {
-            let left = [
-                isDataGone ? nil : "your data",
-                areBackupsGone ? nil : "your backups",
-                isExportGone ? nil : "the export file"
-            ].compactMap { $0 }.formatted(.list(type: .and))
-            let text = "Not everything was deleted. Some of \(left) is still on this iPhone. Try Delete All Data again."
-            // Opening again closed the Settings sheet, so the rooms
-            // have to say it.
-            problem = text
-            return text
-        }
         if case .failed(let message) = state {
             return "Your data was deleted, but the fresh database "
                 + "could not be opened: \(message)"
@@ -2343,6 +2443,7 @@ final class AppModel {
     private static func text(for error: DomainError) -> String {
         switch error {
         case .emptyTitle: "A title is needed."
+        case .invalidTag: "That tag cannot be used. Tags look like +errands: a letter, then letters, numbers, - or _."
         case .selfDependency: "A task cannot wait for itself."
         case .duplicateDependency: "That link already exists."
         case .dependencyCycle: "That would make a circle: each task waiting for the next, and none able to start. The link was not added."

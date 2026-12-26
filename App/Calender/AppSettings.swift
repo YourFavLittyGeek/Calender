@@ -278,9 +278,12 @@ enum AppSettings {
     }
 
     static var projectProgressMethod: ProjectProgressMethod {
-        ProjectProgressMethod(
+        let method = ProjectProgressMethod(
             rawValue: string(projectProgressMethodKey, default: ProjectProgressMethod.taskCount.rawValue)
         ) ?? .taskCount
+        // Milestones are no longer shown in the UI; a stored
+        // milestone-based choice counts progress by tasks instead.
+        return method == .milestoneBased ? .taskCount : method
     }
 
     /// Days deleted items stay in Trash. Nil = never delete.
@@ -473,7 +476,7 @@ extension ProjectProgressMethod {
     var settingsTitle: String {
         switch self {
         case .taskCount: "By tasks"
-        case .milestoneBased: "By milestones"
+        case .milestoneBased: "By tasks"
         case .manual: "Manual"
         case .priorityWeighted: "By priority"
         case .durationWeighted: "By duration"

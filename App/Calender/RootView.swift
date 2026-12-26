@@ -6,7 +6,7 @@ enum Room: String, CaseIterable, Identifiable {
     var id: Self { self }
     var symbol: String {
         switch self {
-        case .areas: "square.stack.3d.up"
+        case .areas: Glyph.rooms
         case .today: "sun.max"
         case .calendar: "calendar"
         }
@@ -329,8 +329,8 @@ struct RootView: View {
         Button {
             showsMenu = true
         } label: {
-            Image(systemName: "gearshape")
-                .font(TypeScale.icon(17))
+            Image(systemName: Glyph.settings)
+                .font(TypeScale.icon(.row))
                 .foregroundStyle(Color.page)
                 .frame(width: 38, height: 38)
                 .background(Color.ink, in: Circle())
@@ -405,7 +405,7 @@ struct RootView: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.symbol)
-                            .font(TypeScale.icon(20))
+                            .font(TypeScale.icon(.tab))
                         Text(item.rawValue)
                             // Constant weight: changing it on selection
                             // resized the label during the slide.
@@ -505,7 +505,7 @@ private struct MenuSheet: View {
 
                     VStack(spacing: 0) {
                         menuRow(
-                            title: "Settings", systemImage: "gearshape",
+                            title: "Settings", systemImage: Glyph.settings,
                             tint: Color.secondaryText, count: nil,
                             identifier: "Settings", action: onSettings
                         )
@@ -585,7 +585,7 @@ private struct MenuSheet: View {
                         .monospacedDigit()
                 }
                 Image(systemName: "chevron.right")
-                    .font(TypeScale.caption.weight(.semibold))
+                    .font(TypeScale.captionSemibold)
                     .foregroundStyle(Color.secondaryText)
                     .accessibilityHidden(true)
             }
@@ -631,17 +631,17 @@ struct UndoToastView: View {
         VStack(spacing: 0) {
             HStack(spacing: Spacing.m) {
                 Text(offer.message)
-                    .font(TypeScale.callout.weight(.medium))
+                    .font(TypeScale.calloutMedium)
                     .foregroundStyle(Color.ink)
                     .lineLimit(2)
                 Spacer(minLength: 0)
                 Button("Undo", action: undo)
-                    .font(TypeScale.callout.weight(.semibold))
+                    .font(TypeScale.calloutSemibold)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 Button(action: dismiss) {
                     Image(systemName: "xmark")
-                        .font(TypeScale.caption.weight(.bold))
+                        .font(TypeScale.captionBold)
                         .foregroundStyle(Color.secondaryText)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())

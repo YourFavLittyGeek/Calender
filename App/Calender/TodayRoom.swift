@@ -62,7 +62,7 @@ struct TodayRoom: View {
     }
 
     private var glowColor: Color {
-        glowHex.map(Color.fill(hex:)) ?? .gray
+        glowHex.map { Color.fill(hex: $0) } ?? .gray
     }
 
     private var doneCount: Int {
@@ -97,7 +97,7 @@ struct TodayRoom: View {
             deskPage
             if let overdue = model.today?.overdue.count, overdue > 0 {
                 Text("\(overdue) overdue")
-                    .font(TypeScale.callout.weight(.semibold))
+                    .font(TypeScale.calloutSemibold)
                     .foregroundStyle(Color.overdue)
                     .monospacedDigit()
                     .accessibilityElement(children: .ignore)
@@ -118,9 +118,12 @@ struct TodayRoom: View {
         let day = model.todayDay
         let date = day.start(in: .current)
         return ZStack(alignment: .top) {
+            // Through-paper clips (STEP 5): loop + back leg
+            // behind the page, front leg + hole over it.
+            deskRings(.behindPaper)
             VStack(spacing: 2) {
                 Text(date.formatted(.dateTime.weekday(.wide)).uppercased())
-                    .font(TypeScale.caption.weight(.bold))
+                    .font(TypeScale.captionBold)
                     .tracking(2.2)
                     .foregroundStyle(Color.overdue)
                     .lineLimit(1)
@@ -170,7 +173,7 @@ struct TodayRoom: View {
             }
             .tokenShadow(.pad)
             .overlay(alignment: .bottomTrailing) { doneRing }
-            deskRings
+            deskRings(.overPaper)
         }
         // Fixed 232pt page, Didot hero: cap growth so AX sizes shrink
         // into the page (minimumScaleFactor) instead of bursting it;
@@ -188,7 +191,7 @@ struct TodayRoom: View {
         ProgressRing(
             progress: doneFraction,
             color: selectedCategoryID == nil
-                ? Color(red: 0.18, green: 0.70, blue: 0.42)
+                ? Color.ringGreen
                 : glowColor,
             size: 36, lineWidth: 4,
             label: totalCount > 0 && doneCount == totalCount
@@ -209,11 +212,14 @@ struct TodayRoom: View {
         .accessibilityHidden(true)
     }
 
-    /// Eight metallic clips with punch holes, same treatment as the
-    /// pad (shared `SpiralClips`; count and geometry unchanged).
-    private var deskRings: some View {
+    /// Eight clips through the desk page (shared `SpiralClips`,
+    /// STEP 5; count and geometry unchanged). Called twice:
+    /// behind the paper and over it.
+    private func deskRings(
+        _ layer: SpiralClips.Layer
+    ) -> some View {
         SpiralClips(
-            count: 8, horizontalPadding: 14,
+            count: 8, layer: layer, horizontalPadding: 14,
             clipWidth: 6, clipHeight: 17, clipOffsetY: -8
         )
         .frame(width: 232)
@@ -453,7 +459,7 @@ struct TodayRoom: View {
         } label: {
             HStack(spacing: Spacing.s) {
                 Image(systemName: "chevron.right")
-                    .font(TypeScale.caption.weight(.bold))
+                    .font(TypeScale.captionBold)
                     .rotationEffect(.degrees(showsDone ? 90 : 0))
                     // Reduce Motion: the chevron snaps, it does not spin.
                     .animation(reduceMotion ? nil : Motion.snappy(reduceMotion: reduceMotion), value: showsDone)

@@ -34,13 +34,24 @@ struct AddTaskSheet: View {
     /// can be shown without Save creating a second task.
     @State private var savedTaskID: UUID?
     @State private var saveProblem: String?
+    /// Date chosen with the chips / picker below the slip. Until the
+    /// user touches them, the opening context decides (today from
+    /// Today, the tapped day from Calendar, none elsewhere); a date
+    /// typed in the entry still wins over the chips.
+    @State private var chosenDay: LocalDay?
+    @State private var dateTouched = false
     @FocusState private var isFocused: Bool
+
+    private var effectiveDay: LocalDay? {
+        if dateTouched { return chosenDay }
+        return initialDay ?? (plansToday ? model.todayDay : nil)
+    }
 
     var body: some View {
         let entry = model.understood(
             text, plannedToday: plansToday,
             projectID: projectID, categoryID: categoryID,
-            plannedDay: initialDay, ignoring: ignored
+            plannedDay: effectiveDay, ignoring: ignored
         )
         let warnings = model.captureWarnings(for: entry)
         let canSave = !displayTitle(entry).isEmpty && !isSaving
@@ -50,6 +61,15 @@ struct AddTaskSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     slip(entry: entry, warnings: warnings)
 
+                    // Pick the date with a tap — typing "tomorrow"
+                    // still works and wins over these chips.
+                    DayChoiceChips(
+                        selection: Binding(
+                            get: { effectiveDay },
+                            set: { chosenDay = $0; dateTouched = true }
+                        ),
+                        today: model.todayDay
+                    )
                     repetitionRow
                     if let saveProblem {
                         Label(saveProblem, systemImage: "exclamationmark.triangle.fill")
@@ -100,7 +120,7 @@ struct AddTaskSheet: View {
                         save(entry)
                     } label: {
                         Text("Save")
-                            .font(TypeScale.subhead.weight(.semibold))
+                            .font(TypeScale.subheadSemibold)
                             .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 7)
@@ -134,10 +154,10 @@ struct AddTaskSheet: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "repeat")
-                        .font(TypeScale.icon(16))
+                        .font(TypeScale.icon(.row))
                     Text(repetition.map { "Repeats: \($0.summary)" }
                          ?? "Repeat…")
-                        .font(TypeScale.subhead.weight(.medium))
+                        .font(TypeScale.subhead)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -157,7 +177,7 @@ struct AddTaskSheet: View {
                 Button {
                     repetition = nil
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(systemName: "xmark.circle")
                         .font(TypeScale.icon(18))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
@@ -187,7 +207,7 @@ struct AddTaskSheet: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 TextField("Call Mia tomorrow at 3pm", text: $text, axis: .vertical)
-                    .font(.system(size: 16, weight: .medium, design: .monospaced))
+                    .font(TypeScale.mono(16, weight: .medium))
                     .foregroundStyle(Color.ink)
                     .focused($isFocused)
                     .submitLabel(.done)
@@ -221,8 +241,9 @@ struct AddTaskSheet: View {
             ForEach(warnings, id: \.self) { warning in
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
+                        .font(TypeScale.icon(.row))
                         .foregroundStyle(Color.overdue)
-                    Text(warning).font(.system(size: 15, design: .monospaced)).foregroundStyle(Color.ink)
+                    Text(warning).font(TypeScale.mono(15)).foregroundStyle(Color.ink)
                     Spacer(minLength: 0)
                 }
                 .padding(14)
@@ -315,7 +336,7 @@ struct AddTaskSheet: View {
     private func receiptRow(label: String, value: String, emphasized: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .font(TypeScale.caption.weight(.semibold))
+                .font(TypeScale.captionSemibold)
                 .tracking(0.8)
                 .textCase(.uppercase)
                 .foregroundStyle(Color.secondaryText)
@@ -323,7 +344,7 @@ struct AddTaskSheet: View {
             DottedLeader(dash: [1.5, 3.5])
                 .layoutPriority(-1)
             Text(value)
-                .font(.system(size: 15, weight: emphasized ? .semibold : .regular, design: .monospaced))
+                .font(TypeScale.mono(15, weight: emphasized ? .semibold : .regular))
                 .monospacedDigit()
                 .foregroundStyle(Color.ink)
                 .multilineTextAlignment(.trailing)
@@ -338,6 +359,7 @@ struct AddTaskSheet: View {
         case .priority: "Priority"
         case .project: "Project"
         case .category: "Area"
+        case .tag: "Tag"
         }
     }
 
@@ -394,9 +416,9 @@ struct AddTaskSheet: View {
         let style = style(for: part)
         return HStack(spacing: 6) {
             Image(systemName: style.symbol)
-                .font(TypeScale.micro.weight(.bold))
+                .font(TypeScale.microBold)
             Text(style.text)
-                .font(TypeScale.caption.weight(.semibold))
+                .font(TypeScale.captionSemibold)
                 .tracking(0.8)
                 .textCase(.uppercase)
                 .lineLimit(1)
@@ -408,7 +430,7 @@ struct AddTaskSheet: View {
                     }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(TypeScale.micro.weight(.bold))
+                        .font(TypeScale.microBold)
                         .frame(minWidth: 28, minHeight: 28)
                         .contentShape(Rectangle())
                 }
@@ -447,9 +469,9 @@ struct AddTaskSheet: View {
     ) -> some View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(TypeScale.micro.weight(.bold))
+                .font(TypeScale.microBold)
             Text(text)
-                .font(TypeScale.caption.weight(.semibold))
+                .font(TypeScale.captionSemibold)
                 .tracking(0.8)
                 .textCase(.uppercase)
                 .lineLimit(1)
@@ -506,7 +528,7 @@ struct AddTaskSheet: View {
         case .project(.known(let id)):
             let project = model.project(id)
             return PillStyle(
-                text: "#\(project?.title ?? "Project")", symbol: "folder",
+                text: "#\(project?.title ?? "Project")", symbol: Glyph.project,
                 color: project.map { Color.text(hex: $0.colorHex) } ?? Color.ink,
                 isWarning: false
             )
@@ -522,14 +544,19 @@ struct AddTaskSheet: View {
             let isDefault = part.range == nil && categoryID == nil
                 && id == AppSettings.defaultAreaID
             return PillStyle(
-                text: "@\(category?.name ?? "Area")\(isDefault ? " · default" : "")", symbol: "tag",
+                text: "@\(category?.name ?? "Area")\(isDefault ? " · default" : "")", symbol: Glyph.area,
                 color: category.map { Color.text(hex: $0.colorHex) } ?? Color.ink,
                 isWarning: false
             )
         case .category(.unknown(let name)):
             return PillStyle(
-                text: "@\(name)?", symbol: "tag.slash",
+                text: "@\(name)?", symbol: Glyph.area,
                 color: Color.overdue, isWarning: true
+            )
+        case .tag(let tag):
+            return PillStyle(
+                text: "+\(tag)", symbol: Glyph.tag,
+                color: Color.ink, isWarning: false
             )
         }
     }
@@ -545,7 +572,7 @@ struct AddTaskSheet: View {
             isFocused = true
         } label: {
             Text(token)
-                .font(.system(size: 14, weight: .medium, design: .monospaced))
+                .font(TypeScale.mono(14, weight: .medium))
                 .foregroundStyle(color)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 38)
@@ -593,6 +620,83 @@ struct AddTaskSheet: View {
             isSaving = false
             dismiss()
         }
+    }
+}
+
+
+/// One-tap date choice: Today / Tomorrow / No date, plus a calendar
+/// picker for any other day, so choosing a date in quick capture
+/// never requires typing it.
+struct DayChoiceChips: View {
+    @Binding var selection: LocalDay?
+    let today: LocalDay
+    @State private var showsPicker = false
+    @State private var pickerDate = Date()
+
+    private var tomorrow: LocalDay { today.adding(days: 1) }
+    private var isCustom: Bool {
+        guard let selection else { return false }
+        return selection != today && selection != tomorrow
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                chip("Today", selected: selection == today) { selection = today }
+                chip("Tomorrow", selected: selection == tomorrow) { selection = tomorrow }
+                chip("No date", selected: selection == nil) { selection = nil }
+                chip(
+                    isCustom ? selection!.shortText : "Pick…",
+                    symbol: "calendar",
+                    selected: isCustom
+                ) {
+                    pickerDate = (selection ?? today).start(in: .current)
+                    showsPicker.toggle()
+                }
+                Spacer(minLength: 0)
+            }
+            if showsPicker {
+                DatePicker(
+                    "Date",
+                    selection: Binding(
+                        get: { pickerDate },
+                        set: {
+                            pickerDate = $0
+                            selection = LocalDay(containing: $0, in: .current)
+                        }
+                    ),
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .tint(Color.controlTint)
+                .accessibilityIdentifier("day-choice-picker")
+            }
+        }
+    }
+
+    private func chip(
+        _ title: String, symbol: String? = nil,
+        selected: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(TypeScale.icon(14))
+                }
+                Text(title)
+                    .font(TypeScale.subhead.weight(selected ? .semibold : .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(selected ? Color.page : Color.ink)
+            .padding(.horizontal, 13)
+            .frame(minHeight: 38)
+            .background(selected ? Color.ink : Color.pill, in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 
