@@ -28,7 +28,7 @@ struct TodayRoom: View {
     @Namespace private var pillNamespace
     private let preferences = AppPreferences()
     /// Small, because the page stays in sight above the lists.
-    private static let pageWidth: CGFloat = 200
+    private static let pageWidth: CGFloat = 140
 
     var body: some View {
         RoomFrame(title: "Today") {
@@ -153,12 +153,13 @@ struct TodayRoom: View {
                     .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    // Clear of the progress ring in the corner.
-                    .frame(maxWidth: 100)
             }
+            .padding(.horizontal, 10)
             .frame(width: Self.pageWidth)
             .padding(.top, 18)
-            .padding(.bottom, 14)
+            // Extra bottom room: the progress ring sits in the
+            // bottom-right corner, clear of the month/year text.
+            .padding(.bottom, 42)
             .background {
                 RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                     .fill(LinearGradient(
@@ -220,14 +221,14 @@ struct TodayRoom: View {
         .accessibilityHidden(true)
     }
 
-    /// Eight clips through the desk page (shared `SpiralClips`,
-    /// STEP 5; count and geometry unchanged). Called twice:
+    /// Five clips through the desk page (shared `SpiralClips`),
+    /// as far apart as on the larger page. Called twice:
     /// behind the paper and over it.
     private func deskRings(
         _ layer: SpiralClips.Layer
     ) -> some View {
         SpiralClips(
-            count: 8, layer: layer, horizontalPadding: 14,
+            count: 5, layer: layer, horizontalPadding: 12,
             clipWidth: 6, clipHeight: 17, clipOffsetY: -8
         )
         .frame(width: Self.pageWidth)
