@@ -80,10 +80,14 @@ struct DaySheet: View {
     /// occurrences) on this day — events can never be
     /// completed, so counting them would cap the ring below
     /// 100%. Empty day = 0%.
-    private var doneCount: Int { completedItems.count }
-    private var totalCount: Int {
-        allItems.filter(\.isCompletable).count
+    ///
+    /// Each once: a task with two times that day is one task.
+    private func count(_ items: [DayItem]) -> Int {
+        Set(items.compactMap(\.completableID)).count
     }
+    private var doneCount: Int { count(completedItems) }
+    private var openCount: Int { count(openItems) }
+    private var totalCount: Int { count(allItems) }
     private var progress: Double {
         totalCount == 0 ? 0 : Double(doneCount) / Double(totalCount)
     }
@@ -145,7 +149,7 @@ struct DaySheet: View {
                 .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
                 Text(
-                    "\(day.year) · \(openItems.filter(\.isCompletable).count) open"
+                    "\(day.year) · \(openCount) open"
                         + " · \(doneCount) done"
                 )
                 .font(TypeScale.subhead)
@@ -166,7 +170,7 @@ struct DaySheet: View {
             )
             .accessibilityLabel(
                 "Day progress, \(Int((progress * 100).rounded())) percent, "
-                    + "\(openItems.count) open, \(doneCount) done"
+                    + "\(openCount) open, \(doneCount) done"
             )
         }
         .animation(
@@ -261,6 +265,8 @@ struct DaySheet: View {
 
     private enum DayItem: Identifiable {
         case task(TaskRow)
+        /// A task at its booked time: completable like any task.
+        case timedTask(TaskRow, ScheduledWorkBlock)
         case block(ScheduledWorkBlock)
         case event(CalendarEventSnapshot)
         case occurrence(CalendarOccurrence)
@@ -269,7 +275,7 @@ struct DaySheet: View {
         var id: String {
             switch self {
             case .task(let row): "task-\(row.id)"
-            case .block(let block): "block-\(block.id)"
+            case .timedTask(_, let block), .block(let block): "block-\(block.id)"
             case .event(let event): "event-\(event.id)"
             case .occurrence(let occurrence): "occurrence-\(occurrence.id)"
             case .appleEvent(let event): "apple-\(event.id)"
@@ -278,24 +284,25 @@ struct DaySheet: View {
 
         var isCompleted: Bool {
             switch self {
-            case .task(let row): row.task.isCompleted
+            case .task(let row), .timedTask(let row, _): row.task.isCompleted
             case .occurrence(let occurrence): occurrence.isCompleted
             case .block, .event, .appleEvent: false
             }
         }
 
-        var isCompletable: Bool {
+        /// What completing this item completes; nil for events.
+        var completableID: String? {
             switch self {
-            case .task, .occurrence: true
-            case .block, .event, .appleEvent: false
+            case .task(let row), .timedTask(let row, _): "task-\(row.id)"
+            case .occurrence: id
+            case .block, .event, .appleEvent: nil
             }
         }
     }
 
     /// Same membership as the Calendar pad's day list: timed
-    /// items first in time order, then untimed. A task shown by
-    /// its work block is not repeated unless it is also due
-    /// that day. An all-day (or multi-day) block belongs to
+    /// items first in time order, then untimed. A task shown at
+    /// its booked time is not repeated. An all-day (or multi-day) block belongs to
     /// every day it covers.
     private var allItems: [DayItem] {
         var timed: [(Date, DayItem)] = []
@@ -307,17 +314,22 @@ struct DaySheet: View {
         )
         for row in model.allTasks
         where row.task.plannedDay == day || row.task.deadline?.day == day {
-            if blockedTaskIDs.contains(row.id),
-               row.task.deadline?.day != day { continue }
+            if blockedTaskIDs.contains(row.id) { continue }
             untimed.append(.task(row))
         }
         for block in model.workBlocks where block.covers(day) {
+            // A repeating task is completed by its occurrence, not here.
+            let item: DayItem = if let row = model.taskRow(block.taskID), row.task.schedule == nil {
+                .timedTask(row, block)
+            } else {
+                .block(block)
+            }
             if block.isAllDaySpan {
-                untimed.append(.block(block))
+                untimed.append(item)
             } else {
                 timed.append((
                     max(block.startDate, day.start(in: .current)),
-                    .block(block)
+                    item
                 ))
             }
         }
@@ -401,6 +413,8 @@ struct DaySheet: View {
         switch item {
         case .task(let row):
             TaskCardView(row: row, swipeEnabled: true)
+        case .timedTask(let row, let block):
+            TaskCardView(row: row, block: block, swipeEnabled: true)
         case .occurrence(let occurrence):
             OccurrenceCardView(occurrence: occurrence, swipeEnabled: true)
         case .block(let block):
@@ -532,7 +546,7 @@ struct EventBlockCard: View {
         _ kind: SwipeActionKind
     ) -> ResolvedSwipeAction? {
         switch kind {
-        case .rescheduleTomorrow:
+        case .rescheduleTomorrow where !model.isTomorrow(block):
             ResolvedSwipeAction(
                 kind: kind, dedupeKey: "event-tomorrow",
                 title: "Move to Tomorrow", shortTitle: "Tomorrow",

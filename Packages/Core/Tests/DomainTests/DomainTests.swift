@@ -119,4 +119,16 @@ final class DomainTests: XCTestCase {
             XCTAssertEqual(error as? DomainError, .invalidAnchorDayOfMonth(32))
         }
     }
+
+    func testASuggestedHourIsNeverPastToday() throws {
+        let day = try LocalDay(year: 2026, month: 12, day: 26)
+        func at(_ hour: Int, _ minute: Int) throws -> Date {
+            try LocalDateTime(day: day, hour: hour, minute: minute).date(in: .gmt)
+        }
+        XCTAssertEqual(day.suggestedHour(usual: 9, now: try at(6, 30), in: .gmt), 9)
+        XCTAssertEqual(day.suggestedHour(usual: 9, now: try at(9, 0), in: .gmt), 10)
+        XCTAssertEqual(day.suggestedHour(usual: 9, now: try at(18, 45), in: .gmt), 19)
+        XCTAssertNil(day.suggestedHour(usual: 9, now: try at(23, 5), in: .gmt))
+        XCTAssertEqual(day.adding(days: 1).suggestedHour(usual: 9, now: try at(18, 45), in: .gmt), 9)
+    }
 }
