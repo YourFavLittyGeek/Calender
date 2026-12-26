@@ -27,27 +27,36 @@ struct TodayRoom: View {
     @State private var showsDone = AppSettings.completedExpanded
     @Namespace private var pillNamespace
     private let preferences = AppPreferences()
+    /// Small, because the page stays in sight above the lists.
+    private static let pageWidth: CGFloat = 200
 
     var body: some View {
         RoomFrame(title: "Today") {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 0) {
+                // Fixed: the desk page and the area pills stay in
+                // sight; only the lists below them scroll.
+                VStack(alignment: .leading, spacing: Spacing.m) {
                     header
-                        .padding(.top, Spacing.s)
                     if !model.categories.isEmpty {
                         filterPills
                     }
-                    if let today = model.today {
-                        sections(today)
-                    }
                 }
                 .padding(.horizontal, Spacing.screenInset)
-                .padding(.bottom, Spacing.xxl)
-                // A card a swipe removes leaves a gap that closes with a
-                // spring instead of snapping.
-                .animation(Motion.smooth(reduceMotion: reduceMotion), value: model.today)
+                .padding(.bottom, Spacing.xs)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if let today = model.today {
+                            sections(today)
+                        }
+                    }
+                    .padding(.horizontal, Spacing.screenInset)
+                    .padding(.bottom, Spacing.xxl)
+                    // A card a swipe removes leaves a gap that closes with a
+                    // spring instead of snapping.
+                    .animation(Motion.smooth(reduceMotion: reduceMotion), value: model.today)
+                }
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
             .overlay(alignment: .top) {
                 AmbientGlow(color: glowColor)
                     .offset(y: -90)
@@ -93,7 +102,7 @@ struct TodayRoom: View {
     /// ratio. The page matches the Calendar pad: paper gradient,
     /// metallic rings, red weekday, huge Didot day number.
     private var header: some View {
-        VStack(alignment: .center, spacing: Spacing.l) {
+        VStack(alignment: .center, spacing: Spacing.s) {
             deskPage
             if let overdue = model.today?.overdue.count, overdue > 0 {
                 Text("\(overdue) overdue")
@@ -133,24 +142,23 @@ struct TodayRoom: View {
                 // fixed centered frame keeps 1- and 2-digit days from
                 // shifting the page.
                 Text("\(day.day)")
-                    .font(TypeScale.display(88))
+                    .font(TypeScale.display(56))
                     .foregroundStyle(Color.ink)
                     .tracking(-1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .frame(width: 160, height: 104, alignment: .center)
+                    .frame(width: 104, height: 62, alignment: .center)
                 Text(date.formatted(.dateTime.month(.wide).year()))
                     .font(TypeScale.caption)
                     .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.6)
+                    // Clear of the progress ring in the corner.
+                    .frame(maxWidth: 100)
             }
-            .frame(width: 212)
-            .padding(.horizontal, 10)
-            .padding(.top, 22)
-            // Extra bottom room: the progress ring sits in the
-            // bottom-right corner, clear of the month/year text.
-            .padding(.bottom, 56)
+            .frame(width: Self.pageWidth)
+            .padding(.top, 18)
+            .padding(.bottom, 14)
             .background {
                 RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                     .fill(LinearGradient(
@@ -175,7 +183,7 @@ struct TodayRoom: View {
             .overlay(alignment: .bottomTrailing) { doneRing }
             deskRings(.overPaper)
         }
-        // Fixed 232pt page, Didot hero: cap growth so AX sizes shrink
+        // Fixed-width page, Didot hero: cap growth so AX sizes shrink
         // into the page (minimumScaleFactor) instead of bursting it;
         // the label below speaks the full date/percent.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -193,12 +201,12 @@ struct TodayRoom: View {
             color: selectedCategoryID == nil
                 ? Color.ringGreen
                 : glowColor,
-            size: 36, lineWidth: 4,
+            size: 28, lineWidth: 3,
             label: totalCount > 0 && doneCount == totalCount
                 ? "\u{2713}" : "\(donePercent)%",
-            labelSize: 10
+            labelSize: 8.5
         )
-        .padding(4)
+        .padding(3)
         .background {
             Circle()
                 .fill(.regularMaterial)
@@ -207,8 +215,8 @@ struct TodayRoom: View {
                 }
                 .tokenShadow(.card)
         }
-        .padding(.trailing, 10)
-        .padding(.bottom, 10)
+        .padding(.trailing, 8)
+        .padding(.bottom, 8)
         .accessibilityHidden(true)
     }
 
@@ -222,7 +230,7 @@ struct TodayRoom: View {
             count: 8, layer: layer, horizontalPadding: 14,
             clipWidth: 6, clipHeight: 17, clipOffsetY: -8
         )
-        .frame(width: 232)
+        .frame(width: Self.pageWidth)
     }
 
 
