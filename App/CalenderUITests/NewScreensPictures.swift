@@ -32,6 +32,8 @@ final class NewScreensPictures: XCTestCase {
 
     private var title: XCUIElement { app.textFields["Title or Describe Task"].firstMatch }
 
+    private func title(for kind: String) -> XCUIElement { app.textFields["Title or Describe \(kind)"].firstMatch }
+
     private var wheel: XCUIElement { labelled("Areas wheel") }
 
     private func newProject(_ name: String) {
@@ -79,7 +81,16 @@ final class NewScreensPictures: XCTestCase {
                 app.scrollViews.firstMatch.swipeDown()
                 if app.buttons["Event"].firstMatch.exists { app.buttons["Event"].firstMatch.tap() }
                 keep("08 Add sheet, event")
-                if app.buttons["Close"].firstMatch.exists { app.buttons["Close"].firstMatch.tap() }
+                // Typed text survives a swipe down, and × asks first.
+                if tap(title(for: "Event")) {
+                    app.typeText("Half a thought")
+                    app.swipeDown(velocity: .fast)
+                    XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5), "Swiping down lost what was typed")
+                    tap(app.buttons["Close"].firstMatch)
+                    keep("08b Add sheet, asks before closing")
+                    tap(app.buttons["Discard"].firstMatch)
+                    XCTAssertTrue(app.buttons["Close"].firstMatch.waitForNonExistence(timeout: 6))
+                }
             }
         }
         newTask("Write the outline", timed: true)
@@ -100,6 +111,7 @@ final class NewScreensPictures: XCTestCase {
         if tap(today) {
             keep("15 Day page")
             XCTAssertTrue(app.buttons["Complete Collect photos"].firstMatch.exists, "The day page cannot complete a task that has a time")
+            XCTAssertFalse(app.buttons["Complete Write the outline"].firstMatch.exists, "A finished task still looks open on its day")
             if tap(app.buttons["Next day"].firstMatch) { keep("16 Day page, empty day") }
             if tap(app.buttons["Previous day"].firstMatch) {}
             tap(app.buttons["day-sheet-close"].firstMatch)
