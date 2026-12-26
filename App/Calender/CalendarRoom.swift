@@ -1582,6 +1582,8 @@ struct CalendarRoom: View {
 
     private enum DayItem: Identifiable {
         case task(TaskRow)
+        /// A task at its booked time: completable like any task.
+        case timedTask(TaskRow, ScheduledWorkBlock)
         case block(ScheduledWorkBlock)
         case event(CalendarEventSnapshot)
         case occurrence(CalendarOccurrence)
@@ -1590,7 +1592,7 @@ struct CalendarRoom: View {
         var id: String {
             switch self {
             case .task(let row): "task-\(row.id)"
-            case .block(let block): "block-\(block.id)"
+            case .timedTask(_, let block), .block(let block): "block-\(block.id)"
             case .event(let event): "event-\(event.id)"
             case .occurrence(let occurrence): "occurrence-\(occurrence.id)"
             case .appleEvent(let event): "apple-\(event.id)"
