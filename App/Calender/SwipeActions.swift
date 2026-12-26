@@ -498,7 +498,7 @@ struct TodaySwipeCard<Content: View>: View {
                 // Soft tint only: it deepens a little as the drag
                 // grows, and the icon carries the action's colour.
                 .fill((action?.tint ?? Color.gray)
-                    .opacity(0.08 + 0.12 * min(1, abs(offset) / SwipeThresholds.long)))
+                    .opacity(0.08 + 0.12 * min(1, Double(abs(offset) / SwipeThresholds.long))))
                 // The short and long colours crossfade instead of snapping.
                 .animation(.easeInOut(duration: SwipeMotion.tierCrossfade), value: kind)
                 .overlay(alignment: offset < 0 ? .trailing : .leading) {
@@ -519,7 +519,7 @@ struct TodaySwipeCard<Content: View>: View {
                         // animation so it tracks the finger directly.
                         .offset(x: offset * 0.10)
                 }
-                .opacity(min(1, abs(offset) / 24))
+                .opacity(min(1, Double(abs(offset)) / 24))
                 .accessibilityHidden(true)
         }
     }
