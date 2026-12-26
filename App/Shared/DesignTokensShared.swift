@@ -288,7 +288,7 @@ enum TypeScale {
     static func monoText(
         _ style: Font.TextStyle, weight: Font.Weight = .regular
     ) -> Font {
-        .system(style, weight: weight, design: .monospaced)
+        .system(style, design: .monospaced, weight: weight)
     }
     // Text styles, not fixed points, so Dynamic Type actually scales
     // (fixed .system(size:) ignored it). Default sizes are unchanged:
