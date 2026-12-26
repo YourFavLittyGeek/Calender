@@ -183,6 +183,12 @@ public struct RecurrenceSchedule: Equatable, Sendable {
 
     // MARK: Changes
 
+    /// The first change that has not begun and that a change from `day` on would replace. Its plan is nil if it ends the
+    /// series. The beginning of a series that has not begun is not a change.
+    public func plannedChange(onOrAfter day: LocalDay, today: LocalDay) -> ScheduleVersion? {
+        versions.dropFirst().first { $0.effectiveFrom > today && $0.effectiveFrom >= day }
+    }
+
     /// See `ScheduleChangeStart`. An occurrence is today's if it was planned for today or moved to today.
     func changeStart(requested: LocalDay?, today: LocalDay, records: [RecurrenceException]) -> ScheduleChangeStart {
         if let requested, requested != today { return ScheduleChangeStart(day: requested, reason: .laterDay) }

@@ -151,8 +151,12 @@ struct ImportDataScreen: View {
         guard let data, !isWorking else { return }
         isWorking = true
         problem = nil
+        result = nil
         Task {
-            result = await model.importData(data)
+            switch await model.importData(data) {
+            case .done(let text): result = text
+            case .failed(let text): problem = text
+            }
             // The counts have changed; check the same file again so
             // what is on screen stays true.
             preview = try? await model.importPreview(of: data)

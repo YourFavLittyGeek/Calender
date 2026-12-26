@@ -118,6 +118,25 @@ final class ScheduleHistoryTests: XCTestCase {
         }
     }
 
+    func testPlannedChangeIsFoundBeforeItIsReplaced() throws {
+        var item = try routine()
+        XCTAssertNil(item.schedule?.plannedChange(onOrAfter: try day(10), today: try day(10)))
+        try item.changeSchedule(to: daily, start: at(20, 7), effectiveFrom: day(20), today: day(10), at: now)
+        XCTAssertEqual(item.schedule?.plannedChange(onOrAfter: try day(15), today: try day(10))?.effectiveFrom, try day(20))
+        XCTAssertEqual(item.schedule?.plannedChange(onOrAfter: try day(20), today: try day(10))?.effectiveFrom, try day(20))
+        // One that comes before stays, and one that has begun is no longer planned.
+        XCTAssertNil(item.schedule?.plannedChange(onOrAfter: try day(21), today: try day(10)))
+        XCTAssertNil(item.schedule?.plannedChange(onOrAfter: try day(20), today: try day(20)))
+
+        var ending = try routine()
+        try ending.stopRepeating(from: day(25), today: day(10), at: now)
+        let end = try XCTUnwrap(ending.schedule?.plannedChange(onOrAfter: try day(15), today: try day(10)))
+        XCTAssertNil(end.plan)
+
+        // The beginning of a series is not a change.
+        XCTAssertNil(try routine(from: 20).schedule?.plannedChange(onOrAfter: try day(10), today: try day(10)))
+    }
+
     func testRoutineThatHasNotBegunCanBeReplaced() throws {
         var item = try routine(from: 20)
         try item.changeSchedule(to: daily, start: at(12, 7), effectiveFrom: day(12), today: day(10), replacingUpcoming: true, at: now)

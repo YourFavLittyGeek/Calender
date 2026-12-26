@@ -69,6 +69,10 @@ struct PendingCapture: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
+    static func remove(_ id: String) {
+        saveQueue(loadQueue().filter { $0.id != id })
+    }
+
     static func enqueue(_ capture: PendingCapture) {
         saveQueue(loadQueue() + [capture])
         WidgetSharedStore.postCommandNudge()
