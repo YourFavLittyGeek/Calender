@@ -52,7 +52,7 @@ dropping the label.
   erases them with the rest of the task's text.
 - Export/import and backups need no format change: tags ride inside the
   task record, import applies through the same writer (so the index is
-  rebuilt), and restoring an older backup migrates it (step 2 backfills)
+  rebuilt), and restoring an older backup migrates it (step 3 backfills)
   before it replaces anything. Export stays version 1; an older build
   importing a tagged export would ignore the unknown `tags` key, which
   is the one silent-loss path left, on downgrade only.

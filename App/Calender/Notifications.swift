@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
-import UserNotifications
+@preconcurrency import UserNotifications
 import Domain
 import Application
 
@@ -227,7 +227,11 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             categoryID: content.categoryIdentifier,
             threadID: content.threadIdentifier,
             interruptionLevel: content.interruptionLevel,
-            userInfo: info.compactMapValues { $0 as? String },
+            userInfo: info.reduce(into: [:]) { result, entry in
+                if let key = entry.key as? String, let value = entry.value as? String {
+                    result[key] = value
+                }
+            },
             snoozeCount: (info[NotificationID.snoozeCountKey] as? NSNumber)?.intValue ?? 0
         )
         await handle(extracted)
@@ -315,9 +319,8 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         var info: [String: Any] = response.userInfo
         info[NotificationID.snoozeCountKey] = NSNumber(value: response.snoozeCount + 1)
         content.userInfo = info
-        let interval = fixedInterval ?? [15 * 60.0, 3600, 24 * 3600][
-            response.snoozeCount % 3
-        ]
+        let steps: [TimeInterval] = [15 * 60, 3600, 24 * 3600]
+        let interval = fixedInterval ?? steps[response.snoozeCount % 3]
         let request = UNNotificationRequest(
             identifier: NotificationID.snoozePrefix + UUID().uuidString,
             content: content,
@@ -339,10 +342,10 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         for pending in queue {
             await model.applyNotificationAction(pending)
         }
-        // The mutations above refresh the model, which recomputes the
-        // schedule; recompute once more so a queue that changed
-        // nothing still leaves badge/pending correct.
-        recompute(from: model)
+        // Read once more, also when nothing changed: this recomputes
+        // the schedule, and an action the app refused comes back in
+        // the widgets, which had already taken its row away.
+        await model.refresh()
     }
 }
 
@@ -403,10 +406,22 @@ extension NotificationManager {
         // Rebuild ours; keep snoozed copies unless their task or
         // occurrence is no longer open (completed/skipped/deleted).
         let openIDs = snapshot.openRecordIDs
+        let openOccurrences = snapshot.openOccurrenceKeys
         let staleSnoozes = ours.filter { request in
             guard request.identifier.hasPrefix(NotificationID.snoozePrefix)
             else { return false }
+            // A summary belongs to no task: its snooze stays as long
+            // as that summary is on.
+            switch request.content.userInfo[NotificationID.kindKey] as? String {
+            case "digest-morning": return !prefs.morningPlanning
+            case "digest-evening": return !prefs.eveningReview
+            default: break
+            }
             let recordID = request.content.userInfo[NotificationID.recordIDKey] as? String
+            // About one occurrence: the series being open is not enough.
+            if let recordID, let day = request.content.userInfo[NotificationID.originalDayKey] as? String {
+                return !openOccurrences.contains(recordID + "/" + day)
+            }
             return recordID.map { !openIDs.contains($0) } ?? true
         }
         center.removePendingNotificationRequests(
@@ -526,10 +541,10 @@ extension NotificationManager {
     /// have no moment, so they fire at the morning-planning time on the
     /// deadline day (the day before, when the lead is a day or more).
     /// A reminder whose fire time has already passed is not scheduled
-    /// late — no catch-up spam. Time-sensitive: breaks through Focus
-    /// modes with the entitlement in the app target (stage 2); if the
-    /// signing team cannot provision it, iOS delivers these as
-    /// active, which is safe.
+    /// late — no catch-up spam. Time-sensitive needs an entitlement
+    /// that only a paid membership can sign, so the app does not request
+    /// it and iOS delivers these as active: they do not break through
+    /// Focus modes.
     private func deadlineNotifications(
         _ snapshot: NotificationSnapshot, _ prefs: NotificationPreferences,
         now: Date
@@ -756,6 +771,13 @@ private struct NotificationSnapshot: Sendable {
                 .map { $0.ownerID.uuidString })
     }
 
+    /// Series and original day of what is neither completed, skipped
+    /// (those never reach the model) nor paused.
+    var openOccurrenceKeys: Set<String> {
+        Set(occurrences.filter { !$0.isCompleted && !$0.isPaused }
+            .map { $0.ownerID.uuidString + "/" + $0.originalDay.description })
+    }
+
     /// Open tasks planned or due that day, plus that day's open
     /// occurrences. Digest bodies only — never titles.
     func plannedCount(on day: LocalDay) -> Int {
@@ -840,6 +862,11 @@ extension AppModel {
         NotificationManager.shared.recompute(from: self)
     }
 
+    /// The day after the tap, which may have waited in the queue.
+    private func tomorrow(for pending: PendingNotificationAction) -> LocalDay {
+        .tomorrow(tappedAt: pending.queuedAt, carriedOutOn: todayDay, in: .current)
+    }
+
     /// One queued action from a notification. Mirrors the swipe
     /// actions exactly: Complete completes, Tomorrow moves the planned
     /// day (deadline untouched) or the single occurrence, Focus starts
@@ -856,7 +883,7 @@ extension AppModel {
             case .complete:
                 await setCompleted(row, true)
             case .tomorrow:
-                await reschedule(row, to: todayDay.adding(days: 1))
+                await reschedule(row, to: tomorrow(for: pending))
             case .focus:
                 await startFocus(
                     on: id,
@@ -878,7 +905,9 @@ extension AppModel {
             case .skip:
                 report(await occurrence(.skip, of: row))
             case .tomorrow:
-                report(await moveOccurrenceToTomorrow(row))
+                report(await moveOccurrenceToTomorrow(
+                    row, day: tomorrow(for: pending)
+                ))
             case .focus:
                 await startFocus(
                     on: id,

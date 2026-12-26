@@ -1,5 +1,5 @@
 import SwiftUI
-import EventKit
+@preconcurrency import EventKit
 import Domain
 
 // MARK: - Apple Calendar (EventKit), read + write-back

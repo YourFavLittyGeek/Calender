@@ -326,7 +326,7 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
     }
 
     public func hasTag(_ raw: String) -> Bool {
-        normalizedTag(raw).map(tags.contains) ?? false
+        Self.normalizedTag(raw).map(tags.contains) ?? false
     }
 
     public var isCompleted: Bool { status == .completed }

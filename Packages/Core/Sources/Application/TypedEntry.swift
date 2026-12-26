@@ -60,18 +60,21 @@ public struct TypedEntry: Equatable, Sendable {
     /// Further lines.
     public let notes: String
     public private(set) var parts: [Part]
+    /// Tags typed again. Not parts, but their words leave the title too.
+    private let repeated: [Range<String.Index>]
 
-    init(text: String, notes: String, parts: [Part]) {
+    init(text: String, notes: String, parts: [Part], repeated: [Range<String.Index>] = []) {
         self.text = text
         self.notes = notes
         self.parts = parts
+        self.repeated = repeated
     }
 
     /// The text without the understood parts.
     public var title: String {
         var rest = ""
         var end = text.startIndex
-        for range in parts.compactMap(\.range).sorted(by: { $0.lowerBound < $1.lowerBound }) {
+        for range in (parts.compactMap(\.range) + repeated).sorted(by: { $0.lowerBound < $1.lowerBound }) {
             rest += text[end..<range.lowerBound] + " "
             end = range.upperBound
         }
@@ -198,6 +201,7 @@ public struct EntryParser: Sendable {
         let ignored = Set(ignoring.map(Self.fold))
         let words = Words(first)
         var parts: [TypedEntry.Part] = []
+        var repeated: [Range<String.Index>] = []
         var index = 0
         while index < words.count {
             guard let (value, count) = value(in: words, at: index, now) else { index += 1; continue }
@@ -206,8 +210,10 @@ public struct EntryParser: Sendable {
             // them: without "tomorrow", the "3pm" behind it must not count alone. Tags are the exception: several
             // count, and a repeated one is consumed without a second part, so its words leave the title too.
             let isRepeatedTag = if case .tag(let tag) = value.value { parts.contains { $0.value == .tag(tag) } } else { false }
-            if !ignored.contains(Self.fold(String(first[range]))), !isRepeatedTag,
-               !parts.contains(where: { $0.value.isSameKind(as: value.value) }) {
+            if isRepeatedTag {
+                repeated.append(range)
+            } else if !ignored.contains(Self.fold(String(first[range]))),
+                      !parts.contains(where: { $0.value.isSameKind(as: value.value) }) {
                 parts.append(.init(value: value.value, range: range))
             }
             while index < words.count, words.start(index) < range.upperBound { index += 1 }
@@ -219,7 +225,7 @@ public struct EntryParser: Sendable {
         if let day = place.day, !has({ if case .when(let when) = $0 { when.meaning != .deadline } else { false } }) {
             addDefault(.when(.init(.plannedDay, day)!))
         }
-        var entry = TypedEntry(text: first, notes: notes, parts: parts)
+        var entry = TypedEntry(text: first, notes: notes, parts: parts, repeated: repeated)
         entry.addTags(place.tags)
         return entry
     }

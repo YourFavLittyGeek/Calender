@@ -242,11 +242,12 @@ private struct ShareSlipView: View {
         titleFocused = title.isEmpty
     }
 
+    // Called on a background thread, so not on the main actor.
     private func loadURL(_ provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { continuation in
             provider.loadItem(
                 forTypeIdentifier: UTType.url.identifier, options: nil
-            ) { item, _ in
+            ) { @Sendable item, _ in
                 continuation.resume(returning: item as? URL)
             }
         }
@@ -256,7 +257,7 @@ private struct ShareSlipView: View {
         await withCheckedContinuation { continuation in
             provider.loadItem(
                 forTypeIdentifier: UTType.plainText.identifier, options: nil
-            ) { item, _ in
+            ) { @Sendable item, _ in
                 if let text = item as? String {
                     continuation.resume(returning: text)
                 } else if let data = item as? Data {

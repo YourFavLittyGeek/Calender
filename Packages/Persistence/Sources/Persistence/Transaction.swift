@@ -37,8 +37,10 @@ struct Reader: StoreTransaction {
         return record
     }
 
-    func records(where condition: String, _ arguments: StatementArguments = []) throws -> [Versioned<Application.Record>] {
-        let statement = try db.cachedStatement(sql: "SELECT kind, id, version FROM record WHERE \(condition)")
+    func records(
+        from source: String = "record", where condition: String, _ arguments: StatementArguments = []
+    ) throws -> [Versioned<Application.Record>] {
+        let statement = try db.cachedStatement(sql: "SELECT kind, id, version FROM \(source) WHERE \(condition)")
         return try Row.fetchAll(statement, arguments: arguments).map(record)
     }
 
@@ -51,11 +53,11 @@ struct Reader: StoreTransaction {
                 condition += " AND (position, id) > (?, ?)"
                 arguments += [cursor.position, cursor.id.uuidString]
             }
-            let found = try records(where: condition + " ORDER BY position, id LIMIT \(limit + 1)", arguments)
+            let found = try records(from: stored.source, where: condition + " ORDER BY position, id LIMIT \(limit + 1)", arguments)
             let page = found.prefix(limit)
             return Page(items: Array(page), next: page.count < found.count ? try page.last.map { try place($0, in: query) } : nil)
         }
-        let found = try records(where: conditions, stored.arguments).compactMap { item in
+        let found = try records(from: stored.source, where: conditions, stored.arguments).compactMap { item in
             try query.position(of: item.value).map { (place: PageCursor(position: $0, id: item.value.id.id), item: item) }
         }.filter { found in cursor?.isBefore(position: found.place.position, id: found.place.id) ?? true }
             .sorted { $0.place.isBefore(position: $1.place.position, id: $1.place.id) }

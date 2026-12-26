@@ -6,7 +6,7 @@ import GRDB
 ///
 /// A record is one row: its content as JSON, and next to it the values that lists filter and sort by. New optional
 /// properties of a task or project therefore need no step at all — unless lists filter by them, as with tags
-/// (step 2), which get an index table beside the JSON that stays the source of truth.
+/// (step 3), which get an index table beside the JSON that stays the source of truth.
 enum Schema {
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -109,7 +109,27 @@ enum Schema {
                 CREATE INDEX proposalEdit_record ON proposalEdit(kind, id);
                 """)
         }
+        // For a task, startsAt is `TaskItem.mattersFrom` and endsAt when it was completed.
         migrator.registerMigration("2") { db in
+            try db.execute(sql: """
+                UPDATE record SET
+                    endsAt = CASE WHEN status = 'completed' THEN json_extract(body, '$.completedAt') END,
+                    startsAt = CASE
+                        WHEN status = 'completed' THEN NULL
+                        WHEN json_type(body, '$.recurrenceRule') IS NOT NULL AND json_type(body, '$.recurrenceStart') IS NOT NULL
+                            THEN -63114076800
+                        ELSE nullif(min(
+                            coalesce(json_extract(body, '$.deadline.dueDate'), 1e300),
+                            coalesce(strftime('%s', json_extract(body, '$.deadline.dueDay')) - 978393600.0, 1e300),
+                            coalesce(strftime('%s', plannedDay) - 978393600.0, 1e300)
+                        ), 1e300)
+                    END
+                WHERE kind = 'task';
+                CREATE INDEX record_completed ON record(endsAt) WHERE kind = 'task' AND endsAt IS NOT NULL;
+                CREATE INDEX record_unorganized ON record(id) WHERE \(isUnorganized);
+                """)
+        }
+        migrator.registerMigration("3") { db in
             // One row per tag on a task, so `TaskFilter.tags` is a lookup, not a scan of every body. The body
             // still holds the tags; this table is rebuilt from it on every write (see `Writer`).
             try db.execute(sql: """
@@ -143,4 +163,16 @@ enum Schema {
         }
         return migrator
     }
+
+    /// `TaskItem.isUnorganized`. Part of step 2, so it cannot change either.
+    private static let isUnorganized = """
+        kind = 'task' AND place = 0 AND status <> 'completed' AND startsAt IS NULL \
+        AND categoryID IS NULL AND projectID IS NULL AND taskID IS NULL
+        """
+
+    static let unorganizedTaskCount = """
+        SELECT count(*) FROM record AS task INDEXED BY record_unorganized WHERE \(isUnorganized) AND NOT EXISTS (
+            SELECT 1 FROM record AS block WHERE block.taskID = task.id AND block.kind = 'workBlock' AND block.place = 0
+        )
+        """
 }

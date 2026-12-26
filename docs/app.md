@@ -129,7 +129,7 @@ not yet built in app.
   `+tag` pills; the editor edits them as one `+errands +home` line.
   Search matches tags bare or as typed and offers one filter chip per
   tag in use. Stored in the task body with a `taskTag` index (GRDB
-  migration 2, backfilled by decoding existing bodies — an unreadable
+  migration 3, backfilled by decoding existing bodies — an unreadable
   body refuses the migration whole, never an invented empty list);
   export/import and backups round-trip them unchanged. See
   [tags.md](tags.md).
