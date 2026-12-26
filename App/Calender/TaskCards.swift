@@ -12,6 +12,9 @@ struct TaskCardView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let row: TaskRow
+    /// The booked time this card stands for, on a day that shows the
+    /// task by its time. Rescheduling the card moves this time.
+    var block: ScheduledWorkBlock?
     /// Hide the project tag where the project is already the context.
     var showsProject = true
     /// The four automatic swipe actions, long-press menu and VoiceOver
@@ -56,7 +59,7 @@ struct TaskCardView: View {
         .sheet(isPresented: $showsReschedule, onDismiss: {
             guard let day = pickedDay else { return }
             pickedDay = nil
-            Task { await model.reschedule(row, to: day) }
+            Task { await model.reschedule(row, to: day, block: block) }
         }) {
             RescheduleSheet(title: task.title, initialDay: model.todayDay.adding(days: 1)) { pickedDay = $0 }
             .presentationDetents([.medium, .large])
@@ -127,12 +130,13 @@ struct TaskCardView: View {
                 Task { await model.setCompleted(row, !task.isCompleted, undoable: true) }
             }
         case .rescheduleTomorrow:
-            guard !task.isCompleted, task.schedule == nil else { return nil }
+            guard !task.isCompleted, task.schedule == nil,
+                  !(block.map(model.isTomorrow) ?? false) else { return nil }
             return action(
                 title: "Reschedule to Tomorrow", shortTitle: "Tomorrow",
                 accessibilityTitle: "Reschedule \(task.title) to tomorrow"
             ) {
-                Task { await model.reschedule(row, to: model.todayDay.adding(days: 1)) }
+                Task { await model.reschedule(row, to: model.todayDay.adding(days: 1), block: block) }
             }
         case .reschedulePicker:
             guard !task.isCompleted, task.schedule == nil else { return nil }
@@ -254,7 +258,9 @@ struct TaskCardView: View {
         if let planned = task.plannedDay, planned != model.todayDay {
             parts.append("Planned \(planned.shortText)")
         }
-        if let block = row.nextBlock {
+        if let block {
+            parts.append(block.detailText)
+        } else if let block = row.nextBlock {
             parts.append(block.startDate.rangeText(to: block.endDate))
         }
         if let estimate = task.estimatedDuration {

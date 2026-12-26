@@ -492,6 +492,48 @@ final class PlanningActionsTests: XCTestCase {
             XCTAssertEqual(after, before)
         }
     }
+
+    // MARK: Moving a booked time
+
+    func testMovingABookingGoesToThatDayFromAnyDay() async throws {
+        let task = try await add("A")
+        let booked = try await block(task)
+        let today = LocalDay(containing: now.date, in: .gmt)
+        for days in [6, 1, -2] {
+            try await actions.moveBlock(booked.id, to: today.adding(days: days), at: now)
+            let moved = try await current(booked)
+            XCTAssertEqual(moved.startDate, booked.startDate + Double(days) * 86_400)
+            XCTAssertEqual(moved.endDate, booked.endDate + Double(days) * 86_400)
+        }
+        let after = try await current(task)
+        XCTAssertNil(after.plannedDay)
+    }
+
+    func testMovingABookingTakesTheDayItsTaskWasPlannedFor() async throws {
+        let today = LocalDay(containing: now.date, in: .gmt)
+        for (planned, expected) in [(today, today.adding(days: 1)), (today.adding(days: 5), today.adding(days: 5))] {
+            let task = try await add("A")
+            try await actions.edit(TaskItem.self, [task.id], action: "plan", at: now) { $0.plannedDay = planned }
+            let booked = try await block(task)
+            try await actions.moveBlock(booked.id, to: today.adding(days: 1), at: now)
+            let after = try await current(task)
+            XCTAssertEqual(after.plannedDay, expected)
+        }
+    }
+
+    func testMovingAnAllDayBookingAcrossAClockChangeStaysAllDay() async throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let first = try LocalDay(year: 2027, month: 3, day: 13), target = first.adding(days: 1)
+        let booked = try ScheduledWorkBlock(
+            title: "Trip", startDate: first.start(in: zone), endDate: first.adding(days: 1).start(in: zone),
+            createdAt: now.date, updatedAt: now.date
+        )
+        try await actions.create(booked, at: now)
+        try await actions.moveBlock(booked.id, to: target, at: Moment(now.date, in: zone))
+        let moved = try await current(booked)
+        XCTAssertEqual(moved.startDate, target.start(in: zone))
+        XCTAssertEqual(moved.endDate, target.adding(days: 1).start(in: zone))
+    }
 }
 
 private extension Calendar {

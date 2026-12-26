@@ -59,7 +59,7 @@ struct AddItemSheet: View {
     @State private var tagText = ""
     @State private var tagProblem: String?
     @State private var dateOn = true
-    @State private var timeOn = true
+    @State private var timeOn: Bool
     @State private var day: Date
     @State private var time: Date
     @State private var eventStart: Date
@@ -69,6 +69,7 @@ struct AddItemSheet: View {
     /// The graphical calendar starts open, as in the mockup.
     @State private var panel: Panel? = .date
     @State private var isSaving = false
+    @State private var confirmsDiscard = false
     /// Set once the task itself is saved, so a repeat/block
     /// failure can be shown without the check creating a second
     /// task; pressing it again just closes.
@@ -85,9 +86,38 @@ struct AddItemSheet: View {
             ?? LocalDay(containing: Date(), in: .current)).start(in: .current)
         _selectedProjectID = State(initialValue: projectID)
         _day = State(initialValue: base)
-        _time = State(initialValue: Self.at(hour: 9, on: base))
-        _eventStart = State(initialValue: Self.at(hour: 10, on: base))
-        _eventEnd = State(initialValue: Self.at(hour: 11, on: base))
+        // Never a time that has already passed. Late in the evening a
+        // task for today starts without one.
+        _time = State(initialValue: Self.suggested(9, on: base) ?? Self.at(hour: 9, on: base))
+        _timeOn = State(initialValue: Self.suggested(9, on: base) != nil)
+        let start = Self.suggested(10, on: base) ?? Self.at(hour: 23, on: base)
+        _eventStart = State(initialValue: start)
+        _eventEnd = State(initialValue: start.addingTimeInterval(3600))
+    }
+
+    /// The usual hour on this day, or the next full hour if today is
+    /// already past it; nil when today has none left.
+    private static func suggested(_ hour: Int, on day: Date) -> Date? {
+        LocalDay(containing: day, in: .current)
+            .suggestedHour(usual: hour, now: Date(), in: .current)
+            .map { at(hour: $0, on: day) }
+    }
+
+    private static func isSameTime(_ first: Date, _ second: Date) -> Bool {
+        let parts: Set<Calendar.Component> = [.hour, .minute]
+        return Calendar.current.dateComponents(parts, from: first)
+            == Calendar.current.dateComponents(parts, from: second)
+    }
+
+    /// Something typed that closing would lose.
+    private var hasUnsavedText: Bool {
+        savedTaskID == nil && (!tags.isEmpty || [title, notes, tagText].contains {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        })
+    }
+
+    private func close() {
+        if hasUnsavedText { confirmsDiscard = true } else { dismiss() }
     }
 
     private static func at(hour: Int, on day: Date) -> Date {
@@ -167,11 +197,27 @@ struct AddItemSheet: View {
                 repeatChoice = .never
             }
         }
+        .onChange(of: day) { old, new in
+            // A suggested time follows the day; a chosen one stays.
+            if let before = Self.suggested(9, on: old), Self.isSameTime(time, before),
+               let after = Self.suggested(9, on: new) {
+                time = after
+            }
+        }
         .onChange(of: eventStart) { _, start in
             if !allDay, eventEnd <= start {
                 eventEnd = start.addingTimeInterval(3600)
             }
         }
+        .confirmationDialog(
+            "Discard what you typed?", isPresented: $confirmsDiscard,
+            titleVisibility: .visible
+        ) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+        }
+        // Swiping the sheet down would lose it without asking.
+        .interactiveDismissDisabled(hasUnsavedText || isSaving)
         .feedbackHost()
         .accessibilityIdentifier("add-item-sheet")
     }
@@ -180,7 +226,7 @@ struct AddItemSheet: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            Button { dismiss() } label: {
+            Button { close() } label: {
                 Image(systemName: "xmark")
                     .font(TypeScale.icon(20))
                     .foregroundStyle(Color.ink)

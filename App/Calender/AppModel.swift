@@ -853,30 +853,26 @@ final class AppModel {
             .sorted { $0.startDate < $1.startDate }
     }
 
-    /// Swipe-right on an event in the day summary: the whole span
-    /// moves one day later, keeping its times (and its all-day
-    /// shape). Undoable, like a task reschedule.
+    /// Swipe-right on an event: the whole span moves to the day
+    /// after today, wherever it was, keeping its times (and its
+    /// all-day shape). Undoable, like a task reschedule.
     func moveEventToTomorrow(_ block: ScheduledWorkBlock) async {
         guard let store else { return }
         await reportingProblems {
-            let entry = try await PlanningActions(store).edit(
-                ScheduledWorkBlock.self, [block.id],
-                action: "workBlockMoved", at: now
-            ) {
-                // Calendar days, not 24 hours, so an all-day span
-                // stays midnight-to-midnight across a DST change.
-                $0.startDate = Calendar.current.date(
-                    byAdding: .day, value: 1, to: $0.startDate
-                ) ?? $0.startDate
-                $0.endDate = Calendar.current.date(
-                    byAdding: .day, value: 1, to: $0.endDate
-                ) ?? $0.endDate
-            }
+            let entry = try await PlanningActions(store).moveBlock(
+                block.id, to: todayDay.adding(days: 1), at: now
+            )
             offerUndo(
                 entry,
                 message: "\u{201C}\(block.title)\u{201D} moved to tomorrow"
             )
         }
+    }
+
+    /// Whether a booked time already starts tomorrow, so moving it
+    /// there would do nothing.
+    func isTomorrow(_ block: ScheduledWorkBlock) -> Bool {
+        LocalDay(containing: block.startDate, in: .current) == todayDay.adding(days: 1)
     }
 
     /// Long swipe-right on an event: to Trash, with Undo. Only
@@ -995,12 +991,24 @@ final class AppModel {
 
     /// Moves a task's planned day. The deadline is left alone: rescheduling
     /// when you will do something is not moving when it is due.
-    func reschedule(_ row: TaskRow, to day: LocalDay) async {
+    /// A task with a booked time moves with that time: `block` if the
+    /// card shows one, else its next one. Changing only the planned day
+    /// would leave the time behind on the old day.
+    func reschedule(_ row: TaskRow, to day: LocalDay, block: ScheduledWorkBlock? = nil) async {
         guard let store else { return }
+        let booked = block ?? row.nextBlock.flatMap { next in
+            let planned = row.task.plannedDay
+            let isItsDay = planned == nil || planned == LocalDay(containing: next.startDate, in: .current)
+            return isItsDay ? next : nil
+        }
         await reportingProblems {
-            let entry = try await PlanningActions(store).edit(
-                TaskItem.self, [row.id], action: "taskRescheduled", at: now
-            ) { $0.plannedDay = day }
+            let entry = if let booked {
+                try await PlanningActions(store).moveBlock(booked.id, to: day, at: now)
+            } else {
+                try await PlanningActions(store).edit(
+                    TaskItem.self, [row.id], action: "taskRescheduled", at: now
+                ) { $0.plannedDay = day }
+            }
             offerUndo(entry, message: "“\(row.task.title)” planned for \(day.shortText)")
         }
     }

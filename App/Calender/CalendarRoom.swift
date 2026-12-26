@@ -121,10 +121,23 @@ struct CalendarRoom: View {
         let range = periodRange
         let floor = visibleMonth == model.todayDay.firstOfMonth && mode == .month
             ? model.todayDay : range.start
+        return openTaskCount(from: floor, to: range.end)
+    }
+
+    /// Open tasks planned, due or booked at a time in these days, each
+    /// counted once.
+    private func openTaskCount(from first: LocalDay, to last: LocalDay) -> Int {
         var ids = Set<UUID>()
         for row in model.allTasks where !row.task.isCompleted {
             for day in [row.task.plannedDay, row.task.deadline?.day].compactMap({ $0 })
-            where day >= floor && day <= range.end {
+            where day >= first && day <= last {
+                ids.insert(row.task.id)
+            }
+        }
+        let start = first.start(in: .current)
+        let end = last.adding(days: 1).start(in: .current)
+        for block in model.workBlocks where block.startDate < end && block.endDate > start {
+            if let row = model.taskRow(block.taskID), !row.task.isCompleted {
                 ids.insert(row.task.id)
             }
         }
@@ -634,14 +647,7 @@ struct CalendarRoom: View {
     private func openTaskCount(inMonthStarting month: LocalDay) -> Int {
         let end = month.addingMonths(1).adding(days: -1)
         let floor = month == model.todayDay.firstOfMonth ? model.todayDay : month
-        var ids = Set<UUID>()
-        for row in model.allTasks where !row.task.isCompleted {
-            for day in [row.task.plannedDay, row.task.deadline?.day].compactMap({ $0 })
-            where day >= floor && day <= end {
-                ids.insert(row.task.id)
-            }
-        }
-        return ids.count
+        return openTaskCount(from: floor, to: end)
     }
 
     private func yearPad(year: Int) -> some View {
@@ -917,7 +923,8 @@ struct CalendarRoom: View {
                 add(icon: "checkmark.circle", hex: nil)
             }
         }
-        for block in model.workBlocks where block.covers(day) {
+        for block in model.workBlocks where block.covers(day)
+            && !(model.taskRow(block.taskID)?.task.isCompleted ?? false) {
             if let category = model.category(model.taskRow(block.taskID)?.task.categoryID) {
                 add(icon: category.iconName, hex: category.colorHex)
             } else if let project = model.project(block.projectID) {
@@ -1594,24 +1601,29 @@ struct CalendarRoom: View {
     private func items(on day: LocalDay) -> [DayItem] {
         var timed: [(Date, DayItem)] = []
         var untimed: [DayItem] = []
-        // A task with a block this day is shown by its block, unless it is
-        // also due this day.
+        // A task with a booked time this day is shown once, at that time.
         let blockedTaskIDs = Set(
             model.workBlocks
                 .filter { $0.covers(day) }
                 .compactMap(\.taskID)
         )
         for row in model.allTasks where row.task.plannedDay == day || row.task.deadline?.day == day {
-            if blockedTaskIDs.contains(row.id), row.task.deadline?.day != day { continue }
+            if blockedTaskIDs.contains(row.id) { continue }
             untimed.append(.task(row))
         }
         for block in model.workBlocks where block.covers(day) {
+            // A repeating task is completed by its occurrence, not here.
+            let item: DayItem = if let row = model.taskRow(block.taskID), row.task.schedule == nil {
+                .timedTask(row, block)
+            } else {
+                .block(block)
+            }
             if block.isAllDaySpan {
-                untimed.append(.block(block))
+                untimed.append(item)
             } else {
                 timed.append((
                     max(block.startDate, day.start(in: .current)),
-                    .block(block)
+                    item
                 ))
             }
         }
@@ -1670,6 +1682,8 @@ struct CalendarRoom: View {
         switch item {
         case .task(let row):
             TaskCardView(row: row)
+        case .timedTask(let row, let block):
+            TaskCardView(row: row, block: block)
         case .occurrence(let occurrence):
             OccurrenceCardView(occurrence: occurrence)
         case .block(let block):

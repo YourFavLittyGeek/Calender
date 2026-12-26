@@ -88,6 +88,29 @@ public struct PlanningActions: Sendable {
         return try await apply(action, edits, now)
     }
 
+    /// Moves a booked time to another day. It keeps its time of day and its length in days, also across a clock change.
+    /// A task that was planned for the day the booking leaves goes along, so it does not stay behind.
+    @discardableResult
+    public func moveBlock(_ id: UUID, to day: LocalDay, at now: Moment) async throws -> HistoryEntry {
+        var block = try await get(ScheduledWorkBlock.self, id)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = now.timeZone
+        let from = LocalDay(containing: block.value.startDate, in: now.timeZone)
+        let days = day.daysSinceEpoch - from.daysSinceEpoch
+        block.value.startDate = calendar.date(byAdding: .day, value: days, to: block.value.startDate) ?? block.value.startDate
+        block.value.endDate = calendar.date(byAdding: .day, value: days, to: block.value.endDate) ?? block.value.endDate
+        let moved = block.value.record.touched(at: now.date)
+        try moved.validateForSaving()
+        var edits = [Edit(id: moved.id, record: moved, basedOn: block.version)]
+        if let taskID = block.value.taskID, var task = try await store.find(TaskItem.self, taskID), task.value.plannedDay == from {
+            task.value.plannedDay = day
+            let planned = task.value.record.touched(at: now.date)
+            try planned.validateForSaving()
+            edits.append(Edit(id: planned.id, record: planned, basedOn: task.version))
+        }
+        return try await apply("workBlockMoved", edits, now)
+    }
+
     // MARK: Completing
 
     public enum OpenSubtasks: Sendable { case ask, completeToo, leaveOpen }

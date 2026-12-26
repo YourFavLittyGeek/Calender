@@ -99,6 +99,14 @@ public struct LocalDay: Hashable, Comparable, Sendable {
         return calendar.startOfDay(for: LocalDateTime(day: self, uncheckedHour: 12).date(in: timeZone))
     }
 
+    /// A sensible hour for something new on this day: `usual`, or the next full hour if that has already passed today.
+    /// Nil when today has no full hour left.
+    public func suggestedHour(usual: Int, now: Date, in timeZone: TimeZone) -> Int? {
+        guard self == LocalDay(containing: now, in: timeZone) else { return usual }
+        let next = LocalDateTime(now, in: timeZone).hour + 1
+        return next > 23 ? nil : max(usual, next)
+    }
+
     public static func daysInMonth(_ month: Int, year: Int) -> Int {
         switch month {
         case 2: return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 ? 29 : 28
