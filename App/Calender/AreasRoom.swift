@@ -1195,7 +1195,7 @@ struct ProjectDetailView: View {
         .scrollIndicators(.hidden)
         .background(Color.page.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if project != nil { addBar }
+            if project != nil { addBar.coversListBelow() }
         }
         .accessibilityIdentifier("project-tasks")
     }
