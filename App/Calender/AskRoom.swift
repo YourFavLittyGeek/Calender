@@ -30,32 +30,38 @@ final class AskSession {
         let question: String
         /// Nil while the model is reading.
         var answer: String?
+        var sections: [AskAnswer.Section] = []
         var cards: [Card] = []
+        var needsWorkingHours = false
     }
 
     var draft = ""
     private(set) var messages: [Message] = []
     private(set) var isReading = false
 
-    func send(_ model: AppModel) async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// - Parameter question: One to ask again. Nil sends what was typed.
+    func send(_ model: AppModel, again question: String? = nil) async {
+        let text = question ?? draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isReading else { return }
-        draft = ""
+        if question == nil { draft = "" }
         isReading = true
         defer { isReading = false }
         let message = Message(question: text)
         messages.append(message)
         do {
             let result = model.assistantPlan(try await AskReader.read(text))
+            let answers = result.questions.map(model.assistantAnswer)
             var lines = result.notes
             if !result.proposals.isEmpty {
                 lines.insert(result.proposals.count == 1 ? "Here is what I would do:" : "Here is what I would change:", at: 0)
-            } else if result.hasOther || lines.isEmpty {
-                lines.append("I can add, move and finish tasks, and set reminders. Summaries come later.")
+            } else if result.hasOther || (lines.isEmpty && answers.isEmpty) {
+                lines.append("I can show a day or a week, say what is overdue and plan your week. I can also add, move and finish tasks, and set reminders.")
             }
             update(message.id) {
-                $0.answer = lines.joined(separator: "\n\n")
-                $0.cards = result.proposals.map(model.assistantCard)
+                $0.answer = (answers.map(\.text) + lines).joined(separator: "\n\n")
+                $0.needsWorkingHours = answers.contains(where: \.needsWorkingHours)
+                $0.sections = answers.flatMap(\.sections)
+                $0.cards = (result.proposals + answers.flatMap(\.proposals)).map(model.assistantCard)
             }
         } catch {
             // The words come back, so they need not be typed again.
@@ -63,6 +69,13 @@ final class AskSession {
             let problem = (error as? AskProblem)?.text ?? "I did not understand that. Please say it another way."
             update(message.id) { $0.answer = problem }
         }
+    }
+
+    func useUsualHours(for message: Message, _ model: AppModel) async {
+        update(message.id) { $0.needsWorkingHours = false }
+        await model.useDefaultWorkingHours()
+        await model.refresh()
+        await send(model, again: message.question)
     }
 
     func approve(_ card: Card, in message: UUID, _ model: AppModel) async {
@@ -134,9 +147,10 @@ struct AskRoom: View {
     @AppStorage(AppSettings.notificationsEnabledKey) private var notificationsEnabled = false
 
     private static let examples = [
+        "How does my day look?",
+        "Plan my week",
         "Call the dentist tomorrow at 3pm",
-        "Remind me to drink water in 20 minutes",
-        "Plan the reading for Friday"
+        "Remind me to drink water in 20 minutes"
     ]
 
     var body: some View {
@@ -193,7 +207,7 @@ struct AskRoom: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
-            Text("Tell me what to add, move or finish, or when to remind you. You approve every change.")
+            Text("Ask about your day, or tell me what to add, move or finish. You approve every change.")
                 .font(TypeScale.body)
                 .foregroundStyle(Color.ink)
             Text("Your words stay on this iPhone.")
@@ -259,6 +273,16 @@ struct AskRoom: View {
                 ProgressView()
                     .accessibilityLabel("Reading")
             }
+            if message.needsWorkingHours {
+                Button("Use Monday–Friday, 9–5") {
+                    Task { await session.useUsualHours(for: message, model) }
+                }
+                .buttonStyle(PrimaryPillButtonStyle())
+                .accessibilityIdentifier("ask-usual-hours")
+            }
+            ForEach(message.sections) { section in
+                sectionView(section)
+            }
             ForEach(message.cards) { card in
                 cardView(card, in: message.id)
             }
@@ -272,6 +296,47 @@ struct AskRoom: View {
                 .accessibilityIdentifier("ask-approve-all")
             }
         }
+    }
+
+    private func sectionView(_ section: AskAnswer.Section) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            if let title = section.title {
+                Text(title)
+                    .font(TypeScale.subheadSemibold)
+                    .foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            ForEach(section.lines) { line in
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                    Image(systemName: line.isDone ? "checkmark.circle" : line.symbol)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                    Text(line.title)
+                        .font(TypeScale.callout)
+                        .strikethrough(line.isDone)
+                        .foregroundStyle(line.isDone ? Color.secondaryText : Color.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let detail = line.detail {
+                        Text(detail)
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(Color.secondaryText)
+                            .monospacedDigit()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(line.isDone ? "Done" : "")
+            }
+            if section.more > 0 {
+                Text("and \(section.more) more")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+            }
+        }
+        .padding(Spacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
     }
 
     private func cardView(_ card: AskSession.Card, in message: UUID) -> some View {

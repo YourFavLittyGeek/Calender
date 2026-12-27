@@ -125,7 +125,7 @@ final class AppModel {
     private var backupDirectory: URL?
     private var listening: Task<Void, Never>?
     private var isAddingCaptures = false
-    private var now: Moment { Moment(Date(), in: .current) }
+    var now: Moment { Moment(Date(), in: .current) }
 
     /// Today where the user is.
     var todayDay: LocalDay { now.today }
@@ -1038,7 +1038,9 @@ final class AppModel {
             let old = when.meaning == .deadline
                 ? row?.task.deadline.map { "Due \($0.text)" }
                 : row?.nextBlock.map { text($0.startDate) } ?? row?.task.plannedDay?.shortText
-            details = [[old, text(when)].compactMap { $0 }.joined(separator: " → ")]
+            // The deadline shows why a planned time is where it is.
+            let due = when.meaning == .deadline ? nil : row?.task.deadline.map { "Due \($0.day.shortText)" }
+            details = [[old, text(when)].compactMap { $0 }.joined(separator: " → "), due].compactMap { $0 }
             symbol = "calendar"
             problem = warning(when, besides: id)
         case .finish:
@@ -1054,7 +1056,7 @@ final class AppModel {
         )
     }
 
-    private var assistantDuration: TimeInterval {
+    var assistantDuration: TimeInterval {
         let minutes = AppSettings.defaultDurationMinutes
         return TimeInterval((minutes > 0 ? minutes : 30) * 60)
     }

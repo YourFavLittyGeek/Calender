@@ -73,6 +73,8 @@ enum AskReader {
     }
 
     static func read(_ text: String) async throws -> [AssistantRequest] {
+        // Plain questions are understood without the model.
+        if let question = AssistantRequest.question(in: text) { return [question] }
         #if DEBUG
         if isScripted { return scripted(text) }
         #endif
@@ -117,11 +119,11 @@ private struct Understood {
 @available(iOS 26, *)
 @Generable
 private struct UnderstoodItem {
-    @Guide(description: "add: a new task. move: another day or time for an existing task. finish: an existing task is done. remind: only a reminder. other: a question, or anything else")
+    @Guide(description: "add: a new task. move: another day or time for an existing task. finish: an existing task is done. remind: only a reminder. show: a question about what is on a day or in a week. overdue: a question about what is overdue. plan: find times for all tasks of a day or week. other: anything else")
     var kind: UnderstoodKind
-    @Guide(description: "Short title of the task, without its date, time or reminder")
+    @Guide(description: "Short title of the task, without its date, time or reminder. Empty for show, overdue and plan")
     var task: String
-    @Guide(description: "The day and time of the task in the person's own words, such as 'tomorrow at 3pm' or 'by Friday'. Leave out if none was said")
+    @Guide(description: "The day and time in the person's own words, such as 'tomorrow at 3pm', 'by Friday' or 'this week'. Leave out if none was said")
     var when: String?
     @Guide(description: "The project or area the person named for a new task. Leave out if none was said")
     var place: String?
@@ -134,7 +136,7 @@ private struct UnderstoodItem {
 @available(iOS 26, *)
 @Generable
 private enum UnderstoodKind {
-    case add, move, finish, remind, other
+    case add, move, finish, remind, show, overdue, plan, other
 }
 
 @available(iOS 26, *)
@@ -144,7 +146,9 @@ private enum AppleModel {
         Copy days and times exactly as the person said them. Never work out a date, and never add a day, a time, \
         a reminder or a task that the person did not mention. \
         Example: "Call Mia tomorrow at 3 and remind me 10 minutes before. Move Cardio to Friday" is two requests: \
-        add, task "Call Mia", when "tomorrow at 3", reminderMinutesBefore 10; and move, task "Cardio", when "Friday".
+        add, task "Call Mia", when "tomorrow at 3", reminderMinutesBefore 10; and move, task "Cardio", when "Friday". \
+        "Plan the reading for Friday" is one request: add, task "Reading", when "Friday". \
+        "Am I busy on Friday?" is one request: show, when "Friday".
         """
 
     /// A new session each time, so an earlier message never leaks into this one.
@@ -171,6 +175,9 @@ private enum AppleModel {
         case .move: .move
         case .finish: .finish
         case .remind: .remind
+        case .show: .show
+        case .overdue: .overdue
+        case .plan: .plan
         case .other: .other
         }
     }

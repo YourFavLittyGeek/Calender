@@ -4,7 +4,12 @@ import Domain
 /// One thing that a language model read out of a sentence. **It holds the user's words, not dates or IDs**, so a model
 /// never decides when something is or which task is meant: `AssistantPlanner` works that out by fixed rules.
 public struct AssistantRequest: Equatable, Sendable {
-    public enum Kind: String, CaseIterable, Sendable { case add, move, finish, remind, other }
+    public enum Kind: String, CaseIterable, Sendable {
+        case add, move, finish, remind
+        /// Questions. `when` is the day or the week that was asked about.
+        case show, overdue, plan
+        case other
+    }
 
     public var kind: Kind
     /// The title of a new task, or how an existing one was called.
@@ -61,7 +66,8 @@ public struct AssistantPlanner: Sendable {
         public var proposals: [AssistantProposal] = []
         /// What was left out, and why.
         public var notes: [String] = []
-        /// Something was asked that is not a change.
+        public var questions: [AssistantQuestion] = []
+        /// Something was asked that is neither a change nor one of these questions.
         public var hasOther = false
     }
 
@@ -69,6 +75,7 @@ public struct AssistantPlanner: Sendable {
     private let projects: [Project]
     private let categories: [Domain.Category]
     private let parser: EntryParser
+    private let firstWeekday: Weekday
 
     /// - Parameter rows: The open tasks.
     public init(
@@ -78,6 +85,7 @@ public struct AssistantPlanner: Sendable {
         self.rows = rows
         self.projects = projects
         self.categories = categories
+        self.firstWeekday = firstWeekday
         parser = EntryParser(dayComesFirst: dayComesFirst, firstWeekday: firstWeekday)
     }
 
@@ -86,6 +94,15 @@ public struct AssistantPlanner: Sendable {
         for request in requests {
             let name = request.task.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: "\"“”")))
             guard request.kind != .other else { result.hasOther = true; continue }
+            if [.show, .overdue, .plan].contains(request.kind) {
+                do {
+                    let question = try question(for: request, now)
+                    if !result.questions.contains(question) { result.questions.append(question) }
+                } catch let note as Note {
+                    result.notes.append(note.text)
+                } catch {}
+                continue
+            }
             guard !name.isEmpty else {
                 result.notes.append("I could not tell which task you mean.")
                 continue
@@ -109,7 +126,7 @@ public struct AssistantPlanner: Sendable {
         for request: AssistantRequest, _ name: String, _ now: Moment, _ notes: inout [String]
     ) throws -> AssistantProposal? {
         switch request.kind {
-        case .other:
+        case .other, .show, .overdue, .plan:
             return nil
         case .add:
             return try new(request, name, now, &notes)
@@ -171,6 +188,29 @@ public struct AssistantPlanner: Sendable {
         }
         try refusePast(when, now, isReminder: true)
         return .at(Self.date(when, now))
+    }
+
+    // MARK: Questions
+
+    private func question(for request: AssistantRequest, _ now: Moment) throws -> AssistantQuestion {
+        if request.kind == .overdue { return .overdue }
+        let today = now.today, isPlan = request.kind == .plan
+        let days: ClosedRange<LocalDay>
+        let words = Self.words(request.when)?.lowercased()
+        switch words {
+        case nil, "week", "my week", "this week", "the week":
+            days = words == nil && !isPlan ? today...today : today...today.adding(days: 6)
+        case "today", "day", "my day":
+            days = today...today
+        case "next week":
+            let start = today.adding(days: 7 - (today.weekday.rawValue - firstWeekday.rawValue + 7) % 7)
+            days = start...start.adding(days: 6)
+        case let words?:
+            let day = try time(words, now).day
+            guard day >= today else { throw Note(text: "I can only look at today and the days after it.") }
+            days = day...day
+        }
+        return isPlan ? .plan(days) : .show(days)
     }
 
     // MARK: When

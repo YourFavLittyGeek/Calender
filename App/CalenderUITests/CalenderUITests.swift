@@ -136,6 +136,63 @@ final class CalenderUITests: XCTestCase {
         keepPicture("Ask, undone")
     }
 
+    /// Questions are answered from the user's own tasks, and planned times wait for approval.
+    func testAskAnswersQuestionsAndPlansTheWeek() {
+        app.terminate()
+        app.launchArguments = ["-uiTesting", "-uiTestingAsk"]
+        app.launch()
+        waitForRoom("Today")
+        app.buttons["room-Ask"].tap()
+        waitForRoom("Ask")
+        let field = app.descendants(matching: .any)["ask-field"].firstMatch
+        func ask(_ text: String) {
+            wait(field)
+            field.tap()
+            field.typeText(text)
+            app.buttons["ask-send"].tap()
+            wait(app.buttons["room-Ask"])
+        }
+        func text(_ words: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        }
+        // Six days ahead, so there are working days before it whenever this runs.
+        let name = "Paint the door \(Int.random(in: 1000...9999))"
+        let weekday = Date(timeIntervalSinceNow: 6 * 86_400).formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_US")))
+        ask("add \(name) | by \(weekday)")
+        let approve = app.buttons["Approve \(name)"]
+        wait(approve)
+        approve.tap()
+        wait(app.buttons["Undo \(name)"])
+
+        ask("What do I have this week?")
+        wait(text("in the next 7 days"))
+        // Its line in the answer, not my question or the card above.
+        wait(app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS 'Due' AND NOT label CONTAINS 'New task'", name
+        )).firstMatch)
+        keepPicture("Ask, this week")
+        ask("How does my day look?")
+        wait(text(" today"))
+        keepPicture("Ask, today")
+        ask("What is overdue?")
+        wait(text("overdue."))
+        keepPicture("Ask, overdue")
+
+        ask("Plan my week")
+        let usual = app.buttons["ask-usual-hours"]
+        if usual.waitForExistence(timeout: 5) {
+            keepPicture("Ask, needs working hours")
+            usual.tap()
+        }
+        wait(approve)
+        keepPicture("Ask, planned week")
+        let undos = app.buttons.matching(NSPredicate(format: "label == %@", "Undo \(name)"))
+        approve.tap()
+        let planned = expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: undos)
+        wait(for: [planned], timeout: 15)
+        keepPicture("Ask, planned time approved")
+    }
+
     /// Without Apple Intelligence it says what is missing.
     func testAskSaysWhyItIsNotAvailable() {
         waitForRoom("Today")
