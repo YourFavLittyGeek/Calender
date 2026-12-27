@@ -79,6 +79,11 @@ final class NewScreensPictures: XCTestCase {
                 app.scrollViews.firstMatch.swipeUp()
                 keep("07 Add sheet, task, lower part")
                 app.scrollViews.firstMatch.swipeDown()
+                // That swipe may also close the sheet, which is still empty.
+                if !app.buttons["Event"].firstMatch.waitForExistence(timeout: 3) {
+                    tap(app.buttons["Add task or event to this project"].firstMatch)
+                    _ = app.buttons["Event"].firstMatch.waitForExistence(timeout: 8)
+                }
                 if app.buttons["Event"].firstMatch.exists { app.buttons["Event"].firstMatch.tap() }
                 keep("08 Add sheet, event")
                 // Typed text survives a swipe down, and × asks first.
@@ -101,6 +106,24 @@ final class NewScreensPictures: XCTestCase {
         keep("11 Project, one done")
         if tap(app.buttons["Back to projects"].firstMatch) { keep("12 Area, with progress") }
         if tap(app.buttons["Back to Areas"].firstMatch) { keep("13 Areas wheel, recent projects") }
+
+        // Areas in the bar goes back to its first screen, from any depth.
+        wheel.tap()
+        if tap(labelled("Website relaunch,")) {
+            tap(app.buttons["room-Areas"])
+            XCTAssertTrue(wheel.waitForExistence(timeout: 8), "Areas did not go back to its first screen")
+        }
+        if tap(app.buttons["areas-new-project"].firstMatch) {
+            keep("13b Areas, new project")
+            tap(app.buttons["Cancel"].firstMatch)
+        }
+        app.buttons["Add Task"].firstMatch.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["New Area"].firstMatch.waitForExistence(timeout: 5), "Holding + offers nothing")
+        keep("13c Holding +")
+        tap(app.buttons["Task for Today"].firstMatch)
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 8))
+        keep("13d Task for today")
+        app.buttons["Cancel"].firstMatch.tap()
 
         // Every area again, so the day and Today show the new tasks.
         tap(app.buttons["room-Today"])
