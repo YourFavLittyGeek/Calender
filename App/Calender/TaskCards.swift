@@ -15,6 +15,8 @@ struct TaskCardView: View {
     /// The booked time this card stands for, on a day that shows the
     /// task by its time. Rescheduling the card moves this time.
     var block: ScheduledWorkBlock?
+    /// The day whose list shows the card, which then needs no date of its own.
+    var listedOn: LocalDay?
     /// Hide the project tag where the project is already the context.
     var showsProject = true
     /// One line: title, time and a mark when it waits for another task.
@@ -253,13 +255,19 @@ struct TaskCardView: View {
                 : day.start(in: .current).formatted(.dateTime.day().month(.abbreviated))
         }
         if isOverdue, let deadline = task.deadline { return "Due \(day(deadline.day))" }
+        if let block {
+            return block.isAllDaySpan
+                ? "All day" : block.startDate.formatted(date: .omitted, time: .shortened)
+        }
         if let block = row.nextBlock {
             let date = LocalDay(containing: block.startDate, in: .current)
             return date == model.todayDay
                 ? block.startDate.formatted(date: .omitted, time: .shortened) : day(date)
         }
-        if let deadline = task.deadline { return "Due \(day(deadline.day))" }
-        return task.plannedDay.map(day)
+        if let deadline = task.deadline {
+            return deadline.day == listedOn ? "Due" : "Due \(day(deadline.day))"
+        }
+        return task.plannedDay == listedOn ? nil : task.plannedDay.map(day)
     }
 
     private var fullCard: some View {

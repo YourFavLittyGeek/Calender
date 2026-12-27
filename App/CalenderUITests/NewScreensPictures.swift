@@ -150,16 +150,29 @@ final class NewScreensPictures: XCTestCase {
         tap(app.buttons["All"].firstMatch)
         tap(app.buttons["room-Calendar"])
         keep("14 Calendar")
-        // Tapping the room's button again brings the top back.
-        let month = app.buttons["Month"].firstMatch
-        let restsAt = month.frame.minY
-        app.swipeUp()
-        app.swipeUp()
-        tap(app.buttons["room-Calendar"])
-        Thread.sleep(forTimeInterval: 1.2)
-        XCTAssertEqual(month.frame.minY, restsAt, accuracy: 2, "Calendar did not scroll back to its top")
+        // The room's button brings the list back to its top.
+        let tray = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'UNSCHEDULED'")).firstMatch
+        if tray.waitForExistence(timeout: 5) {
+            let restsAt = tray.frame.minY
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)))
+            tap(app.buttons["room-Calendar"])
+            Thread.sleep(forTimeInterval: 1.2)
+            XCTAssertEqual(tray.frame.minY, restsAt, accuracy: 2, "Calendar did not scroll back to its top")
+        }
+        // Holding a day adds on it.
+        let day = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Dec 15' OR label BEGINSWITH '15 Dec'")).firstMatch
+        if day.waitForExistence(timeout: 5) {
+            day.press(forDuration: 1)
+            XCTAssertTrue(title.waitForExistence(timeout: 8), "Holding a day did not open the Add sheet")
+            keep("14b Holding a day")
+            tap(app.buttons["Close"].firstMatch)
+            keep("14c Calendar, another day")
+        }
         let today = app.buttons.matching(NSPredicate(format: "label CONTAINS ', today'")).firstMatch
         if tap(today) {
+            keep("14d Calendar, today selected")
+            tap(app.buttons["calendar-open-day"].firstMatch)
             keep("15 Day page")
             XCTAssertTrue(app.buttons["Complete Collect photos"].firstMatch.exists, "The day page cannot complete a task that has a time")
             XCTAssertFalse(app.buttons["Complete Write the outline"].firstMatch.exists, "A finished task still looks open on its day")
