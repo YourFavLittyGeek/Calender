@@ -1,4 +1,5 @@
 import SwiftUI
+import Domain
 
 enum Room: String, CaseIterable, Identifiable {
     case areas = "Areas", today = "Today", calendar = "Calendar"
@@ -24,13 +25,14 @@ struct RootView: View {
     @State private var room = AppSettings.startRoom.room
     /// One area filter shared by Areas and Today, as in the mockup.
     @State private var selectedCategoryID: UUID?
-    @State private var isAdding = false
+    @State private var addMenu = AddMenuState()
+    @State private var adding: AddChoice?
+    /// What Areas shows: its wheel, an area, or an open project.
+    @State private var areasAdd = AddChoice.project(area: nil)
+    /// The day selected in Calendar, which its + adds to.
+    @State private var calendarDay = LocalDay(containing: Date(), in: .current)
     /// Changes when Areas is tapped in the bar: back to its first screen.
     @State private var areasHome = 0
-    @State private var addsForToday = false
-    @State private var showsAddItem = false
-    @State private var showsNewProject = false
-    @State private var showsNewArea = false
     /// What the bar/dots show. The paged TabView flips `room` as the
     /// page crosses halfway under the finger, and the capsule follows
     /// in that same moment — no settle delay (device feedback: the
@@ -73,9 +75,9 @@ struct RootView: View {
     private var rooms: some View {
         ZStack {
             TabView(selection: $room) {
-                AreasRoom(selectedCategoryID: $selectedCategoryID, home: areasHome).tag(Room.areas)
+                AreasRoom(selectedCategoryID: $selectedCategoryID, home: areasHome, addChoice: $areasAdd).tag(Room.areas)
                 TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today).tag(Room.today)
-                CalendarRoom().tag(Room.calendar)
+                CalendarRoom(selectedDay: $calendarDay).tag(Room.calendar)
             }
             .environment(
                 \.settingsSheetPresented,
@@ -110,6 +112,8 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 122)
             .padding(.horizontal, Spacing.screenInset)
+
+            AddMenuOverlay(choices: addChoices, menu: $addMenu) { adding = $0 }
 
             if let session = model.focusSession, !focusMinimized {
                 FocusOverlay(session: session) {
@@ -163,7 +167,7 @@ struct RootView: View {
             case "capture":
                 room = .today
                 barRoom = .today
-                isAdding = true
+                adding = .today(area: listArea)
             case "focus":
                 if model.focusSession != nil {
                     focusMinimized = false
@@ -179,30 +183,7 @@ struct RootView: View {
                 break
             }
         }
-        .sheet(isPresented: $isAdding, onDismiss: { addsForToday = false }) {
-            // Filed under the area the list shows, or it would vanish from it.
-            AddTaskSheet(
-                plansToday: addsForToday || room == .today,
-                categoryID: room == .calendar ? nil : model.category(selectedCategoryID)?.id
-            )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showsAddItem) {
-            AddItemSheet()
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showsNewProject) {
-            NewProjectSheet(categoryID: model.category(selectedCategoryID)?.id)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showsNewArea) {
-            NewAreaSheet()
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
+        .sheet(item: $adding) { AddChoiceSheet(choice: $0) }
         .sheet(item: $surface) { surface in
             SurfaceSheet(
                 surface: surface,
@@ -218,7 +199,9 @@ struct RootView: View {
                     // presenting capture over the rooms.
                     Task {
                         try? await Task.sleep(for: .milliseconds(350))
-                        isAdding = true
+                        adding = room == .today
+                            ? .today(area: listArea)
+                            : .quick(area: room == .areas ? listArea : nil)
                     }
                 },
                 onOpenSettings: {
@@ -290,7 +273,7 @@ struct RootView: View {
         if PendingUIRequest.consume(.capture) {
             room = .today
             barRoom = .today
-            isAdding = true
+            adding = .today(area: listArea)
         } else if PendingUIRequest.consume(.today) {
             room = .today
             barRoom = .today
@@ -450,33 +433,34 @@ struct RootView: View {
         reduceMotion || AppSettings.reduceAnimation
     }
 
-    /// A tap captures a quick task; holding offers the other things
-    /// that can be added.
     private var addButton: some View {
-        Button {
-            isAdding = true
-        } label: {
-            Image(systemName: "plus")
-                .font(TypeScale.icon(22))
-                .foregroundStyle(Color.page)
-                .frame(width: 56, height: 56)
-                .background(Color.ink, in: Circle())
-                .tokenShadow(.lifted)
-                .contentShape(Circle())
-                .contentShape(.contextMenuPreview, Circle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Task for Today", systemImage: "sun.max") {
-                addsForToday = true
-                isAdding = true
+        SmartAddButton(choices: addChoices, menu: $addMenu) { adding = $0 }
+    }
+
+    /// The area Areas and Today are showing, if any.
+    private var listArea: UUID? { model.category(selectedCategoryID)?.id }
+
+    /// What the + offers in this room, its own action first.
+    private var addChoices: [AddChoice] {
+        switch barRoom {
+        case .areas:
+            switch areasAdd {
+            case .task(let id):
+                // Moved to Trash while its page is still open.
+                guard let project = model.project(id) else {
+                    return AddChoice.all(first: .project(area: listArea), area: listArea)
+                }
+                return AddChoice.all(first: areasAdd, area: project.categoryID, project: id)
+            case .project(let area):
+                return AddChoice.all(first: areasAdd, area: area)
+            default:
+                return AddChoice.all(first: areasAdd, area: listArea)
             }
-            Button("Task or Event…", systemImage: "calendar") { showsAddItem = true }
-            Button("New Project", systemImage: Glyph.project) { showsNewProject = true }
-            Button("New Area", systemImage: Glyph.area) { showsNewArea = true }
+        case .today:
+            return AddChoice.all(first: .today(area: listArea), area: listArea)
+        case .calendar:
+            return AddChoice.all(first: .day(calendarDay), day: calendarDay)
         }
-        .accessibilityLabel("Add Task")
-        .accessibilityHint("Touch and hold to add a project, an area or an event")
     }
 }
 

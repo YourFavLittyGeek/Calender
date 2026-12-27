@@ -34,6 +34,9 @@ final class NewScreensPictures: XCTestCase {
 
     private func title(for kind: String) -> XCUIElement { app.textFields["Title or Describe \(kind)"].firstMatch }
 
+    /// The one + button; its label says what a tap adds.
+    private var plus: XCUIElement { app.buttons["smart-add"].firstMatch }
+
     private var wheel: XCUIElement { labelled("Areas wheel") }
 
     private func newProject(_ name: String) {
@@ -46,7 +49,7 @@ final class NewScreensPictures: XCTestCase {
     }
 
     private func newTask(_ name: String, timed: Bool, picture: String? = nil) {
-        guard tap(app.buttons["Add task or event to this project"].firstMatch) else { return }
+        guard tap(plus) else { return }
         let title = self.title
         guard tap(title) else { return }
         title.typeText(name)
@@ -73,7 +76,7 @@ final class NewScreensPictures: XCTestCase {
         keep("05 Project, empty")
 
         // The sheet as it opens, and its two kinds.
-        if tap(app.buttons["Add task or event to this project"].firstMatch) {
+        if tap(plus) {
             keep("06 Add sheet, as it opens")
             if title.waitForExistence(timeout: 8) {
                 app.scrollViews.firstMatch.swipeUp()
@@ -81,7 +84,7 @@ final class NewScreensPictures: XCTestCase {
                 app.scrollViews.firstMatch.swipeDown()
                 // That swipe may also close the sheet, which is still empty.
                 if !app.buttons["Event"].firstMatch.waitForExistence(timeout: 3) {
-                    tap(app.buttons["Add task or event to this project"].firstMatch)
+                    tap(plus)
                     _ = app.buttons["Event"].firstMatch.waitForExistence(timeout: 8)
                 }
                 if app.buttons["Event"].firstMatch.exists { app.buttons["Event"].firstMatch.tap() }
@@ -104,6 +107,10 @@ final class NewScreensPictures: XCTestCase {
         let done = app.buttons["Complete Write the outline"].firstMatch
         if done.waitForExistence(timeout: 5) { done.tap() } else { XCTFail("Cannot complete the new task in its project") }
         keep("11 Project, one done")
+        if tap(app.buttons["project-dependencies"].firstMatch) {
+            keep("11b Dependencies")
+            tap(app.buttons["Done"].firstMatch)
+        }
         if tap(app.buttons["Back to projects"].firstMatch) { keep("12 Area, with progress") }
         if tap(app.buttons["Back to Areas"].firstMatch) { keep("13 Areas wheel, recent projects") }
 
@@ -113,17 +120,30 @@ final class NewScreensPictures: XCTestCase {
             tap(app.buttons["room-Areas"])
             XCTAssertTrue(wheel.waitForExistence(timeout: 8), "Areas did not go back to its first screen")
         }
-        if tap(app.buttons["areas-new-project"].firstMatch) {
+        XCTAssertTrue(plus.label.hasPrefix("Add: New project"), plus.label)
+        if tap(plus) {
             keep("13b Areas, new project")
             tap(app.buttons["Cancel"].firstMatch)
         }
-        app.buttons["Add Task"].firstMatch.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["New Area"].firstMatch.waitForExistence(timeout: 5), "Holding + offers nothing")
+        // Holding opens the choices, and they stay to be tapped.
+        plus.press(forDuration: 1.2)
+        let area = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New area'")).firstMatch
+        XCTAssertTrue(area.waitForExistence(timeout: 5), "Holding + offers nothing")
         keep("13c Holding +")
-        tap(app.buttons["Task for Today"].firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Task for today'")).firstMatch)
         XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 8))
         keep("13d Task for today")
         app.buttons["Cancel"].firstMatch.tap()
+        // One move: hold, slide up to a choice, let go.
+        tap(app.buttons["room-Today"])
+        XCTAssertTrue(plus.label.hasPrefix("Add: Task for today"), plus.label)
+        let start = plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -192)),
+                    withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(app.textFields["Title or Describe Event"].firstMatch.waitForExistence(timeout: 8),
+                      "Sliding to Event did not open it")
+        keep("13e Slid to Event")
+        tap(app.buttons["Close"].firstMatch)
 
         // Every area again, so the day and Today show the new tasks.
         tap(app.buttons["room-Today"])

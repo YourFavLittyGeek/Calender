@@ -33,7 +33,8 @@ struct CalendarRoom: View {
     @State private var mode = AppSettings.calendarMode.mode
     private let preferences = AppPreferences()
     @State private var visibleMonth = LocalDay(containing: Date(), in: .current).firstOfMonth
-    @State private var selectedDay = LocalDay(containing: Date(), in: .current)
+    /// Owned by `RootView`, whose + adds to it.
+    @Binding var selectedDay: LocalDay
     @State private var upcomingSort = UpcomingSort.byDate
     /// Page peel: 0 = page flat, 1 = page fully peeled away.
     @State private var peelProgress: CGFloat = 0

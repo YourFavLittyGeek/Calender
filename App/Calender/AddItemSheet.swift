@@ -51,7 +51,7 @@ struct AddItemSheet: View {
     /// Reminders/Calendar red, for values, the check and pickers.
     private static let red = Color(red: 1, green: 0.23, blue: 0.19)
 
-    @State private var kind: Kind = .task
+    @State private var kind: Kind
     @State private var title = ""
     @State private var notes = ""
     @State private var selectedProjectID: UUID?
@@ -67,7 +67,7 @@ struct AddItemSheet: View {
     @State private var allDay = false
     @State private var repeatChoice: RepeatChoice = .never
     /// The graphical calendar starts open, as in the mockup.
-    @State private var panel: Panel? = .date
+    @State private var panel: Panel?
     @State private var isSaving = false
     @State private var confirmsDiscard = false
     /// Set once the task itself is saved, so a repeat/block
@@ -81,7 +81,10 @@ struct AddItemSheet: View {
     ///     Project row can change it (or clear it).
     ///   - initialDay: Pre-dated from the day summary / calendar:
     ///     the task's date and the event's starts/ends land here.
-    init(projectID: UUID? = nil, initialDay: LocalDay? = nil) {
+    ///   - startsAsEvent: Opens on Event instead of Task.
+    init(projectID: UUID? = nil, initialDay: LocalDay? = nil, startsAsEvent: Bool = false) {
+        _kind = State(initialValue: startsAsEvent ? .event : .task)
+        _panel = State(initialValue: startsAsEvent ? nil : .date)
         let base = (initialDay
             ?? LocalDay(containing: Date(), in: .current)).start(in: .current)
         _selectedProjectID = State(initialValue: projectID)
