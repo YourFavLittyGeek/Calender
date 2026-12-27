@@ -325,31 +325,37 @@ struct AmbientGlow: View {
             .fill(color)
             .frame(width: 320, height: 170)
             .blur(radius: 52)
+            // Drawn once, not blurred again for every frame of a swipe.
+            .padding(120)
+            .drawingGroup()
+            .padding(-120)
             .opacity(colorScheme == .dark ? 0.16 : 0.10)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 }
 
-extension View {
-    /// For a bar pinned under a list: the page continues behind it down
-    /// to the screen's edge, so cards fade out above the bar instead of
-    /// showing around it.
-    func coversListBelow() -> some View {
-        background {
-            Color.page
-                .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .top) {
-                    LinearGradient(
-                        colors: [Color.page.opacity(0), Color.page],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                    .frame(height: 20)
-                    .offset(y: -20)
+/// Scrolls back to the top whenever the value changes.
+private struct ScrollsToTop: ViewModifier {
+    let trigger: Int
+    @State private var position = ScrollPosition(edge: .top)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onChange(of: trigger) {
+                withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
+                    position.scrollTo(edge: .top)
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+            }
+    }
+}
+
+extension View {
+    /// For a room's own scroll view, with the count of taps on its button.
+    func scrollsToTop(on trigger: Int) -> some View {
+        modifier(ScrollsToTop(trigger: trigger))
     }
 }
 

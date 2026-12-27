@@ -24,28 +24,40 @@ final class AppModel {
     private(set) var state = State.opening
     private(set) var today: Today?
     /// Open tasks only, in manual order.
-    private(set) var openTasks: [TaskRow] = []
+    private(set) var openTasks: [TaskRow] = [] { didSet { revision += 1 } }
     /// Every current task, completed ones included.
-    private(set) var allTasks: [TaskRow] = []
+    private(set) var allTasks: [TaskRow] = [] {
+        didSet { taskIndex = nil; revision += 1 }
+    }
     /// Areas, in the order they are shown.
-    private(set) var categories: [Domain.Category] = []
-    private(set) var projects: [Project] = []
-    private(set) var routines: [Routine] = []
+    private(set) var categories: [Domain.Category] = [] { didSet { revision += 1 } }
+    private(set) var projects: [Project] = [] { didSet { revision += 1 } }
+    private(set) var routines: [Routine] = [] { didSet { revision += 1 } }
     /// Milestones of every current project.
     private(set) var milestones: [Milestone] = []
     private(set) var dependencies: [TaskDependency] = []
     /// Work blocks and events overlapping the window around today that the
     /// calendar can show (about a year either way).
-    private(set) var workBlocks: [ScheduledWorkBlock] = []
-    private(set) var events: [CalendarEventSnapshot] = []
+    private(set) var workBlocks: [ScheduledWorkBlock] = [] { didSet { revision += 1 } }
+    private(set) var events: [CalendarEventSnapshot] = [] { didSet { revision += 1 } }
     /// Apple Calendar events the user chose to show (from EventKit;
     /// see AppleCalendar.swift). Never stored in the database: they
     /// are the iPhone calendars' own records, read fresh. The one
     /// calendar Calender writes — its dedicated write-back mirror —
     /// is excluded from this read (CalendarWriteBack.swift).
-    private(set) var appleEvents: [AppleCalendarEvent] = []
+    private(set) var appleEvents: [AppleCalendarEvent] = [] {
+        didSet { appleEventIndex = nil; revision += 1 }
+    }
     /// Occurrences of routines and repeating tasks in the same window.
-    private(set) var occurrenceRows: [CalendarOccurrence] = []
+    private(set) var occurrenceRows: [CalendarOccurrence] = [] {
+        didSet { occurrenceIndex = nil; revision += 1 }
+    }
+    /// Changes with any list above. Screens keep what they worked out from
+    /// the lists until it does, instead of again for every frame.
+    private(set) var revision = 0
+    @ObservationIgnored private var taskIndex: [UUID: TaskRow]?
+    @ObservationIgnored private var occurrenceIndex: [LocalDay: [CalendarOccurrence]]?
+    @ObservationIgnored private var appleEventIndex: [LocalDay: [AppleCalendarEvent]]?
     /// Current streak per routine, counted from its occurrences.
     private(set) var routineStreaks: [UUID: Int] = [:]
     private(set) var workingHours: [WorkingHoursRule] = []
@@ -598,7 +610,32 @@ final class AppModel {
 
     func taskRow(_ id: UUID?) -> TaskRow? {
         guard let id else { return nil }
-        return allTasks.first { $0.id == id }
+        let rows = allTasks
+        if let taskIndex { return taskIndex[id] }
+        let index = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        taskIndex = index
+        return index[id]
+    }
+
+    /// The occurrences whose time falls on this day, earliest first.
+    func occurrences(on day: LocalDay) -> [CalendarOccurrence] {
+        let rows = occurrenceRows
+        if let occurrenceIndex { return occurrenceIndex[day] ?? [] }
+        let index = Dictionary(grouping: rows) { LocalDay(containing: $0.effectiveDate, in: .current) }
+        occurrenceIndex = index
+        return index[day] ?? []
+    }
+
+    /// The Apple Calendar events that touch this day.
+    func appleEvents(on day: LocalDay) -> [AppleCalendarEvent] {
+        let events = appleEvents
+        if let appleEventIndex { return appleEventIndex[day] ?? [] }
+        var index: [LocalDay: [AppleCalendarEvent]] = [:]
+        for event in events {
+            for touched in event.days() { index[touched, default: []].append(event) }
+        }
+        appleEventIndex = index
+        return index[day] ?? []
     }
 
     func tasks(inProject projectID: UUID) -> [TaskRow] {

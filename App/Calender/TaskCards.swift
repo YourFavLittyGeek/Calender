@@ -15,14 +15,20 @@ struct TaskCardView: View {
     /// The booked time this card stands for, on a day that shows the
     /// task by its time. Rescheduling the card moves this time.
     var block: ScheduledWorkBlock?
+    /// The day whose list shows the card, which then needs no date of its own.
+    var listedOn: LocalDay?
     /// Hide the project tag where the project is already the context.
     var showsProject = true
+    /// One line: title, time and a mark when it waits for another task.
+    /// The rest is a tap away, in the editor.
+    var compact = false
     /// The four automatic swipe actions, long-press menu and VoiceOver
     /// actions. In Today, and in Areas' grouped open tasks.
     var swipeEnabled = false
     /// This is the first swipeable card and Today is visible: play the
     /// one-time swipe peek.
     var peekActive = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsReschedule = false
     @State private var showsRepetition = false
     @State private var showsEditor = false
@@ -175,21 +181,98 @@ struct TaskCardView: View {
         }
     }
 
+    @ViewBuilder
     private var card: some View {
-        HStack(alignment: .top, spacing: Spacing.xs) {
-            Button {
-                Task { await model.setCompleted(row, !task.isCompleted) }
-            } label: {
-                AnimatedCheckbox(
-                    isDone: task.isCompleted,
-                    color: accentHex.map(Color.text(hex:)) ?? Color.ink
-                )
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+        if compact { compactCard } else { fullCard }
+    }
+
+    private var checkbox: some View {
+        Button {
+            Task { await model.setCompleted(row, !task.isCompleted) }
+        } label: {
+            AnimatedCheckbox(
+                isDone: task.isCompleted,
+                color: accentHex.map(Color.text(hex:)) ?? Color.ink
+            )
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(task.isCompleted ? "Reopen \(task.title)" : "Complete \(task.title)")
+        .appSensoryFeedback(.success, trigger: task.isCompleted)
+    }
+
+    private var compactCard: some View {
+        HStack(spacing: Spacing.xs) {
+            checkbox
+            Text(task.title)
+                .font(TypeScale.bodyMedium)
+                .strikethrough(task.isCompleted)
+                .foregroundStyle(task.isCompleted ? Color.secondaryText : Color.ink)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                .animation(Motion.smooth(reduceMotion: reduceMotion), value: task.isCompleted)
+            Spacer(minLength: Spacing.s)
+            if !task.isCompleted {
+                if !row.waitingFor.isEmpty {
+                    Image(systemName: "link")
+                        .font(TypeScale.icon(13))
+                        .foregroundStyle(Color.secondaryText)
+                        .accessibilityLabel(
+                            "Waiting for \(row.waitingFor.map(\.title).formatted(.list(type: .and)))"
+                        )
+                }
+                if task.priority == .high || task.priority == .urgent {
+                    Image(systemName: "exclamationmark")
+                        .font(TypeScale.captionBold)
+                        .foregroundStyle(task.priority == .urgent ? Color.overdue : Color.secondaryText)
+                        .accessibilityLabel("\(task.priority.label) priority")
+                }
+                if let shortMeta {
+                    Text(shortMeta)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(isOverdue ? Color.overdue : Color.secondaryText)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                        .accessibilityLabel(meta ?? shortMeta)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(task.isCompleted ? "Reopen \(task.title)" : "Complete \(task.title)")
-            .appSensoryFeedback(.success, trigger: task.isCompleted)
+        }
+        .padding(.leading, preferences.cardDensity.cardHorizontalPadding)
+        .padding(.trailing, Spacing.l)
+        .cardSurface()
+        .contentShape(Rectangle())
+        .onTapGesture { showsEditor = true }
+        .accessibilityAction(named: "Edit \(task.title)") { showsEditor = true }
+    }
+
+    /// The one date that matters most: overdue, then the booked time,
+    /// the deadline, the planned day.
+    private var shortMeta: String? {
+        func day(_ day: LocalDay) -> String {
+            day == model.todayDay
+                ? "Today"
+                : day.start(in: .current).formatted(.dateTime.day().month(.abbreviated))
+        }
+        if isOverdue, let deadline = task.deadline { return "Due \(day(deadline.day))" }
+        if let block {
+            return block.isAllDaySpan
+                ? "All day" : block.startDate.formatted(date: .omitted, time: .shortened)
+        }
+        if let block = row.nextBlock {
+            let date = LocalDay(containing: block.startDate, in: .current)
+            return date == model.todayDay
+                ? block.startDate.formatted(date: .omitted, time: .shortened) : day(date)
+        }
+        if let deadline = task.deadline {
+            return deadline.day == listedOn ? "Due" : "Due \(day(deadline.day))"
+        }
+        return task.plannedDay == listedOn ? nil : task.plannedDay.map(day)
+    }
+
+    private var fullCard: some View {
+        HStack(alignment: .top, spacing: Spacing.xs) {
+            checkbox
 
             // Typography: title is body text (never Didot — that is
             // for display sizes like the project chapter title);

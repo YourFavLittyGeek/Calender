@@ -16,8 +16,8 @@ struct DaySheetSelection: Identifiable {
 /// Tasks and occurrences keep the four automatic swipe actions;
 /// events created here (work blocks) swipe right for tomorrow
 /// and long-right for Trash; external events are read-only
-/// cards. Completed sits in its own section. The + Add bar
-/// inside opens the Event|Task sheet pre-dated to this day.
+/// cards. Completed sits in its own section. The +
+/// in the corner adds to this day.
 /// The ring recomputes from the live items, so completing a
 /// task here moves it at once.
 struct DaySheet: View {
@@ -25,7 +25,8 @@ struct DaySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var day: LocalDay
-    @State private var showsAdd = false
+    /// From the empty day's own button; the + presents its sheets itself.
+    @State private var adding: AddChoice?
 
     init(day: LocalDay) {
         _day = State(initialValue: day)
@@ -41,19 +42,14 @@ struct DaySheet: View {
             }
             .padding(.horizontal, Spacing.screenInset)
             .padding(.top, Spacing.s)
-            .padding(.bottom, Spacing.section)
+            // Clear of the + button.
+            .padding(.bottom, 88)
         }
         .scrollIndicators(.hidden)
         .background(Color.page.ignoresSafeArea())
+        .smartAddCorner(AddChoice.all(first: .day(day), day: day))
         .liveTheme()
-        .safeAreaInset(edge: .bottom, spacing: 0) { addBar.coversListBelow() }
-        .sheet(isPresented: $showsAdd) {
-            // Pre-dated: the task's date and the event's
-            // starts/ends open on this day.
-            AddItemSheet(initialDay: day)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-        }
+        .sheet(item: $adding) { AddChoiceSheet(choice: $0) }
         .accessibilityIdentifier("day-sheet")
     }
 
@@ -233,34 +229,6 @@ struct DaySheet: View {
         }
     }
 
-    // MARK: Add
-
-    /// The mockup's + Add bar, inside the summary: opens the
-    /// Event|Task sheet pre-dated to this day.
-    private var addBar: some View {
-        Button {
-            showsAdd = true
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: "plus")
-                    .font(TypeScale.icon(16))
-                Text("Add")
-                    .font(.system(size: 16, weight: .semibold))
-            }
-            .foregroundStyle(Color.page)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 50)
-            .background(Color.ink, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, Spacing.screenInset)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .accessibilityLabel("Add task or event on \(day.text)")
-        .accessibilityIdentifier("day-sheet-add")
-    }
-
     // MARK: Items
 
     private enum DayItem: Identifiable {
@@ -345,11 +313,10 @@ struct DaySheet: View {
                 }
             }
         }
-        for occurrence in model.occurrenceRows
-        where LocalDay(containing: occurrence.effectiveDate, in: .current) == day {
+        for occurrence in model.occurrences(on: day) {
             timed.append((occurrence.effectiveDate, .occurrence(occurrence)))
         }
-        for event in model.appleEvents where event.days().contains(day) {
+        for event in model.appleEvents(on: day) {
             if event.isAllDay {
                 untimed.append(.appleEvent(event))
             } else {
@@ -377,7 +344,7 @@ struct DaySheet: View {
                 headline: "Nothing on this day",
                 subtitle: "No tasks, routines or events. Add one and it lands on \(day.shortText).",
                 actionTitle: "Add"
-            ) { showsAdd = true }
+            ) { adding = .day(day) }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.l)
         } else {

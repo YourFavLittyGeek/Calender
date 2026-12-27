@@ -68,7 +68,7 @@ final class CalenderUITests: XCTestCase {
     }
 
     private func addTask(_ text: String) {
-        let add = app.buttons["Add Task"].firstMatch
+        let add = app.buttons["smart-add"].firstMatch
         wait(add)
         add.tap()
         let field = app.textFields["task-text"]
@@ -116,7 +116,7 @@ final class CalenderUITests: XCTestCase {
 
     func testQuickCaptureShowsWhatWasUnderstood() {
         waitForRoom("Today")
-        let add = app.buttons["Add Task"].firstMatch
+        let add = app.buttons["smart-add"].firstMatch
         wait(add)
         add.tap()
         let field = app.textFields["task-text"]

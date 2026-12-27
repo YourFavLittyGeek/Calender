@@ -1,4 +1,5 @@
 import SwiftUI
+import Domain
 
 enum Room: String, CaseIterable, Identifiable {
     case areas = "Areas", today = "Today", calendar = "Calendar"
@@ -14,8 +15,6 @@ enum Room: String, CaseIterable, Identifiable {
 }
 
 /// Three rooms side by side. Swipe, or use the floating labelled bar.
-/// The spatial dots and the whisper label only supplement the labels;
-/// they never replace them.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,10 +24,16 @@ struct RootView: View {
     @State private var room = AppSettings.startRoom.room
     /// One area filter shared by Areas and Today, as in the mockup.
     @State private var selectedCategoryID: UUID?
-    @State private var isAdding = false
-    @State private var whisper: Room?
-    @State private var whisperTask: Task<Void, Never>?
-    /// What the bar/dots show. The paged TabView flips `room` as the
+    @State private var addMenu = AddMenuState()
+    @State private var adding: AddChoice?
+    /// What Areas shows: its wheel, an area, or an open project.
+    @State private var areasAdd = AddChoice.project(area: nil)
+    /// The day selected in Calendar, which its + adds to.
+    @State private var calendarDay = LocalDay(containing: Date(), in: .current)
+    /// Taps on each room's button: back to its top, and in Areas to its
+    /// first screen.
+    @State private var taps: [Room: Int] = [:]
+    /// What the bar shows. The paged TabView flips `room` as the
     /// page crosses halfway under the finger, and the capsule follows
     /// in that same moment — no settle delay (device feedback: the
     /// delayed capsule made room swipe feel slow and disconnected).
@@ -70,9 +75,9 @@ struct RootView: View {
     private var rooms: some View {
         ZStack {
             TabView(selection: $room) {
-                AreasRoom(selectedCategoryID: $selectedCategoryID).tag(Room.areas)
-                TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today).tag(Room.today)
-                CalendarRoom().tag(Room.calendar)
+                AreasRoom(selectedCategoryID: $selectedCategoryID, home: taps[.areas, default: 0], addChoice: $areasAdd).tag(Room.areas)
+                TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today, home: taps[.today, default: 0]).tag(Room.today)
+                CalendarRoom(selectedDay: $calendarDay, home: taps[.calendar, default: 0]).tag(Room.calendar)
             }
             .environment(
                 \.settingsSheetPresented,
@@ -84,22 +89,6 @@ struct RootView: View {
             .background(Color.page.ignoresSafeArea())
 
             menuButton
-
-            if let whisper {
-                Text(whisper.rawValue.uppercased())
-                    .font(TypeScale.micro)
-                    .tracking(2)
-                    .foregroundStyle(Color.secondaryText)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 54)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
 
             // Above the floating bar: the undo toast for a swipe action,
             // and the minimized focus pill. The toast springs in, stays
@@ -121,8 +110,10 @@ struct RootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, 122)
+            .padding(.bottom, 109)
             .padding(.horizontal, Spacing.screenInset)
+
+            AddMenuOverlay(choices: addChoices, menu: $addMenu) { adding = $0 }
 
             if let session = model.focusSession, !focusMinimized {
                 FocusOverlay(session: session) {
@@ -138,8 +129,7 @@ struct RootView: View {
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: focusMinimized)
         .onChange(of: room) { _, newRoom in
             UserDefaults.standard.set(newRoom.rawValue, forKey: AppSettings.lastRoomKey)
-            showWhisper(newRoom)
-            // Capsule + dots follow during the drag, the moment the
+            // The capsule follows during the drag, the moment the
             // page crosses halfway — never after it settles.
             if barRoom != newRoom {
                 withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
@@ -177,7 +167,7 @@ struct RootView: View {
             case "capture":
                 room = .today
                 barRoom = .today
-                isAdding = true
+                adding = .today(area: listArea)
             case "focus":
                 if model.focusSession != nil {
                     focusMinimized = false
@@ -193,15 +183,7 @@ struct RootView: View {
                 break
             }
         }
-        .sheet(isPresented: $isAdding) {
-            // Filed under the area the list shows, or it would vanish from it.
-            AddTaskSheet(
-                plansToday: room == .today,
-                categoryID: room == .calendar ? nil : model.category(selectedCategoryID)?.id
-            )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
+        .sheet(item: $adding) { AddChoiceSheet(choice: $0) }
         .sheet(item: $surface) { surface in
             SurfaceSheet(
                 surface: surface,
@@ -217,7 +199,9 @@ struct RootView: View {
                     // presenting capture over the rooms.
                     Task {
                         try? await Task.sleep(for: .milliseconds(350))
-                        isAdding = true
+                        adding = room == .today
+                            ? .today(area: listArea)
+                            : .quick(area: room == .areas ? listArea : nil)
                     }
                 },
                 onOpenSettings: {
@@ -289,7 +273,7 @@ struct RootView: View {
         if PendingUIRequest.consume(.capture) {
             room = .today
             barRoom = .today
-            isAdding = true
+            adding = .today(area: listArea)
         } else if PendingUIRequest.consume(.today) {
             room = .today
             barRoom = .today
@@ -303,20 +287,6 @@ struct RootView: View {
             model.dismissUndo()
         }
         .id(offer.id)
-    }
-
-    private func showWhisper(_ room: Room) {
-        whisperTask?.cancel()
-        withAnimation(.easeOut(duration: 0.18)) {
-            whisper = room
-        }
-        whisperTask = Task {
-            try? await Task.sleep(for: .milliseconds(1100))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.18)) {
-                whisper = nil
-            }
-        }
     }
 
     /// The one button that is not a room: a single round gear in
@@ -363,40 +333,24 @@ struct RootView: View {
     // MARK: Floating bar
 
     private var bottomBar: some View {
-        VStack(spacing: 7) {
-            spatialDots
-            HStack(alignment: .center, spacing: Spacing.m) {
-                roomBar
-                addButton
-            }
+        HStack(alignment: .center, spacing: Spacing.m) {
+            roomBar
+            addButton
         }
         .padding(.horizontal, Spacing.l)
         .padding(.top, Spacing.xs)
         .padding(.bottom, 6)
     }
 
-    /// Where you are among the three rooms, at a glance. Supplement only:
-    /// the labelled bar below is the navigation.
-    private var spatialDots: some View {
-        HStack(spacing: 5) {
-            ForEach(Room.allCases) { item in
-                Capsule()
-                    .fill(item == barRoom ? Color.ink : Color.hairlineStrong)
-                    .frame(width: item == barRoom ? 16 : 6, height: 6)
-            }
-        }
-        .animation(Motion.snappy(reduceMotion: reduceMotion), value: barRoom)
-        .accessibilityHidden(true)
-    }
-
     /// Floating glass tab bar. Tapping a tab and swiping the paged
-    /// TabView both drive the same `room` selection; the capsule and
-    /// dots follow `barRoom` immediately, during the drag.
+    /// TabView both drive the same `room` selection; the capsule
+    /// follows `barRoom` immediately, during the drag.
     private var roomBar: some View {
         HStack(spacing: 2) {
             ForEach(Room.allCases) { item in
                 let isSelected = barRoom == item
                 Button {
+                    taps[item, default: 0] += 1
                     withAnimation(calmMotion ? .easeOut(duration: 0.15)
                                               : .spring(response: 0.32, dampingFraction: 0.9)) {
                         room = item
@@ -463,19 +417,33 @@ struct RootView: View {
     }
 
     private var addButton: some View {
-        Button {
-            isAdding = true
-        } label: {
-            Image(systemName: "plus")
-                .font(TypeScale.icon(22))
-                .foregroundStyle(Color.page)
-                .frame(width: 56, height: 56)
-                .background(Color.ink, in: Circle())
-                .tokenShadow(.lifted)
-                .contentShape(Circle())
+        SmartAddButton(choices: addChoices, menu: $addMenu) { adding = $0 }
+    }
+
+    /// The area Areas and Today are showing, if any.
+    private var listArea: UUID? { model.category(selectedCategoryID)?.id }
+
+    /// What the + offers in this room, its own action first.
+    private var addChoices: [AddChoice] {
+        switch barRoom {
+        case .areas:
+            switch areasAdd {
+            case .task(let id):
+                // Moved to Trash while its page is still open.
+                guard let project = model.project(id) else {
+                    return AddChoice.all(first: .project(area: listArea), area: listArea)
+                }
+                return AddChoice.all(first: areasAdd, area: project.categoryID, project: id)
+            case .project(let area):
+                return AddChoice.all(first: areasAdd, area: area)
+            default:
+                return AddChoice.all(first: areasAdd, area: listArea)
+            }
+        case .today:
+            return AddChoice.all(first: .today(area: listArea), area: listArea)
+        case .calendar:
+            return AddChoice.all(first: .day(calendarDay), day: calendarDay)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Add Task")
     }
 }
 

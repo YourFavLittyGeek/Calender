@@ -9,13 +9,19 @@ import Application
 /// small ring top-right, % centred and nothing else). Pressing
 /// the front page opens that area's projects as a list; pressing
 /// a project (tile or row) opens its tasks with the usual four
-/// automatic swipe actions and a + Add bar for the Event|Task
-/// sheet. The selected area is the same state Today filters by.
+/// automatic swipe actions, and the + then adds to it. The selected area is the same state Today filters by.
 struct AreasRoom: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selectedCategoryID: UUID?
+    /// A new value closes whatever is open: Areas was tapped in the bar.
+    var home = 0
+    /// What the + adds here: a project in the area shown, a task in the
+    /// open project, or an area on the New page.
+    @Binding var addChoice: AddChoice
     @State private var openedRoute: AreasRoute?
+    /// The project opened from an area's list.
+    @State private var listedProjectID: UUID?
     @State private var showsNewArea = false
     @State private var showsManageAreas = false
     /// Wheel position in page units (continuous while dragging,
@@ -25,6 +31,7 @@ struct AreasRoom: View {
     @State private var wheelPosition: Double = 0
     @State private var wheelDragStart: Double?
     @State private var wheelDragIgnored = false
+    @State private var openCounts = OpenCounts()
 
     var body: some View {
         RoomFrame(title: "Areas") {
@@ -35,24 +42,36 @@ struct AreasRoom: View {
                         .foregroundStyle(Color.secondaryText)
                     areaWheel
                         .padding(.horizontal, -Spacing.screenInset)
-                    recentSection
+                    // A view of its own: turning the wheel draws it
+                    // again only when another page comes to the front.
+                    RecentProjects(
+                        categoryID: frontPage.categoryID,
+                        areaName: frontPage.isNew ? nil : frontPage.name,
+                        openedRoute: $openedRoute
+                    )
                 }
                 .padding(.horizontal, Spacing.screenInset)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.section)
             }
             .scrollIndicators(.hidden)
+            .scrollsToTop(on: home)
             // Inside RoomFrame's stack, or the destination
             // never registers.
             .navigationDestination(item: $openedRoute) { route in
                 switch route {
                 case .area(let categoryID):
-                    AreaProjectsScreen(categoryID: categoryID)
+                    AreaProjectsScreen(categoryID: categoryID, openedProjectID: $listedProjectID)
                 case .project(let projectID):
                     ProjectDetailView(projectID: projectID, embedded: true)
                 }
             }
         }
+        .onChange(of: home) { openedRoute = nil }
+        .onChange(of: openedRoute) { _, route in
+            if route == nil { listedProjectID = nil }
+        }
+        .onChange(of: currentAddChoice, initial: true) { _, choice in addChoice = choice }
         .sheet(isPresented: $showsNewArea) {
             NewAreaSheet()
                 .presentationDetents([.medium, .large])
@@ -72,101 +91,47 @@ struct AreasRoom: View {
         }
     }
 
-    // MARK: Recent projects of the front area
-
-    private var frontPage: WheelPage {
-        wheelPages[wheelFrontIndex]
-    }
-
-    private var recentProjects: [Project] {
-        guard !frontPage.isNew else { return [] }
-        return model.projects
-            .filter {
-                frontPage.categoryID == nil
-                    || $0.categoryID == frontPage.categoryID
-            }
-            .sorted {
-                projectRecency($0, model: model)
-                    > projectRecency($1, model: model)
-            }
-            .prefix(4)
-            .map { $0 }
-    }
-
-    private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(
-                frontPage.isNew
-                    ? "Recent"
-                    : "Recent in \(frontPage.name)"
-            )
-            .font(TypeScale.micro)
-            .tracking(1.4)
-            .textCase(.uppercase)
-            .foregroundStyle(Color.secondaryText)
-            .accessibilityAddTraits(.isHeader)
-
-            if recentProjects.isEmpty {
-                Text("No projects here yet.")
-                    .font(TypeScale.subhead)
-                    .foregroundStyle(Color.secondaryText)
-                    .padding(.vertical, 4)
-            } else {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 12),
-                        GridItem(.flexible(), spacing: 12)
-                    ],
-                    spacing: 12
-                ) {
-                    ForEach(recentProjects) { project in
-                        Button {
-                            openedRoute = .project(project.id)
-                        } label: {
-                            HStack(alignment: .top, spacing: 8) {
-                                Text(project.title)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .tracking(-0.3)
-                                    .foregroundStyle(Color.ink)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .frame(
-                                        maxWidth: .infinity,
-                                        alignment: .topLeading
-                                    )
-                                CompactProjectRing(project: project)
-                            }
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 14)
-                            .frame(height: 64, alignment: .top)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .cardSurface(radius: Radius.card)
-                        .accessibilityLabel(
-                            "\(project.title), "
-                                + "\(Int((model.progress(of: project) * 100).rounded())) percent"
-                        )
-                    }
-                }
-                .animation(
-                    Motion.smooth(reduceMotion: reduceMotion),
-                    value: recentProjects.map(\.id)
-                )
-            }
+    private var currentAddChoice: AddChoice {
+        switch openedRoute {
+        case .project(let id): .task(project: id)
+        case .area(let area):
+            listedProjectID.map { AddChoice.task(project: $0) } ?? AddChoice.project(area: area)
+        case nil: frontPage.isNew ? .area : .project(area: frontPage.categoryID)
         }
     }
 
+    // MARK: Recent projects of the front area
+
+    private var frontPage: WheelPage { wheelPage(at: wheelFrontIndex) }
+
     // MARK: Wheel
 
-    /// Open count for one area (nil = all). A task counts toward
-    /// its own area, or its project's area when it has none of
-    /// its own.
+    /// Open counts per area, worked out once per change of the data: the
+    /// wheel is drawn again for every frame it turns.
+    @MainActor
+    private final class OpenCounts {
+        private var revision = -1
+        private var counts: [UUID: Int] = [:]
+
+        /// A task counts toward its own area, and its project's area.
+        func count(_ categoryID: UUID?, in model: AppModel) -> Int {
+            guard let categoryID else { return model.openTasks.count }
+            if revision != model.revision {
+                revision = model.revision
+                counts = [:]
+                for row in model.openTasks {
+                    let areas = Set([
+                        row.task.categoryID, model.project(row.task.projectID)?.categoryID
+                    ].compactMap { $0 })
+                    for area in areas { counts[area, default: 0] += 1 }
+                }
+            }
+            return counts[categoryID] ?? 0
+        }
+    }
+
     private func areaOpenCount(_ categoryID: UUID?) -> Int {
-        model.openTasks.filter { row in
-            categoryID == nil || row.task.categoryID == categoryID
-                || model.project(row.task.projectID)?.categoryID == categoryID
-        }.count
+        openCounts.count(categoryID, in: model)
     }
 
     /// One page on the wheel: All, an area, or New.
@@ -180,33 +145,42 @@ struct AreasRoom: View {
         let isNew: Bool
     }
 
+    private var wheelPageCount: Int { model.categories.count + 2 }
+
     private var wheelPages: [WheelPage] {
-        var pages = [WheelPage(
-            id: "all", categoryID: nil, name: "All areas",
-            iconName: Glyph.rooms, colorHex: nil,
-            openCount: areaOpenCount(nil), isNew: false
-        )]
-        pages += model.categories.map { category in
-            WheelPage(
-                id: category.id.uuidString, categoryID: category.id,
-                name: category.name, iconName: category.iconName,
-                colorHex: category.colorHex,
-                openCount: areaOpenCount(category.id), isNew: false
+        (0..<wheelPageCount).map(wheelPage(at:))
+    }
+
+    /// Page 0 is all areas, the last one makes a new area.
+    private func wheelPage(at index: Int) -> WheelPage {
+        if index == 0 {
+            return WheelPage(
+                id: "all", categoryID: nil, name: "All areas",
+                iconName: Glyph.rooms, colorHex: nil,
+                openCount: areaOpenCount(nil), isNew: false
             )
         }
-        pages.append(WheelPage(
-            id: "new", categoryID: nil, name: "New area",
-            iconName: "plus", colorHex: nil, openCount: 0, isNew: true
-        ))
-        return pages
+        guard index <= model.categories.count else {
+            return WheelPage(
+                id: "new", categoryID: nil, name: "New area",
+                iconName: "plus", colorHex: nil, openCount: 0, isNew: true
+            )
+        }
+        let category = model.categories[index - 1]
+        return WheelPage(
+            id: category.id.uuidString, categoryID: category.id,
+            name: category.name, iconName: category.iconName,
+            colorHex: category.colorHex,
+            openCount: areaOpenCount(category.id), isNew: false
+        )
     }
 
     private var wheelFrontIndex: Int {
-        min(max(Int(wheelPosition.rounded()), 0), wheelPages.count - 1)
+        min(max(Int(wheelPosition.rounded()), 0), wheelPageCount - 1)
     }
 
     private func wheelIndex(of categoryID: UUID?) -> Int {
-        wheelPages.firstIndex { !$0.isNew && $0.categoryID == categoryID } ?? 0
+        model.categories.firstIndex { $0.id == categoryID }.map { $0 + 1 } ?? 0
     }
 
     /// Equal linear pitch (88pt) with 116×148 cards in a 192pt
@@ -249,7 +223,7 @@ struct AreasRoom: View {
         }
         .onChange(of: model.categories.count) { _, _ in
             wheelPosition = min(
-                wheelPosition, Double(wheelPages.count - 1)
+                wheelPosition, Double(wheelPageCount - 1)
             )
         }
         .accessibilityElement(children: .ignore)
@@ -407,8 +381,8 @@ struct AreasRoom: View {
     /// nothing (the filter stays where it was); pressing the
     /// front New page is what opens the new-area sheet.
     private func rotateWheel(to index: Int) {
-        let clamped = min(max(index, 0), wheelPages.count - 1)
-        let page = wheelPages[clamped]
+        let clamped = min(max(index, 0), wheelPageCount - 1)
+        let page = wheelPage(at: clamped)
         withAnimation(Motion.page(reduceMotion: reduceMotion)) {
             wheelPosition = Double(clamped)
         }
@@ -433,7 +407,7 @@ struct AreasRoom: View {
                 // 1:1 — one pitch of finger travel, one page.
                 var position = start
                     - Double(value.translation.width / Tuning.wheelPitch)
-                let limit = Double(wheelPages.count - 1)
+                let limit = Double(wheelPageCount - 1)
                 if position < 0 {
                     position *= Tuning.wheelRubberBand
                 }
@@ -473,6 +447,87 @@ struct AreasRoom: View {
         withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
             selectedCategoryID = categoryID
         }
+    }
+}
+
+/// The front area's four most recent projects as compact tiles.
+private struct RecentProjects: View {
+    let categoryID: UUID?
+    /// Nil on the New page, which has none.
+    let areaName: String?
+    @Binding var openedRoute: AreasRoute?
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var projects: [Project] {
+        guard areaName != nil else { return [] }
+        return model.projects
+            .filter { categoryID == nil || $0.categoryID == categoryID }
+            .map { ($0, projectRecency($0, model: model)) }
+            .sorted { $0.1 > $1.1 }
+            .prefix(4)
+            .map(\.0)
+    }
+
+    var body: some View {
+        let projects = projects
+        VStack(alignment: .leading, spacing: 10) {
+            Text(areaName.map { "Recent in \($0)" } ?? "Recent")
+                .font(TypeScale.micro)
+                .tracking(1.4)
+                .textCase(.uppercase)
+                .foregroundStyle(Color.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            if projects.isEmpty {
+                Text("No projects here yet.")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+                    .padding(.vertical, 4)
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 12),
+                        GridItem(.flexible(), spacing: 12)
+                    ],
+                    spacing: 12
+                ) {
+                    ForEach(projects) { project in
+                        tile(project)
+                    }
+                }
+                .animation(
+                    Motion.smooth(reduceMotion: reduceMotion),
+                    value: projects.map(\.id)
+                )
+            }
+        }
+    }
+
+    private func tile(_ project: Project) -> some View {
+        Button {
+            openedRoute = .project(project.id)
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Text(project.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .tracking(-0.3)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                CompactProjectRing(project: project)
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 14)
+            .frame(height: 64, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .cardSurface(radius: Radius.card)
+        .accessibilityLabel(
+            "\(project.title), \(Int((model.progress(of: project) * 100).rounded())) percent"
+        )
     }
 }
 
@@ -550,7 +605,7 @@ struct AreaProjectsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let categoryID: UUID?
-    @State private var openedProjectID: UUID?
+    @Binding var openedProjectID: UUID?
     @State private var showsNewProject = false
     @State private var showsNewRoutine = false
     @State private var editingRoutine: Routine?
@@ -1112,11 +1167,10 @@ private struct BookmarkRibbon: Shape {
 
 /// A project's tasks. In the Areas flow it is a pushed screen
 /// (breadcrumb, title, open/done, thin progress bar, tasks with
-/// the four automatic swipe actions, its events, and a + Add
-/// bar opening the Event|Task sheet for this project). From
-/// Search/Inbox it is still a sheet, opened like a book chapter.
-/// The dependency-link panel with real validation stays below
-/// the tasks in both.
+/// the four automatic swipe actions, and its events; the rooms' +
+/// adds to it). From Search/Inbox it is still a sheet, opened like
+/// a book chapter, with the same + of its own. Links between tasks
+/// live behind the small link button at the top right.
 struct ProjectDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -1124,12 +1178,7 @@ struct ProjectDetailView: View {
     let projectID: UUID
     /// Pushed inside Areas (no own stack, back instead of Done).
     var embedded = false
-    @State private var showsAddTask = false
-    @State private var sourceTaskID: UUID?
-    @State private var targetTaskID: UUID?
-    @State private var linkMessage: String?
-    @State private var linkIsError = false
-    @State private var isLinking = false
+    @State private var showsDependencies = false
 
     private var project: Project? { model.project(projectID) }
     private var tasks: [TaskRow] { model.tasks(inProject: projectID) }
@@ -1152,13 +1201,20 @@ struct ProjectDetailView: View {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Done") { dismiss() }
                             }
+                            if project != nil {
+                                ToolbarItem(placement: .topBarLeading) { dependenciesButton }
+                            }
                         }
                 }
+                .smartAddCorner(AddChoice.all(
+                    first: .task(project: projectID),
+                    area: project?.categoryID, project: projectID
+                ))
             }
         }
-        .sheet(isPresented: $showsAddTask) {
-            AddItemSheet(projectID: projectID)
-                .presentationDetents([.large])
+        .sheet(isPresented: $showsDependencies) {
+            DependenciesSheet(projectID: projectID)
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         // Focus opens over the rooms, so make way for it.
@@ -1179,11 +1235,11 @@ struct ProjectDetailView: View {
                     }
                     tasksSection(project)
                     eventsSection
-                    dependencyPanel
                 }
                 .padding(.horizontal, Spacing.screenInset)
                 .padding(.top, embedded ? Spacing.s : Spacing.screenInset)
-                .padding(.bottom, Spacing.section)
+                // Clear of the sheet's own + button.
+                .padding(.bottom, embedded ? Spacing.section : 88)
             } else {
                 ContentUnavailableView(
                     "Project not found", systemImage: "folder",
@@ -1194,36 +1250,24 @@ struct ProjectDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color.page.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if project != nil { addBar.coversListBelow() }
-        }
         .accessibilityIdentifier("project-tasks")
     }
 
-    /// The mockup's + Add bar, inside the screen above the tab
-    /// bar: opens the Event|Task sheet for this project.
-    private var addBar: some View {
-        Button {
-            showsAddTask = true
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: "plus")
-                    .font(TypeScale.icon(16))
-                Text("Add")
-                    .font(.system(size: 16, weight: .semibold))
-            }
-            .foregroundStyle(Color.page)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 50)
-            .background(Color.ink, in: Capsule())
-            .contentShape(Capsule())
+    /// Opens the links between this project's tasks.
+    private var dependenciesButton: some View {
+        Button { showsDependencies = true } label: {
+            Image(systemName: "link")
+                .font(TypeScale.icon(16))
+                .foregroundStyle(Color.ink)
+                .frame(width: 34, height: 34)
+                .background(Color.pill, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, Spacing.screenInset)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .accessibilityLabel("Add task or event to this project")
-        .accessibilityIdentifier("project-add")
+        .accessibilityLabel("Dependencies")
+        .accessibilityValue(projectDependencies.isEmpty ? "None" : "\(projectDependencies.count)")
+        .accessibilityIdentifier("project-dependencies")
     }
 
     /// Pushed-screen header: back, breadcrumb, title, open/done,
@@ -1246,6 +1290,11 @@ struct ProjectDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to projects")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .trailing) {
+                // Left of the rooms' gear, which floats in the corner.
+                dependenciesButton.padding(.trailing, 40)
+            }
 
             HStack(spacing: 5) {
                 Text(category?.name ?? "No area")
@@ -1420,10 +1469,10 @@ struct ProjectDetailView: View {
     }
 
     private func tasksSection(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
             SectionHeader(title: "Tasks", detail: "\(tasks.count)")
             if tasks.isEmpty {
-                Text("Nothing here yet. Tap + Add below, or type #\(project.title) in quick capture.")
+                Text("Nothing here yet. Tap + below, or type #\(project.title) in quick capture.")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
             } else {
@@ -1432,109 +1481,144 @@ struct ProjectDetailView: View {
                     // soft tint, one light icon.
                     TaskCardView(
                         row: row, showsProject: false,
-                        swipeEnabled: true
+                        compact: true, swipeEnabled: true
                     )
                 }
             }
         }
     }
 
-    private var dependencyPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Dependencies")
-            Text("Link a task to one it waits for. Circles, duplicates and links to its own subtasks are refused, with the reason shown here.")
-                .font(TypeScale.callout)
-                .foregroundStyle(Color.secondaryText)
+}
 
-            if tasks.count < 2 {
-                Text("Add at least two tasks to this project to link them.")
-                    .font(TypeScale.subhead)
-                    .foregroundStyle(Color.secondaryText)
-            } else {
-                Picker("Task", selection: $sourceTaskID) {
-                    Text("Choose a task").tag(UUID?.none)
-                    ForEach(tasks) { row in
-                        Text(row.task.title).tag(UUID?.some(row.id))
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(minHeight: 44)
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.down")
-                        .font(TypeScale.icon(12))
-                        .foregroundStyle(Color.secondaryText)
-                    Text("waits for")
-                        .font(TypeScale.subhead)
-                        .foregroundStyle(Color.secondaryText)
-                }
-                Picker("Waits for", selection: $targetTaskID) {
-                    Text("Choose a task").tag(UUID?.none)
-                    ForEach(tasks) { row in
-                        Text(row.task.title).tag(UUID?.some(row.id))
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(minHeight: 44)
+// MARK: - Dependencies
 
-                Button {
-                    link()
-                } label: {
-                    HStack {
-                        if isLinking { ProgressView() }
-                        Text("Validate and Link")
-                            .font(TypeScale.bodySemibold)
+/// Which task waits for which, in one project. Core checks each link and
+/// gives the reason when it refuses one.
+struct DependenciesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let projectID: UUID
+    @State private var sourceTaskID: UUID?
+    @State private var targetTaskID: UUID?
+    @State private var linkMessage: String?
+    @State private var linkIsError = false
+    @State private var isLinking = false
+
+    private var tasks: [TaskRow] { model.tasks(inProject: projectID) }
+    private var links: [TaskDependency] {
+        let ids = Set(tasks.map(\.id))
+        return model.dependencies.filter { ids.contains($0.taskID) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.l) {
+                    if tasks.count < 2 {
+                        Text("Add at least two tasks to this project to link them.")
+                            .font(TypeScale.callout)
+                            .foregroundStyle(Color.secondaryText)
+                    } else {
+                        form
                     }
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .contentShape(Rectangle())
+                    if let linkMessage { message(linkMessage) }
+                    if !links.isEmpty { linkedList }
                 }
-                .buttonStyle(PrimaryPillButtonStyle())
-                .disabled(sourceTaskID == nil || targetTaskID == nil || isLinking)
+                .padding(Spacing.screenInset)
             }
-
-            if let linkMessage {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: linkIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(linkIsError ? Color.overdue : Color.ink)
-                    Text(linkMessage).font(TypeScale.callout)
-                    Spacer(minLength: 0)
+            .background(Color.page.ignoresSafeArea())
+            .navigationTitle("Dependencies")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
-                .padding(Spacing.cardPadding)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .strokeBorder(linkIsError ? Color.overdue.opacity(0.5) : Color.hairline, lineWidth: 1)
-                }
-                .transition(reduceMotion ? AnyTransition.opacity
-                                : .opacity.combined(with: .move(edge: .top)))
             }
+            .animation(Motion.smooth(reduceMotion: reduceMotion), value: linkMessage)
+            .animation(Motion.smooth(reduceMotion: reduceMotion), value: links.map(\.id))
+        }
+        .feedbackHost()
+    }
 
-            ForEach(projectDependencies) { dependency in
-                HStack(spacing: 8) {
-                    Image(systemName: "link")
-                        .font(TypeScale.icon(.row))
-                        .foregroundStyle(Color.secondaryText)
+    private var form: some View {
+        VStack(spacing: Spacing.m) {
+            VStack(spacing: 0) {
+                choiceRow("Task", selection: $sourceTaskID)
+                Divider()
+                choiceRow("Waits for", selection: $targetTaskID)
+            }
+            .padding(.horizontal, Spacing.cardPadding)
+            .cardSurface()
+            Button {
+                link()
+            } label: {
+                HStack {
+                    if isLinking { ProgressView() }
+                    Text("Link")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryPillButtonStyle())
+            .disabled(sourceTaskID == nil || targetTaskID == nil || isLinking)
+            .accessibilityIdentifier("dependency-link")
+        }
+    }
+
+    private func choiceRow(_ name: String, selection: Binding<UUID?>) -> some View {
+        HStack {
+            Text(name)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.ink)
+            Spacer(minLength: Spacing.m)
+            Picker(name, selection: selection) {
+                Text("Choose").tag(UUID?.none)
+                ForEach(tasks) { row in
+                    Text(row.task.title).tag(UUID?.some(row.id))
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .tint(Color.secondaryText)
+        }
+        .frame(minHeight: 50)
+    }
+
+    private func message(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: linkIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(linkIsError ? Color.overdue : Color.ink)
+            Text(text).font(TypeScale.callout)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .transition(.opacity)
+    }
+
+    private var linkedList: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            SectionHeader(title: "Linked", detail: "\(links.count)")
+            ForEach(links) { dependency in
+                HStack(spacing: Spacing.s) {
                     Text("\(title(of: dependency.taskID)) waits for \(title(of: dependency.dependsOnTaskID))")
-                        .font(TypeScale.subhead)
+                        .font(TypeScale.callout)
+                        .foregroundStyle(Color.ink)
                     Spacer(minLength: 0)
                     Button {
                         Task { await model.removeDependency(dependency) }
                     } label: {
-                        Image(systemName: "trash")
+                        Image(systemName: "xmark")
                             .font(TypeScale.icon(.row))
+                            .foregroundStyle(Color.secondaryText)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color.overdue)
                     .accessibilityLabel("Remove link from \(title(of: dependency.taskID))")
                 }
-                .padding(.horizontal, 12)
-                .cardSurface(radius: Radius.card)
+                .padding(.leading, Spacing.cardPadding)
+                .cardSurface()
             }
         }
-        .padding(Spacing.cardPadding)
-        .cardSurface(radius: Radius.card)
-        .animation(Motion.smooth(reduceMotion: reduceMotion), value: linkMessage)
     }
 
     private func title(of taskID: UUID) -> String {
@@ -1547,11 +1631,9 @@ struct ProjectDetailView: View {
         Task {
             let problem = await model.addDependency(of: sourceTaskID, on: targetTaskID)
             isLinking = false
-            withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
-                linkIsError = problem != nil
-                linkMessage = problem
-                    ?? "\(title(of: sourceTaskID)) now waits for \(title(of: targetTaskID))."
-            }
+            linkIsError = problem != nil
+            linkMessage = problem
+                ?? "\(title(of: sourceTaskID)) now waits for \(title(of: targetTaskID))."
             if problem == nil {
                 self.sourceTaskID = nil
                 self.targetTaskID = nil
@@ -1610,10 +1692,15 @@ struct NewProjectSheet: View {
     @State private var categoryID: UUID?
     @State private var colorHex = "#2563EB"
     @State private var isSaving = false
+    @State private var confirmsDiscard = false
     @FocusState private var isFocused: Bool
 
     init(categoryID: UUID?) {
         _categoryID = State(initialValue: categoryID)
+    }
+
+    private var hasUnsavedText: Bool {
+        !title.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     var body: some View {
@@ -1643,7 +1730,9 @@ struct NewProjectSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        if hasUnsavedText { confirmsDiscard = true } else { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { save() }
@@ -1652,6 +1741,14 @@ struct NewProjectSheet: View {
             }
         }
         .onAppear { isFocused = true }
+        .confirmationDialog(
+            "Discard what you typed?", isPresented: $confirmsDiscard,
+            titleVisibility: .visible
+        ) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+        }
+        .interactiveDismissDisabled(hasUnsavedText || isSaving)
         .feedbackHost()
     }
 
@@ -1676,9 +1773,14 @@ struct NewAreaSheet: View {
     @State private var colorHex = "#10B981"
     @State private var iconName = "tag"
     @State private var isSaving = false
+    @State private var confirmsDiscard = false
     @FocusState private var isFocused: Bool
 
     private let icons = ["tag", "briefcase", "person", "house", "book", "heart", "star", "leaf"]
+
+    private var hasUnsavedText: Bool {
+        !name.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     var body: some View {
         NavigationStack {
@@ -1727,7 +1829,9 @@ struct NewAreaSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        if hasUnsavedText { confirmsDiscard = true } else { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { save() }
@@ -1736,6 +1840,14 @@ struct NewAreaSheet: View {
             }
         }
         .onAppear { isFocused = true }
+        .confirmationDialog(
+            "Discard what you typed?", isPresented: $confirmsDiscard,
+            titleVisibility: .visible
+        ) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+        }
+        .interactiveDismissDisabled(hasUnsavedText || isSaving)
         .feedbackHost()
     }
 

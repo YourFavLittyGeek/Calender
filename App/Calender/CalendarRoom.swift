@@ -4,8 +4,9 @@ import Application
 
 /// The calendar, styled after the reference: a quiet centered hero
 /// number, a spiral-bound pad whose page peels up over the rings to the
-/// next month, icon tiles on days that have something on them, and an
-/// Upcoming list below. Week mode keeps the hourly timeline.
+/// next month, icon tiles on days that have something on them, and the
+/// selected day's list below. In month mode the pad stays in sight and only
+/// the list scrolls. Week mode keeps the hourly timeline.
 struct CalendarRoom: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,11 +14,6 @@ struct CalendarRoom: View {
     enum Mode: String, CaseIterable {
         case month = "Month"
         case week = "Week"
-    }
-
-    enum UpcomingSort: String {
-        case byDate = "By date"
-        case byArea = "By area"
     }
 
     /// Page-peel constants, named so the feel can be tuned in one place.
@@ -33,8 +29,10 @@ struct CalendarRoom: View {
     @State private var mode = AppSettings.calendarMode.mode
     private let preferences = AppPreferences()
     @State private var visibleMonth = LocalDay(containing: Date(), in: .current).firstOfMonth
-    @State private var selectedDay = LocalDay(containing: Date(), in: .current)
-    @State private var upcomingSort = UpcomingSort.byDate
+    /// Owned by `RootView`, whose + adds to it.
+    @Binding var selectedDay: LocalDay
+    /// A new value scrolls to the top: Calendar was tapped in the bar.
+    var home = 0
     /// Page peel: 0 = page flat, 1 = page fully peeled away.
     @State private var peelProgress: CGFloat = 0
     @State private var peelDirection = 1
@@ -44,6 +42,8 @@ struct CalendarRoom: View {
     @State private var peelGeneration = 0
     @State private var padHeight: CGFloat = 400
     @State private var padWidth: CGFloat = 340
+    /// The room below its title.
+    @State private var roomHeight: CGFloat = 640
     /// Year jump: nil = month page showing; a year = the 12-month grid
     /// for that year replaces the page inside the pad.
     @State private var yearJumpYear: Int?
@@ -52,36 +52,97 @@ struct CalendarRoom: View {
     /// Add-on-day capture, pre-dated to `captureDay`.
     @State private var captureDay = LocalDay(containing: Date(), in: .current)
     @State private var showsCapture = false
-    /// Tapping a day opens its desk-page day screen.
+    @State private var daysHeld = 0
+    /// "Open day" opens the selected day's desk-page screen.
     @State private var daySheet: DaySheetSelection?
     @Namespace private var segmentNamespace
+    @State private var cache = CalendarCache()
+
+    /// What the pages show, worked out once per change of the data. The
+    /// room is drawn again for every frame of a page turn.
+    @MainActor
+    private final class CalendarCache {
+        private var revision = -1
+        var tiles: [LocalDay: DayTile?] = [:]
+        var items: [LocalDay: [DayItem]] = [:]
+        var counts: [String: Int] = [:]
+        var suggestions: [UUID: [DateInterval]] = [:]
+        private var suggestedAt = Date.distantPast
+        private var buffer = -1
+        /// Dates never change, so these stay.
+        var names: [LocalDay: String] = [:]
+
+        func upTo(_ current: Int) -> CalendarCache {
+            if revision != current {
+                revision = current
+                tiles = [:]
+                items = [:]
+                counts = [:]
+                suggestions = [:]
+            }
+            return self
+        }
+
+        /// Suggestions also depend on the clock and on the buffer setting.
+        func freshSuggestions(_ current: Int) -> CalendarCache {
+            _ = upTo(current)
+            if buffer != AppSettings.bufferMinutes || Date().timeIntervalSince(suggestedAt) > 60 {
+                buffer = AppSettings.bufferMinutes
+                suggestedAt = Date()
+                suggestions = [:]
+            }
+            return self
+        }
+    }
+
+    /// "Dec 25".
+    private func shortName(_ day: LocalDay) -> String {
+        if let name = cache.names[day] { return name }
+        let name = day.start(in: .current).formatted(.dateTime.month(.abbreviated).day())
+        cache.names[day] = name
+        return name
+    }
 
     private var reduceAnimation: Bool { reduceMotion || AppSettings.reduceAnimation }
 
     var body: some View {
         RoomFrame(title: "Calendar") {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Spacing.l) {
-                    hero
-                    pad
-                        .opacity(padOpacity)
-                    if mode == .month {
-                        addOnDayButton
-                        upcoming
-                    } else {
-                        dayList
+            Group {
+                if pinsPad {
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(spacing: Spacing.xs) {
+                            hero
+                            pad.opacity(padOpacity)
+                            dayListHeader
+                        }
+                        .padding(.horizontal, Spacing.screenInset)
+                        ScrollView {
+                            lists
+                        }
+                        .scrollIndicators(.hidden)
+                        // Another day's list starts at its top.
+                        .scrollsToTop(on: home &+ selectedDay.daysSinceEpoch)
                     }
-                    unscheduledTray
+                } else {
+                    ScrollView {
+                        VStack(spacing: Spacing.xs) {
+                            hero
+                            pad.opacity(padOpacity)
+                            dayListHeader
+                        }
+                        .padding(.horizontal, Spacing.screenInset)
+                        lists
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollsToTop(on: home)
+                    // While a page peel is under the finger the room must not
+                    // scroll away with it (vertical page turn, device feedback).
+                    .scrollDisabled(peelActive)
                 }
-                .padding(.horizontal, Spacing.screenInset)
-                .padding(.top, Spacing.xs)
-                .padding(.bottom, Spacing.section)
             }
-            .scrollIndicators(.hidden)
-            // While a page peel is under the finger the room must not
-            // scroll away with it (vertical page turn, device feedback).
-            .scrollDisabled(peelActive)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { roomHeight = $0 }
         }
+        .appSensoryFeedback(.impact, trigger: daysHeld)
         .sheet(item: $daySheet) { selection in
             DaySheet(day: selection.day)
                 .presentationDetents([.large])
@@ -99,11 +160,26 @@ struct CalendarRoom: View {
         }
     }
 
+    /// The pad stays put where at least two tasks fit below it; on a small
+    /// iPhone, and for the week's long timeline, everything scrolls.
+    private var pinsPad: Bool {
+        mode == .month && roomHeight > padHeight + 210
+    }
+
+    private var lists: some View {
+        VStack(alignment: .leading, spacing: Spacing.xl) {
+            dayList
+            unscheduledTray
+        }
+        .padding(.horizontal, Spacing.screenInset)
+        .padding(.top, Spacing.xs)
+        .padding(.bottom, Spacing.section)
+    }
+
     // MARK: Hero
     //
-    // Centered and quiet, as in the reference: one huge number, a gray
-    // subtitle, nothing else competing. Today and the Month/Week switch
-    // sit small at the top corners.
+    // One line, so the day's list has room: the number and what it counts
+    // at the left, the Month/Week switch at the right.
 
     private var periodRange: (start: LocalDay, end: LocalDay) {
         switch mode {
@@ -127,6 +203,15 @@ struct CalendarRoom: View {
     /// Open tasks planned, due or booked at a time in these days, each
     /// counted once.
     private func openTaskCount(from first: LocalDay, to last: LocalDay) -> Int {
+        let cache = cache.upTo(model.revision)
+        let key = "\(first.daysSinceEpoch)-\(last.daysSinceEpoch)"
+        if let known = cache.counts[key] { return known }
+        let count = countOpenTasks(from: first, to: last)
+        cache.counts[key] = count
+        return count
+    }
+
+    private func countOpenTasks(from first: LocalDay, to last: LocalDay) -> Int {
         var ids = Set<UUID>()
         for row in model.allTasks where !row.task.isCompleted {
             for day in [row.task.plannedDay, row.task.deadline?.day].compactMap({ $0 })
@@ -160,43 +245,25 @@ struct CalendarRoom: View {
     }
 
     private var hero: some View {
-        VStack(spacing: 2) {
-            HStack {
-                Button("Today") { goToToday() }
-                    .accessibilityLabel("Go to today")
-                    .font(TypeScale.subhead)
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(.plain)
-                Spacer(minLength: 0)
-                segmentedControl
-            }
+        HStack(spacing: Spacing.s) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 OdometerNumber(value: Double(heroCount))
-                    .font(TypeScale.display(64))
+                    .font(TypeScale.display(34))
                     .foregroundStyle(Color.ink)
                     .fixedSize()
-                Text(heroCount == 1 ? "task" : "tasks")
+                Text(heroSubtitle)
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.7)
+                    .contentTransition(.opacity)
             }
-            // No .clipped(): Didot's line height cropped the hero
-            // digit top/bottom on device (0 showed as a U).
-            .frame(maxWidth: .infinity, minHeight: 96)
-            .padding(.top, 6)
-            Text(heroSubtitle)
-                .font(TypeScale.subhead)
-                .foregroundStyle(Color.secondaryText)
-                .multilineTextAlignment(.center)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .contentTransition(.opacity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(heroCount) \(heroCount == 1 ? "task" : "tasks"), \(heroSubtitle)")
+            Spacer(minLength: 0)
+            segmentedControl.fixedSize()
         }
-        .frame(maxWidth: .infinity)
+        .frame(minHeight: 48)
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: heroSubtitle)
     }
 
@@ -439,7 +506,7 @@ struct CalendarRoom: View {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(date.formatted(.dateTime.month(.wide)))
                             .font(TypeScale.headline)
-                            .foregroundStyle(Color.ink)
+                            .foregroundStyle(Color.overdue)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .minimumScaleFactor(0.7)
@@ -471,6 +538,18 @@ struct CalendarRoom: View {
                     .minimumScaleFactor(0.7)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
+            }
+            if selectedDay != model.todayDay {
+                Button("Today") { goToToday() }
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+                    .padding(.horizontal, Spacing.s)
+                    .frame(height: 38)
+                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .disabled(!interactive)
+                    .accessibilityLabel("Go to today")
             }
             Button {
                 flip(-1)
@@ -812,41 +891,6 @@ struct CalendarRoom: View {
         }
     }
 
-    // MARK: Add on day
-
-    private var addOnDayButton: some View {
-        let label = selectedDay.start(in: .current)
-            .formatted(.dateTime.month(.abbreviated).day())
-        return Button {
-            captureDay = selectedDay
-            showsCapture = true
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "plus")
-                    .font(TypeScale.subheadSemibold)
-                Text("Add on \(label)")
-                    .font(TypeScale.subhead)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(Color.secondaryText)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 46)
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .strokeBorder(
-                        Color.secondaryText.opacity(0.4),
-                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
-                    )
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("Add task on selected day")
-        .accessibilityLabel("Add task on \(selectedDay.text)")
-    }
-
     private var weekdayHeader: some View {
         // Monday-first names, rotated to the Settings first weekday.
         let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -857,7 +901,7 @@ struct CalendarRoom: View {
                 Text(name)
                     .font(TypeScale.micro)
                     .tracking(0.4)
-                    .foregroundStyle(Color.secondaryText)
+                    .foregroundStyle(name == "Sat" || name == "Sun" ? Color.weekend : Color.secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 14)
@@ -908,6 +952,14 @@ struct CalendarRoom: View {
     }
 
     private func tile(on day: LocalDay) -> DayTile? {
+        let cache = cache.upTo(model.revision)
+        if let known = cache.tiles[day] { return known }
+        let tile = makeTile(on: day)
+        cache.tiles.updateValue(tile, forKey: day)
+        return tile
+    }
+
+    private func makeTile(on day: LocalDay) -> DayTile? {
         var counts: [String: (icon: String, hex: String?, count: Int)] = [:]
         func add(icon: String, hex: String?) {
             let key = hex ?? icon
@@ -933,8 +985,7 @@ struct CalendarRoom: View {
                 add(icon: "clock", hex: nil)
             }
         }
-        for occurrence in model.occurrenceRows where !occurrence.isCompleted
-            && LocalDay(containing: occurrence.effectiveDate, in: .current) == day {
+        for occurrence in model.occurrences(on: day) where !occurrence.isCompleted {
             if let hex = colorHex(for: occurrence) {
                 add(icon: areaIcon(for: occurrence), hex: hex)
             } else {
@@ -953,7 +1004,7 @@ struct CalendarRoom: View {
         }
         // Apple Calendar, read-only: shown calendars only, in their
         // own colors. Never stored, never edited here.
-        for event in model.appleEvents where event.days().contains(day) {
+        for event in model.appleEvents(on: day) {
             add(icon: "calendar", hex: event.colorHex)
         }
         guard let best = counts.values.max(by: { $0.count < $1.count }) else { return nil }
@@ -979,7 +1030,7 @@ struct CalendarRoom: View {
     }
 
     /// One realistic tile: muted color, top inner highlight, soft
-    /// small shadow, light icon. Shared by day cells and Upcoming.
+    /// small shadow, light icon. Used by day cells.
     private func iconTile(iconName: String, color: Color, size: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
             .fill(color.opacity(0.88))
@@ -1019,27 +1070,28 @@ struct CalendarRoom: View {
         .frame(width: size + 6, height: size + 6)
     }
 
+    private func numberColor(_ day: LocalDay, inMonth: Bool) -> Color {
+        let weekday = day.weekday
+        let isWeekend = weekday == .saturday || weekday == .sunday
+        if inMonth { return isWeekend ? .weekend : .ink }
+        return (isWeekend ? Color.weekend : .secondaryText).opacity(0.5)
+    }
+
     private func dayCell(_ day: LocalDay, inMonth: Bool, inWeekStrip: Bool = false) -> some View {
         let isSelected = day == selectedDay
         let isToday = day == model.todayDay
         let dayTile = inMonth ? tile(on: day) : nil
         return Button {
-            withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
-                selectedDay = day
-                if day.firstOfMonth != visibleMonth, mode == .month {
-                    visibleMonth = day.firstOfMonth
-                }
-            }
-            daySheet = DaySheetSelection(day: day)
+            select(day)
         } label: {
             // Fixed 44pt rows; the caption line is reserved on every
             // cell so TODAY never shifts the grid, and every number
             // shares the same baseline.
             VStack(spacing: 0) {
                 ZStack {
-                    if isSelected, !isToday {
+                    if isSelected, !isToday, inWeekStrip {
                         Circle()
-                            .fill(inWeekStrip ? Color.ink.opacity(0.12) : Color.pill)
+                            .fill(Color.ink.opacity(0.12))
                             .frame(width: 32, height: 32)
                     }
                     if let dayTile {
@@ -1065,10 +1117,21 @@ struct CalendarRoom: View {
                         Text("\(day.day)")
                             .font(TypeScale.bodyMedium)
                             .monospacedDigit()
-                            .foregroundStyle(inMonth ? Color.ink : Color.secondaryText.opacity(0.5))
+                            .foregroundStyle(numberColor(day, inMonth: inMonth))
                     }
                 }
                 .overlay {
+                    if !inWeekStrip, isSelected, !isToday {
+                        if dayTile != nil {
+                            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                                .strokeBorder(Color.overdue, lineWidth: 1.6)
+                                .frame(width: 34, height: 34)
+                        } else {
+                            Circle()
+                                .strokeBorder(Color.overdue, lineWidth: 1.6)
+                                .frame(width: 34, height: 34)
+                        }
+                    }
                     if inWeekStrip, isSelected {
                         if dayTile != nil {
                             RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
@@ -1111,33 +1174,35 @@ struct CalendarRoom: View {
         .buttonStyle(.plain)
         .accessibilityLabel(dayAccessibilityLabel(day, tile: dayTile))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        // Long-press: add straight onto this day. A menu, not a drag,
-        // so it never fights the pad peel or tap-to-select.
-        .contextMenu {
-            Button {
-                selectedDay = day
-                if day.firstOfMonth != visibleMonth, mode == .month {
-                    visibleMonth = day.firstOfMonth
-                }
-                captureDay = day
-                showsCapture = true
-            } label: {
-                Label("Add task on \(day.start(in: .current).formatted(.dateTime.month(.abbreviated).day()))",
-                      systemImage: "plus")
-            }
-            if day != model.todayDay {
-                Button {
-                    goToToday()
-                } label: {
-                    Label("Go to today", systemImage: "calendar")
-                }
+        // Holding a day adds straight onto it. Letting go then also taps,
+        // which only selects the same day again.
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.4).onEnded { _ in add(on: day) }
+        )
+        .accessibilityHint("Shows this day below the calendar")
+        .accessibilityAction(named: "Add on this day") { add(on: day) }
+    }
+
+    private func select(_ day: LocalDay) {
+        withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+            selectedDay = day
+            if day.firstOfMonth != visibleMonth, mode == .month {
+                visibleMonth = day.firstOfMonth
             }
         }
     }
 
+    private func add(on day: LocalDay) {
+        // A page being turned is not a held day.
+        guard !peelActive else { return }
+        select(day)
+        captureDay = day
+        daysHeld += 1
+        showsCapture = true
+    }
+
     private func dayAccessibilityLabel(_ day: LocalDay, tile: DayTile?) -> String {
-        let date = day.start(in: .current)
-        var parts = [date.formatted(.dateTime.month(.abbreviated).day())]
+        var parts = [shortName(day)]
         if day == model.todayDay { parts.append("today") }
         if let tile {
             parts.append(tile.count == 1 ? "1 task" : "\(tile.count) tasks")
@@ -1157,173 +1222,6 @@ struct CalendarRoom: View {
         default:
             return nil
         }
-    }
-
-    // MARK: Upcoming
-    //
-    // The reference's list under the pad: tile, title, gray date, and a
-    // right-aligned figure — here the estimate or start time.
-
-    private struct UpcomingItem: Identifiable {
-        let id: String
-        let day: LocalDay
-        let title: String
-        let iconName: String
-        let colorHex: String?
-        let areaName: String
-        let trailing: String
-    }
-
-    private var upcomingAnchor: LocalDay {
-        selectedDay.firstOfMonth == visibleMonth ? selectedDay : visibleMonth
-    }
-
-    private var upcomingItems: [UpcomingItem] {
-        let range = (start: visibleMonth, end: visibleMonth.addingMonths(1).adding(days: -1))
-        var items: [UpcomingItem] = []
-        for row in model.allTasks where !row.task.isCompleted {
-            let days = [row.task.plannedDay, row.task.deadline?.day]
-                .compactMap { $0 }
-                .filter { $0 >= upcomingAnchor && $0 <= range.end }
-            guard let day = days.min() else { continue }
-            let category = model.category(row.task.categoryID)
-            let project = model.project(row.task.projectID)
-            items.append(UpcomingItem(
-                id: "task-\(row.id)", day: day, title: row.task.title,
-                iconName: category?.iconName ?? (project == nil ? "checkmark.circle" : "folder"),
-                colorHex: category?.colorHex ?? project?.colorHex,
-                areaName: category?.name ?? project?.title ?? "",
-                trailing: row.task.estimatedDuration.map(durationText) ?? ""
-            ))
-        }
-        for occurrence in model.occurrenceRows where !occurrence.isCompleted {
-            let day = LocalDay(containing: occurrence.effectiveDate, in: .current)
-            guard day >= upcomingAnchor, day <= range.end else { continue }
-            items.append(UpcomingItem(
-                id: "occurrence-\(occurrence.id)", day: day, title: occurrence.title,
-                iconName: areaIcon(for: occurrence),
-                colorHex: colorHex(for: occurrence),
-                areaName: "",
-                trailing: occurrence.effectiveDate.timeText
-            ))
-        }
-        for event in model.appleEvents {
-            let days = event.days().filter {
-                $0 >= upcomingAnchor && $0 <= range.end
-            }
-            guard let day = days.first else { continue }
-            items.append(UpcomingItem(
-                id: "apple-\(event.id)-\(day)", day: day, title: event.title,
-                iconName: "calendar", colorHex: event.colorHex,
-                areaName: event.calendarTitle,
-                trailing: event.isAllDay ? "All day" : event.start.timeText
-            ))
-        }
-        switch upcomingSort {
-        case .byDate:
-            return items.sorted { ($0.day, $0.title) < ($1.day, $1.title) }
-        case .byArea:
-            return items.sorted { ($0.areaName, $0.day, $0.title) < ($1.areaName, $1.day, $1.title) }
-        }
-    }
-
-    private var upcoming: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Upcoming")
-                    .font(TypeScale.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                Menu {
-                    Button("By date") { upcomingSort = .byDate }
-                    Button("By area") { upcomingSort = .byArea }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(upcomingSort.rawValue)
-                        Image(systemName: "chevron.down")
-                            .font(TypeScale.micro)
-                    }
-                    .font(TypeScale.caption)
-                    .foregroundStyle(Color.secondaryText)
-                    .padding(.horizontal, 11)
-                    .frame(minHeight: 30)
-                    .background(Color.pill, in: Capsule())
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Sort upcoming, currently \(upcomingSort.rawValue)")
-            }
-            if upcomingItems.isEmpty {
-                Text("Nothing upcoming in \(visibleMonth.start(in: .current).formatted(.dateTime.month(.wide))).")
-                    .font(TypeScale.subhead)
-                    .foregroundStyle(Color.secondaryText)
-                    .padding(.vertical, 8)
-            } else {
-                ForEach(Array(upcomingItems.prefix(20))) { item in
-                    upcomingRow(item)
-                }
-                if upcomingItems.count > 20 {
-                    Text("And \(upcomingItems.count - 20) more this month.")
-                        .font(TypeScale.caption)
-                        .foregroundStyle(Color.secondaryText)
-                        .padding(.top, Spacing.xs)
-                }
-            }
-        }
-        .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedDay)
-    }
-
-    private func upcomingRow(_ item: UpcomingItem) -> some View {
-        Button {
-            withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
-                selectedDay = item.day
-            }
-        } label: {
-            HStack(alignment: .center, spacing: 12) {
-                iconTile(
-                    iconName: item.iconName,
-                    color: item.colorHex.map { Color.fill(hex: $0) } ?? Color.secondaryText,
-                    size: 34
-                )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .font(TypeScale.bodyMedium)
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(upcomingSubtitle(item.day))
-                        .font(TypeScale.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(Color.secondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .minimumScaleFactor(0.85)
-                }
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1)
-                Text(item.trailing)
-                    .font(TypeScale.subhead)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: 52, alignment: .trailing)
-            }
-            .frame(minHeight: 52)
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(item.title), \(upcomingSubtitle(item.day))\(item.trailing.isEmpty ? "" : ", \(item.trailing)")")
-    }
-
-    /// "Tomorrow, Dec 18" — relative first, as in the reference.
-    private func upcomingSubtitle(_ day: LocalDay) -> String {
-        let date = day.start(in: .current)
-        let short = date.formatted(.dateTime.month(.abbreviated).day())
-        if day == model.todayDay { return "Today, \(short)" }
-        if day == model.todayDay.adding(days: 1) { return "Tomorrow, \(short)" }
-        return "\(date.formatted(.dateTime.weekday(.wide))), \(short)"
     }
 
     // MARK: Week timeline
@@ -1601,6 +1499,14 @@ struct CalendarRoom: View {
     }
 
     private func items(on day: LocalDay) -> [DayItem] {
+        let cache = cache.upTo(model.revision)
+        if let known = cache.items[day] { return known }
+        let items = makeItems(on: day)
+        cache.items[day] = items
+        return items
+    }
+
+    private func makeItems(on day: LocalDay) -> [DayItem] {
         var timed: [(Date, DayItem)] = []
         var untimed: [DayItem] = []
         // A task with a booked time this day is shown once, at that time.
@@ -1641,11 +1547,10 @@ struct CalendarRoom: View {
                 }
             }
         }
-        for occurrence in model.occurrenceRows
-        where LocalDay(containing: occurrence.effectiveDate, in: .current) == day {
+        for occurrence in model.occurrences(on: day) {
             timed.append((occurrence.effectiveDate, .occurrence(occurrence)))
         }
-        for event in model.appleEvents where event.days().contains(day) {
+        for event in model.appleEvents(on: day) {
             if event.isAllDay {
                 untimed.append(.appleEvent(event))
             } else {
@@ -1658,20 +1563,50 @@ struct CalendarRoom: View {
         return timed.sorted { $0.0 < $1.0 }.map(\.1) + untimed
     }
 
-    @ViewBuilder
-    private var dayList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(
-                title: selectedDay == model.todayDay ? "Today" : selectedDay.shortText,
-                detail: "\(items(on: selectedDay).count)"
+    private var dayListHeader: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+            Text(
+                selectedDay == model.todayDay
+                    ? "Today"
+                    : selectedDay.start(in: .current)
+                        .formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
             )
-            if items(on: selectedDay).isEmpty {
-                Text("Nothing on this day.")
+            .font(TypeScale.headline)
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .contentTransition(.opacity)
+            .accessibilityAddTraits(.isHeader)
+            Text("\(items(on: selectedDay).count)")
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
+                .monospacedDigit()
+            Spacer(minLength: 0)
+            Button { daySheet = DaySheetSelection(day: selectedDay) } label: {
+                HStack(spacing: 3) {
+                    Text("Open day")
+                    Image(systemName: "chevron.right").font(TypeScale.micro)
+                }
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("calendar-open-day")
+        }
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedDay)
+    }
+
+    private var dayList: some View {
+        let items = items(on: selectedDay)
+        return VStack(alignment: .leading, spacing: Spacing.s) {
+            if items.isEmpty {
+                Text("Nothing on this day. Hold a date to add to it.")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
                     .padding(.vertical, 6)
             } else {
-                ForEach(items(on: selectedDay)) { item in
+                ForEach(items) { item in
                     dayItemView(item)
                 }
             }
@@ -1683,9 +1618,9 @@ struct CalendarRoom: View {
     private func dayItemView(_ item: DayItem) -> some View {
         switch item {
         case .task(let row):
-            TaskCardView(row: row)
+            TaskCardView(row: row, listedOn: selectedDay, compact: true, swipeEnabled: true)
         case .timedTask(let row, let block):
-            TaskCardView(row: row, block: block)
+            TaskCardView(row: row, block: block, listedOn: selectedDay, compact: true, swipeEnabled: true)
         case .occurrence(let occurrence):
             OccurrenceCardView(occurrence: occurrence)
         case .block(let block):
@@ -1786,8 +1721,16 @@ struct CalendarRoom: View {
         }
     }
 
+    private func suggestions(for task: TaskItem) -> [DateInterval] {
+        let cache = cache.freshSuggestions(model.revision)
+        if let known = cache.suggestions[task.id] { return known }
+        let found = model.suggestions(for: task)
+        cache.suggestions[task.id] = found
+        return found
+    }
+
     private func trayRow(_ row: TaskRow) -> some View {
-        let suggestions = model.workingHours.isEmpty ? [] : model.suggestions(for: row.task)
+        let suggestions = model.workingHours.isEmpty ? [] : suggestions(for: row.task)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(row.task.title)
