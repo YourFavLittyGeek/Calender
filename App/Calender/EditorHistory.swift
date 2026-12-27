@@ -1016,6 +1016,7 @@ struct HistorySheet: View {
         case "focusFinished": ("Focus finished", "checkmark", .orange)
         case "dependencyAdded": ("Link added", "link", .indigo)
         case "dependencyRemoved": ("Link removed", "link", .secondaryText)
+        case "reminderCreated": ("Reminder set", "bell", .orange)
         case "workBlockAdded": ("Work block added", "calendar", .blue)
         case "categoryChanged", "projectChanged": ("Changed", "pencil", .indigo)
         case "categoryReordered": ("Areas reordered", "arrow.up.arrow.down", .secondaryText)

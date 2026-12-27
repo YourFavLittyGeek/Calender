@@ -1,0 +1,407 @@
+import SwiftUI
+import Domain
+import Application
+
+/// The conversation. Kept while the app runs, never stored.
+@MainActor @Observable
+final class AskSession {
+    struct Card: Identifiable {
+        enum State: Equatable {
+            case waiting, saving, dismissed
+            /// With the history entry that undoes it.
+            case saved(UUID)
+            case undone
+            case failed(String)
+        }
+
+        let id = UUID()
+        let proposal: AssistantProposal
+        /// What the card says, as it was when it was proposed.
+        let title: String
+        let detail: String
+        let symbol: String
+        let warning: String?
+        let isReminder: Bool
+        var state = State.waiting
+    }
+
+    struct Message: Identifiable {
+        let id = UUID()
+        let question: String
+        /// Nil while the model is reading.
+        var answer: String?
+        var cards: [Card] = []
+    }
+
+    var draft = ""
+    private(set) var messages: [Message] = []
+    private(set) var isReading = false
+
+    func send(_ model: AppModel) async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isReading else { return }
+        draft = ""
+        isReading = true
+        defer { isReading = false }
+        let message = Message(question: text)
+        messages.append(message)
+        do {
+            let result = model.assistantPlan(try await AskReader.read(text))
+            var lines = result.notes
+            if !result.proposals.isEmpty {
+                lines.insert(result.proposals.count == 1 ? "Here is what I would do:" : "Here is what I would change:", at: 0)
+            } else if result.hasOther || lines.isEmpty {
+                lines.append("I can add, move and finish tasks, and set reminders. Summaries come later.")
+            }
+            update(message.id) {
+                $0.answer = lines.joined(separator: "\n\n")
+                $0.cards = result.proposals.map(model.assistantCard)
+            }
+        } catch {
+            // The words come back, so they need not be typed again.
+            if draft.isEmpty { draft = text }
+            let problem = (error as? AskProblem)?.text ?? "I did not understand that. Please say it another way."
+            update(message.id) { $0.answer = problem }
+        }
+    }
+
+    func approve(_ card: Card, in message: UUID, _ model: AppModel) async {
+        guard state(card.id, message) == .waiting || isFailed(card.id, message) else { return }
+        set(.saving, card.id, message)
+        switch await model.carryOut(card.proposal) {
+        case .success(let entry): set(.saved(entry), card.id, message)
+        case .failure(let problem): set(.failed(problem.text), card.id, message)
+        }
+    }
+
+    /// One after the other, because one may build on another.
+    func approveAll(in message: UUID, _ model: AppModel) async {
+        for card in messages.first(where: { $0.id == message })?.cards ?? [] where card.state == .waiting {
+            await approve(card, in: message, model)
+        }
+    }
+
+    func dismiss(_ card: Card, in message: UUID) {
+        set(.dismissed, card.id, message)
+    }
+
+    func undo(_ card: Card, in message: UUID, _ model: AppModel) async {
+        guard case .saved(let entry) = state(card.id, message) else { return }
+        set(.saving, card.id, message)
+        if let problem = await model.undoAssistant(entry) {
+            set(.saved(entry), card.id, message)
+            model.problem = problem
+        } else {
+            set(.undone, card.id, message)
+        }
+    }
+
+    private func state(_ card: UUID, _ message: UUID) -> Card.State? {
+        messages.first { $0.id == message }?.cards.first { $0.id == card }?.state
+    }
+
+    private func isFailed(_ card: UUID, _ message: UUID) -> Bool {
+        if case .failed = state(card, message) { true } else { false }
+    }
+
+    private func set(_ state: Card.State, _ card: UUID, _ message: UUID) {
+        update(message) { message in
+            if let index = message.cards.firstIndex(where: { $0.id == card }) { message.cards[index].state = state }
+        }
+    }
+
+    private func update(_ id: UUID, _ change: (inout Message) -> Void) {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        change(&messages[index])
+    }
+}
+
+/// Ask: tell the app in your own words what to add, move or finish. Every
+/// change is a card that waits for ✓. See AskReader.swift for what reads
+/// the words, and Packages/Core Assistant.swift for what they become.
+struct AskRoom: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    let session: AskSession
+    /// While typing, the room bar makes place for the keyboard.
+    @Binding var isTyping: Bool
+    /// The field must not keep the keyboard on another room's page.
+    let isActive: Bool
+    @FocusState private var isFocused: Bool
+    @State private var availability = AskReader.availability
+    @State private var showsNotificationPriming = false
+    @AppStorage(AppSettings.notificationsEnabledKey) private var notificationsEnabled = false
+
+    private static let examples = [
+        "Call the dentist tomorrow at 3pm",
+        "Remind me to drink water in 20 minutes",
+        "Plan the reading for Friday"
+    ]
+
+    var body: some View {
+        RoomFrame(title: "Ask") {
+            if availability == .ready {
+                conversation
+                    .safeAreaInset(edge: .bottom, spacing: 0) { field }
+            } else {
+                unavailable
+            }
+        }
+        .onChange(of: isFocused) { _, focused in isTyping = focused }
+        .onChange(of: isActive) { _, active in
+            if active { availability = AskReader.availability } else { isFocused = false }
+        }
+        // Apple Intelligence may have been turned on in the meantime.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { availability = AskReader.availability }
+        }
+        .sheet(isPresented: $showsNotificationPriming) {
+            NotificationPrimingSheet {
+                notificationsEnabled = true
+                model.refreshNotifications()
+            }
+        }
+    }
+
+    // MARK: Parts
+
+    private var conversation: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.xl) {
+                    if session.messages.isEmpty { welcome }
+                    ForEach(session.messages) { message in
+                        messageView(message).id(message.id)
+                    }
+                }
+                .padding(.horizontal, Spacing.screenInset)
+                .padding(.vertical, Spacing.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: session.messages.last?.answer) { showLast(reader) }
+            .onChange(of: session.messages.count) { showLast(reader) }
+        }
+    }
+
+    private func showLast(_ reader: ScrollViewProxy) {
+        guard let last = session.messages.last?.id else { return }
+        withAnimation(Motion.smooth(reduceMotion: reduceMotion)) { reader.scrollTo(last, anchor: .bottom) }
+    }
+
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text("Tell me what to add, move or finish, or when to remind you. You approve every change.")
+                .font(TypeScale.body)
+                .foregroundStyle(Color.ink)
+            Text("Your words stay on this iPhone.")
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
+            ForEach(Self.examples, id: \.self) { example in
+                Button {
+                    session.draft = example
+                    isFocused = true
+                } label: {
+                    Text(example)
+                        .font(TypeScale.callout)
+                        .foregroundStyle(Color.ink)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, Spacing.l)
+                        .frame(minHeight: 44)
+                        .background(Color.card, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Puts this in the text field")
+            }
+        }
+    }
+
+    private var unavailable: some View {
+        VStack(spacing: Spacing.m) {
+            Image(systemName: Room.ask.symbol)
+                .font(TypeScale.icon(34))
+                .foregroundStyle(Color.secondaryText)
+                .accessibilityHidden(true)
+            Text(availability.title)
+                .font(TypeScale.display(28))
+                .foregroundStyle(Color.ink)
+            Text(availability.text)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.secondaryText)
+        }
+        .multilineTextAlignment(.center)
+        .padding(Spacing.huge)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("ask-unavailable")
+    }
+
+    private func messageView(_ message: AskSession.Message) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text(message.question)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.page)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.leading, 48)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            if let answer = message.answer {
+                Text(answer)
+                    .font(TypeScale.body)
+                    .foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ProgressView()
+                    .accessibilityLabel("Reading")
+            }
+            ForEach(message.cards) { card in
+                cardView(card, in: message.id)
+            }
+            let waiting = message.cards.count { $0.state == .waiting }
+            if waiting > 1 {
+                Button("Approve all \(waiting)") {
+                    Task { await session.approveAll(in: message.id, model) }
+                }
+                .buttonStyle(PrimaryPillButtonStyle())
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("ask-approve-all")
+            }
+        }
+    }
+
+    private func cardView(_ card: AskSession.Card, in message: UUID) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(spacing: Spacing.m) {
+                Image(systemName: card.symbol)
+                    .font(TypeScale.icon(.row))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 34, height: 34)
+                    .background(Color.pill, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.title)
+                        .font(TypeScale.bodyMedium)
+                        .foregroundStyle(Color.ink)
+                    Text(card.detail)
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
+                controls(card, in: message)
+            }
+            if case .failed(let text) = card.state {
+                Text(text).font(TypeScale.subhead).foregroundStyle(Color.overdue)
+            } else if card.state == .waiting, let warning = card.warning {
+                Text(warning).font(TypeScale.subhead).foregroundStyle(Color.overdue)
+            }
+            if card.isReminder, showsNotificationHint(card) {
+                Button("Notifications are off, so it cannot remind you. Turn them on") {
+                    showsNotificationPriming = true
+                }
+                .font(TypeScale.subheadSemibold)
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 44)
+            }
+        }
+        .padding(Spacing.m)
+        .cardSurface()
+        .opacity(card.state == .dismissed || card.state == .undone ? 0.55 : 1)
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: card.state)
+    }
+
+    private func showsNotificationHint(_ card: AskSession.Card) -> Bool {
+        guard !notificationsEnabled || !NotificationManager.shared.isAuthorized else { return false }
+        return switch card.state {
+        case .waiting, .saving, .saved: true
+        case .dismissed, .undone, .failed: false
+        }
+    }
+
+    @ViewBuilder
+    private func controls(_ card: AskSession.Card, in message: UUID) -> some View {
+        switch card.state {
+        case .waiting, .failed:
+            HStack(spacing: 0) {
+                circle("xmark", "Leave out \(card.title)", isPrimary: false) { session.dismiss(card, in: message) }
+                circle("checkmark", "Approve \(card.title)", isPrimary: true) {
+                    Task { await session.approve(card, in: message, model) }
+                }
+            }
+        case .saving:
+            ProgressView().frame(width: 44, height: 44)
+        case .saved:
+            Button("Undo") { Task { await session.undo(card, in: message, model) } }
+                .font(TypeScale.calloutSemibold)
+                .foregroundStyle(Color.ink)
+                .frame(minWidth: 52, minHeight: 44)
+                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Undo \(card.title)")
+        case .dismissed:
+            Text("Left out").font(TypeScale.subhead).foregroundStyle(Color.secondaryText)
+        case .undone:
+            Text("Undone").font(TypeScale.subhead).foregroundStyle(Color.secondaryText)
+        }
+    }
+
+    private func circle(_ symbol: String, _ label: String, isPrimary: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(TypeScale.captionBold)
+                .foregroundStyle(isPrimary ? Color.page : Color.ink)
+                .frame(width: 34, height: 34)
+                .background(isPrimary ? Color.ink : Color.pill, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var field: some View {
+        @Bindable var session = session
+        return HStack(alignment: .bottom, spacing: Spacing.s) {
+            TextField("Ask or tell me what to do", text: $session.draft, axis: .vertical)
+                .font(TypeScale.body)
+                .lineLimit(1...5)
+                .focused($isFocused)
+                .padding(.vertical, 11)
+                .accessibilityIdentifier("ask-field")
+            Button {
+                isFocused = false
+                Task { await session.send(model) }
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(TypeScale.calloutSemibold)
+                    .foregroundStyle(Color.page)
+                    .frame(width: 34, height: 34)
+                    .background(Color.ink.opacity(canSend ? 1 : 0.35), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityLabel("Send")
+            .accessibilityIdentifier("ask-send")
+        }
+        .padding(.leading, Spacing.l)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(Color.hairlineStrong, lineWidth: 1)
+        }
+        .padding(.horizontal, Spacing.l)
+        .padding(.vertical, Spacing.s)
+        .background(Color.page)
+    }
+
+    private var canSend: Bool {
+        !session.isReading && !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
