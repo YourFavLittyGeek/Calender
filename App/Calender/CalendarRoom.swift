@@ -35,6 +35,8 @@ struct CalendarRoom: View {
     @State private var visibleMonth = LocalDay(containing: Date(), in: .current).firstOfMonth
     /// Owned by `RootView`, whose + adds to it.
     @Binding var selectedDay: LocalDay
+    /// A new value scrolls to the top: Calendar was tapped in the bar.
+    var home = 0
     @State private var upcomingSort = UpcomingSort.byDate
     /// Page peel: 0 = page flat, 1 = page fully peeled away.
     @State private var peelProgress: CGFloat = 0
@@ -56,6 +58,52 @@ struct CalendarRoom: View {
     /// Tapping a day opens its desk-page day screen.
     @State private var daySheet: DaySheetSelection?
     @Namespace private var segmentNamespace
+    @State private var cache = CalendarCache()
+
+    /// What the pages show, worked out once per change of the data. The
+    /// room is drawn again for every frame of a page turn.
+    @MainActor
+    private final class CalendarCache {
+        private var revision = -1
+        var tiles: [LocalDay: DayTile?] = [:]
+        var items: [LocalDay: [DayItem]] = [:]
+        var counts: [String: Int] = [:]
+        var suggestions: [UUID: [DateInterval]] = [:]
+        private var suggestedAt = Date.distantPast
+        private var buffer = -1
+        /// Dates never change, so these stay.
+        var names: [LocalDay: String] = [:]
+
+        func upTo(_ current: Int) -> CalendarCache {
+            if revision != current {
+                revision = current
+                tiles = [:]
+                items = [:]
+                counts = [:]
+                suggestions = [:]
+            }
+            return self
+        }
+
+        /// Suggestions also depend on the clock and on the buffer setting.
+        func freshSuggestions(_ current: Int) -> CalendarCache {
+            _ = upTo(current)
+            if buffer != AppSettings.bufferMinutes || Date().timeIntervalSince(suggestedAt) > 60 {
+                buffer = AppSettings.bufferMinutes
+                suggestedAt = Date()
+                suggestions = [:]
+            }
+            return self
+        }
+    }
+
+    /// "Dec 25".
+    private func shortName(_ day: LocalDay) -> String {
+        if let name = cache.names[day] { return name }
+        let name = day.start(in: .current).formatted(.dateTime.month(.abbreviated).day())
+        cache.names[day] = name
+        return name
+    }
 
     private var reduceAnimation: Bool { reduceMotion || AppSettings.reduceAnimation }
 
@@ -78,6 +126,7 @@ struct CalendarRoom: View {
                 .padding(.bottom, Spacing.section)
             }
             .scrollIndicators(.hidden)
+            .scrollsToTop(on: home)
             // While a page peel is under the finger the room must not
             // scroll away with it (vertical page turn, device feedback).
             .scrollDisabled(peelActive)
@@ -127,6 +176,15 @@ struct CalendarRoom: View {
     /// Open tasks planned, due or booked at a time in these days, each
     /// counted once.
     private func openTaskCount(from first: LocalDay, to last: LocalDay) -> Int {
+        let cache = cache.upTo(model.revision)
+        let key = "\(first.daysSinceEpoch)-\(last.daysSinceEpoch)"
+        if let known = cache.counts[key] { return known }
+        let count = countOpenTasks(from: first, to: last)
+        cache.counts[key] = count
+        return count
+    }
+
+    private func countOpenTasks(from first: LocalDay, to last: LocalDay) -> Int {
         var ids = Set<UUID>()
         for row in model.allTasks where !row.task.isCompleted {
             for day in [row.task.plannedDay, row.task.deadline?.day].compactMap({ $0 })
@@ -868,6 +926,14 @@ struct CalendarRoom: View {
     }
 
     private func tile(on day: LocalDay) -> DayTile? {
+        let cache = cache.upTo(model.revision)
+        if let known = cache.tiles[day] { return known }
+        let tile = makeTile(on: day)
+        cache.tiles.updateValue(tile, forKey: day)
+        return tile
+    }
+
+    private func makeTile(on day: LocalDay) -> DayTile? {
         var counts: [String: (icon: String, hex: String?, count: Int)] = [:]
         func add(icon: String, hex: String?) {
             let key = hex ?? icon
@@ -893,8 +959,7 @@ struct CalendarRoom: View {
                 add(icon: "clock", hex: nil)
             }
         }
-        for occurrence in model.occurrenceRows where !occurrence.isCompleted
-            && LocalDay(containing: occurrence.effectiveDate, in: .current) == day {
+        for occurrence in model.occurrences(on: day) where !occurrence.isCompleted {
             if let hex = colorHex(for: occurrence) {
                 add(icon: areaIcon(for: occurrence), hex: hex)
             } else {
@@ -913,7 +978,7 @@ struct CalendarRoom: View {
         }
         // Apple Calendar, read-only: shown calendars only, in their
         // own colors. Never stored, never edited here.
-        for event in model.appleEvents where event.days().contains(day) {
+        for event in model.appleEvents(on: day) {
             add(icon: "calendar", hex: event.colorHex)
         }
         guard let best = counts.values.max(by: { $0.count < $1.count }) else { return nil }
@@ -1089,7 +1154,7 @@ struct CalendarRoom: View {
                 captureDay = day
                 showsCapture = true
             } label: {
-                Label("Add task on \(day.start(in: .current).formatted(.dateTime.month(.abbreviated).day()))",
+                Label("Add task on \(shortName(day))",
                       systemImage: "plus")
             }
             if day != model.todayDay {
@@ -1103,8 +1168,7 @@ struct CalendarRoom: View {
     }
 
     private func dayAccessibilityLabel(_ day: LocalDay, tile: DayTile?) -> String {
-        let date = day.start(in: .current)
-        var parts = [date.formatted(.dateTime.month(.abbreviated).day())]
+        var parts = [shortName(day)]
         if day == model.todayDay { parts.append("today") }
         if let tile {
             parts.append(tile.count == 1 ? "1 task" : "\(tile.count) tasks")
@@ -1163,22 +1227,27 @@ struct CalendarRoom: View {
                 trailing: row.task.estimatedDuration.map(durationText) ?? ""
             ))
         }
-        for occurrence in model.occurrenceRows where !occurrence.isCompleted {
-            let day = LocalDay(containing: occurrence.effectiveDate, in: .current)
-            guard day >= upcomingAnchor, day <= range.end else { continue }
-            items.append(UpcomingItem(
-                id: "occurrence-\(occurrence.id)", day: day, title: occurrence.title,
-                iconName: areaIcon(for: occurrence),
-                colorHex: colorHex(for: occurrence),
-                areaName: "",
-                trailing: occurrence.effectiveDate.timeText
-            ))
+        var monthDays: [LocalDay] = []
+        var next = upcomingAnchor
+        while next <= range.end {
+            monthDays.append(next)
+            next = next.adding(days: 1)
         }
-        for event in model.appleEvents {
-            let days = event.days().filter {
-                $0 >= upcomingAnchor && $0 <= range.end
+        for day in monthDays {
+            for occurrence in model.occurrences(on: day) where !occurrence.isCompleted {
+                items.append(UpcomingItem(
+                    id: "occurrence-\(occurrence.id)", day: day, title: occurrence.title,
+                    iconName: areaIcon(for: occurrence),
+                    colorHex: colorHex(for: occurrence),
+                    areaName: "",
+                    trailing: occurrence.effectiveDate.timeText
+                ))
             }
-            guard let day = days.first else { continue }
+        }
+        // One that spans several days is listed on the first of them.
+        var listed = Set<String>()
+        for (day, event) in monthDays.flatMap({ day in model.appleEvents(on: day).map { (day, $0) } })
+        where listed.insert(event.id).inserted {
             items.append(UpcomingItem(
                 id: "apple-\(event.id)-\(day)", day: day, title: event.title,
                 iconName: "calendar", colorHex: event.colorHex,
@@ -1195,7 +1264,8 @@ struct CalendarRoom: View {
     }
 
     private var upcoming: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let upcomingItems = upcomingItems
+        return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Upcoming")
                     .font(TypeScale.headline)
@@ -1568,6 +1638,14 @@ struct CalendarRoom: View {
     }
 
     private func items(on day: LocalDay) -> [DayItem] {
+        let cache = cache.upTo(model.revision)
+        if let known = cache.items[day] { return known }
+        let items = makeItems(on: day)
+        cache.items[day] = items
+        return items
+    }
+
+    private func makeItems(on day: LocalDay) -> [DayItem] {
         var timed: [(Date, DayItem)] = []
         var untimed: [DayItem] = []
         // A task with a booked time this day is shown once, at that time.
@@ -1608,11 +1686,10 @@ struct CalendarRoom: View {
                 }
             }
         }
-        for occurrence in model.occurrenceRows
-        where LocalDay(containing: occurrence.effectiveDate, in: .current) == day {
+        for occurrence in model.occurrences(on: day) {
             timed.append((occurrence.effectiveDate, .occurrence(occurrence)))
         }
-        for event in model.appleEvents where event.days().contains(day) {
+        for event in model.appleEvents(on: day) {
             if event.isAllDay {
                 untimed.append(.appleEvent(event))
             } else {
@@ -1753,8 +1830,16 @@ struct CalendarRoom: View {
         }
     }
 
+    private func suggestions(for task: TaskItem) -> [DateInterval] {
+        let cache = cache.freshSuggestions(model.revision)
+        if let known = cache.suggestions[task.id] { return known }
+        let found = model.suggestions(for: task)
+        cache.suggestions[task.id] = found
+        return found
+    }
+
     private func trayRow(_ row: TaskRow) -> some View {
-        let suggestions = model.workingHours.isEmpty ? [] : model.suggestions(for: row.task)
+        let suggestions = model.workingHours.isEmpty ? [] : suggestions(for: row.task)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(row.task.title)

@@ -150,6 +150,14 @@ final class NewScreensPictures: XCTestCase {
         tap(app.buttons["All"].firstMatch)
         tap(app.buttons["room-Calendar"])
         keep("14 Calendar")
+        // Tapping the room's button again brings the top back.
+        let month = app.buttons["Month"].firstMatch
+        let restsAt = month.frame.minY
+        app.swipeUp()
+        app.swipeUp()
+        tap(app.buttons["room-Calendar"])
+        Thread.sleep(forTimeInterval: 1.2)
+        XCTAssertEqual(month.frame.minY, restsAt, accuracy: 2, "Calendar did not scroll back to its top")
         let today = app.buttons.matching(NSPredicate(format: "label CONTAINS ', today'")).firstMatch
         if tap(today) {
             keep("15 Day page")

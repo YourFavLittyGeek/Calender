@@ -23,6 +23,8 @@ struct TodayRoom: View {
     /// Today is the visible room. The swipe peek waits for this (and for
     /// Settings to close) so it is never played off-screen.
     var isActive = true
+    /// A new value scrolls to the top: Today was tapped in the bar.
+    var home = 0
     /// Settings → Completed section decides where the drawer starts.
     @State private var showsDone = AppSettings.completedExpanded
     @Namespace private var pillNamespace
@@ -56,6 +58,7 @@ struct TodayRoom: View {
                     .animation(Motion.smooth(reduceMotion: reduceMotion), value: model.today)
                 }
                 .scrollIndicators(.hidden)
+                .scrollsToTop(on: home)
             }
             .overlay(alignment: .top) {
                 AmbientGlow(color: glowColor)

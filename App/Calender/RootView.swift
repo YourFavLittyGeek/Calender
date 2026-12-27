@@ -15,7 +15,6 @@ enum Room: String, CaseIterable, Identifiable {
 }
 
 /// Three rooms side by side. Swipe, or use the floating labelled bar.
-/// The spatial dots only supplement the labels; they never replace them.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,9 +30,10 @@ struct RootView: View {
     @State private var areasAdd = AddChoice.project(area: nil)
     /// The day selected in Calendar, which its + adds to.
     @State private var calendarDay = LocalDay(containing: Date(), in: .current)
-    /// Changes when Areas is tapped in the bar: back to its first screen.
-    @State private var areasHome = 0
-    /// What the bar/dots show. The paged TabView flips `room` as the
+    /// Taps on each room's button: back to its top, and in Areas to its
+    /// first screen.
+    @State private var taps: [Room: Int] = [:]
+    /// What the bar shows. The paged TabView flips `room` as the
     /// page crosses halfway under the finger, and the capsule follows
     /// in that same moment — no settle delay (device feedback: the
     /// delayed capsule made room swipe feel slow and disconnected).
@@ -75,9 +75,9 @@ struct RootView: View {
     private var rooms: some View {
         ZStack {
             TabView(selection: $room) {
-                AreasRoom(selectedCategoryID: $selectedCategoryID, home: areasHome, addChoice: $areasAdd).tag(Room.areas)
-                TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today).tag(Room.today)
-                CalendarRoom(selectedDay: $calendarDay).tag(Room.calendar)
+                AreasRoom(selectedCategoryID: $selectedCategoryID, home: taps[.areas, default: 0], addChoice: $areasAdd).tag(Room.areas)
+                TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today, home: taps[.today, default: 0]).tag(Room.today)
+                CalendarRoom(selectedDay: $calendarDay, home: taps[.calendar, default: 0]).tag(Room.calendar)
             }
             .environment(
                 \.settingsSheetPresented,
@@ -110,7 +110,7 @@ struct RootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, 122)
+            .padding(.bottom, 109)
             .padding(.horizontal, Spacing.screenInset)
 
             AddMenuOverlay(choices: addChoices, menu: $addMenu) { adding = $0 }
@@ -129,7 +129,7 @@ struct RootView: View {
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: focusMinimized)
         .onChange(of: room) { _, newRoom in
             UserDefaults.standard.set(newRoom.rawValue, forKey: AppSettings.lastRoomKey)
-            // Capsule + dots follow during the drag, the moment the
+            // The capsule follows during the drag, the moment the
             // page crosses halfway — never after it settles.
             if barRoom != newRoom {
                 withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
@@ -333,41 +333,24 @@ struct RootView: View {
     // MARK: Floating bar
 
     private var bottomBar: some View {
-        VStack(spacing: 7) {
-            spatialDots
-            HStack(alignment: .center, spacing: Spacing.m) {
-                roomBar
-                addButton
-            }
+        HStack(alignment: .center, spacing: Spacing.m) {
+            roomBar
+            addButton
         }
         .padding(.horizontal, Spacing.l)
         .padding(.top, Spacing.xs)
         .padding(.bottom, 6)
     }
 
-    /// Where you are among the three rooms, at a glance. Supplement only:
-    /// the labelled bar below is the navigation.
-    private var spatialDots: some View {
-        HStack(spacing: 5) {
-            ForEach(Room.allCases) { item in
-                Capsule()
-                    .fill(item == barRoom ? Color.ink : Color.hairlineStrong)
-                    .frame(width: item == barRoom ? 16 : 6, height: 6)
-            }
-        }
-        .animation(Motion.snappy(reduceMotion: reduceMotion), value: barRoom)
-        .accessibilityHidden(true)
-    }
-
     /// Floating glass tab bar. Tapping a tab and swiping the paged
-    /// TabView both drive the same `room` selection; the capsule and
-    /// dots follow `barRoom` immediately, during the drag.
+    /// TabView both drive the same `room` selection; the capsule
+    /// follows `barRoom` immediately, during the drag.
     private var roomBar: some View {
         HStack(spacing: 2) {
             ForEach(Room.allCases) { item in
                 let isSelected = barRoom == item
                 Button {
-                    if item == .areas { areasHome += 1 }
+                    taps[item, default: 0] += 1
                     withAnimation(calmMotion ? .easeOut(duration: 0.15)
                                               : .spring(response: 0.32, dampingFraction: 0.9)) {
                         room = item

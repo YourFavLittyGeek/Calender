@@ -31,6 +31,7 @@ struct AreasRoom: View {
     @State private var wheelPosition: Double = 0
     @State private var wheelDragStart: Double?
     @State private var wheelDragIgnored = false
+    @State private var openCounts = OpenCounts()
 
     var body: some View {
         RoomFrame(title: "Areas") {
@@ -41,13 +42,20 @@ struct AreasRoom: View {
                         .foregroundStyle(Color.secondaryText)
                     areaWheel
                         .padding(.horizontal, -Spacing.screenInset)
-                    recentSection
+                    // A view of its own: turning the wheel draws it
+                    // again only when another page comes to the front.
+                    RecentProjects(
+                        categoryID: frontPage.categoryID,
+                        areaName: frontPage.isNew ? nil : frontPage.name,
+                        openedRoute: $openedRoute
+                    )
                 }
                 .padding(.horizontal, Spacing.screenInset)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.section)
             }
             .scrollIndicators(.hidden)
+            .scrollsToTop(on: home)
             // Inside RoomFrame's stack, or the destination
             // never registers.
             .navigationDestination(item: $openedRoute) { route in
@@ -94,99 +102,36 @@ struct AreasRoom: View {
 
     // MARK: Recent projects of the front area
 
-    private var frontPage: WheelPage {
-        wheelPages[wheelFrontIndex]
-    }
-
-    private var recentProjects: [Project] {
-        guard !frontPage.isNew else { return [] }
-        return model.projects
-            .filter {
-                frontPage.categoryID == nil
-                    || $0.categoryID == frontPage.categoryID
-            }
-            .sorted {
-                projectRecency($0, model: model)
-                    > projectRecency($1, model: model)
-            }
-            .prefix(4)
-            .map { $0 }
-    }
-
-    private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(
-                frontPage.isNew
-                    ? "Recent"
-                    : "Recent in \(frontPage.name)"
-            )
-            .font(TypeScale.micro)
-            .tracking(1.4)
-            .textCase(.uppercase)
-            .foregroundStyle(Color.secondaryText)
-            .accessibilityAddTraits(.isHeader)
-
-            if recentProjects.isEmpty {
-                Text("No projects here yet.")
-                    .font(TypeScale.subhead)
-                    .foregroundStyle(Color.secondaryText)
-                    .padding(.vertical, 4)
-            } else {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 12),
-                        GridItem(.flexible(), spacing: 12)
-                    ],
-                    spacing: 12
-                ) {
-                    ForEach(recentProjects) { project in
-                        Button {
-                            openedRoute = .project(project.id)
-                        } label: {
-                            HStack(alignment: .top, spacing: 8) {
-                                Text(project.title)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .tracking(-0.3)
-                                    .foregroundStyle(Color.ink)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .frame(
-                                        maxWidth: .infinity,
-                                        alignment: .topLeading
-                                    )
-                                CompactProjectRing(project: project)
-                            }
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 14)
-                            .frame(height: 64, alignment: .top)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .cardSurface(radius: Radius.card)
-                        .accessibilityLabel(
-                            "\(project.title), "
-                                + "\(Int((model.progress(of: project) * 100).rounded())) percent"
-                        )
-                    }
-                }
-                .animation(
-                    Motion.smooth(reduceMotion: reduceMotion),
-                    value: recentProjects.map(\.id)
-                )
-            }
-        }
-    }
+    private var frontPage: WheelPage { wheelPage(at: wheelFrontIndex) }
 
     // MARK: Wheel
 
-    /// Open count for one area (nil = all). A task counts toward
-    /// its own area, or its project's area when it has none of
-    /// its own.
+    /// Open counts per area, worked out once per change of the data: the
+    /// wheel is drawn again for every frame it turns.
+    @MainActor
+    private final class OpenCounts {
+        private var revision = -1
+        private var counts: [UUID: Int] = [:]
+
+        /// A task counts toward its own area, and its project's area.
+        func count(_ categoryID: UUID?, in model: AppModel) -> Int {
+            guard let categoryID else { return model.openTasks.count }
+            if revision != model.revision {
+                revision = model.revision
+                counts = [:]
+                for row in model.openTasks {
+                    let areas = Set([
+                        row.task.categoryID, model.project(row.task.projectID)?.categoryID
+                    ].compactMap { $0 })
+                    for area in areas { counts[area, default: 0] += 1 }
+                }
+            }
+            return counts[categoryID] ?? 0
+        }
+    }
+
     private func areaOpenCount(_ categoryID: UUID?) -> Int {
-        model.openTasks.filter { row in
-            categoryID == nil || row.task.categoryID == categoryID
-                || model.project(row.task.projectID)?.categoryID == categoryID
-        }.count
+        openCounts.count(categoryID, in: model)
     }
 
     /// One page on the wheel: All, an area, or New.
@@ -200,33 +145,42 @@ struct AreasRoom: View {
         let isNew: Bool
     }
 
+    private var wheelPageCount: Int { model.categories.count + 2 }
+
     private var wheelPages: [WheelPage] {
-        var pages = [WheelPage(
-            id: "all", categoryID: nil, name: "All areas",
-            iconName: Glyph.rooms, colorHex: nil,
-            openCount: areaOpenCount(nil), isNew: false
-        )]
-        pages += model.categories.map { category in
-            WheelPage(
-                id: category.id.uuidString, categoryID: category.id,
-                name: category.name, iconName: category.iconName,
-                colorHex: category.colorHex,
-                openCount: areaOpenCount(category.id), isNew: false
+        (0..<wheelPageCount).map(wheelPage(at:))
+    }
+
+    /// Page 0 is all areas, the last one makes a new area.
+    private func wheelPage(at index: Int) -> WheelPage {
+        if index == 0 {
+            return WheelPage(
+                id: "all", categoryID: nil, name: "All areas",
+                iconName: Glyph.rooms, colorHex: nil,
+                openCount: areaOpenCount(nil), isNew: false
             )
         }
-        pages.append(WheelPage(
-            id: "new", categoryID: nil, name: "New area",
-            iconName: "plus", colorHex: nil, openCount: 0, isNew: true
-        ))
-        return pages
+        guard index <= model.categories.count else {
+            return WheelPage(
+                id: "new", categoryID: nil, name: "New area",
+                iconName: "plus", colorHex: nil, openCount: 0, isNew: true
+            )
+        }
+        let category = model.categories[index - 1]
+        return WheelPage(
+            id: category.id.uuidString, categoryID: category.id,
+            name: category.name, iconName: category.iconName,
+            colorHex: category.colorHex,
+            openCount: areaOpenCount(category.id), isNew: false
+        )
     }
 
     private var wheelFrontIndex: Int {
-        min(max(Int(wheelPosition.rounded()), 0), wheelPages.count - 1)
+        min(max(Int(wheelPosition.rounded()), 0), wheelPageCount - 1)
     }
 
     private func wheelIndex(of categoryID: UUID?) -> Int {
-        wheelPages.firstIndex { !$0.isNew && $0.categoryID == categoryID } ?? 0
+        model.categories.firstIndex { $0.id == categoryID }.map { $0 + 1 } ?? 0
     }
 
     /// Equal linear pitch (88pt) with 116×148 cards in a 192pt
@@ -269,7 +223,7 @@ struct AreasRoom: View {
         }
         .onChange(of: model.categories.count) { _, _ in
             wheelPosition = min(
-                wheelPosition, Double(wheelPages.count - 1)
+                wheelPosition, Double(wheelPageCount - 1)
             )
         }
         .accessibilityElement(children: .ignore)
@@ -427,8 +381,8 @@ struct AreasRoom: View {
     /// nothing (the filter stays where it was); pressing the
     /// front New page is what opens the new-area sheet.
     private func rotateWheel(to index: Int) {
-        let clamped = min(max(index, 0), wheelPages.count - 1)
-        let page = wheelPages[clamped]
+        let clamped = min(max(index, 0), wheelPageCount - 1)
+        let page = wheelPage(at: clamped)
         withAnimation(Motion.page(reduceMotion: reduceMotion)) {
             wheelPosition = Double(clamped)
         }
@@ -453,7 +407,7 @@ struct AreasRoom: View {
                 // 1:1 — one pitch of finger travel, one page.
                 var position = start
                     - Double(value.translation.width / Tuning.wheelPitch)
-                let limit = Double(wheelPages.count - 1)
+                let limit = Double(wheelPageCount - 1)
                 if position < 0 {
                     position *= Tuning.wheelRubberBand
                 }
@@ -493,6 +447,87 @@ struct AreasRoom: View {
         withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
             selectedCategoryID = categoryID
         }
+    }
+}
+
+/// The front area's four most recent projects as compact tiles.
+private struct RecentProjects: View {
+    let categoryID: UUID?
+    /// Nil on the New page, which has none.
+    let areaName: String?
+    @Binding var openedRoute: AreasRoute?
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var projects: [Project] {
+        guard areaName != nil else { return [] }
+        return model.projects
+            .filter { categoryID == nil || $0.categoryID == categoryID }
+            .map { ($0, projectRecency($0, model: model)) }
+            .sorted { $0.1 > $1.1 }
+            .prefix(4)
+            .map(\.0)
+    }
+
+    var body: some View {
+        let projects = projects
+        VStack(alignment: .leading, spacing: 10) {
+            Text(areaName.map { "Recent in \($0)" } ?? "Recent")
+                .font(TypeScale.micro)
+                .tracking(1.4)
+                .textCase(.uppercase)
+                .foregroundStyle(Color.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            if projects.isEmpty {
+                Text("No projects here yet.")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+                    .padding(.vertical, 4)
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 12),
+                        GridItem(.flexible(), spacing: 12)
+                    ],
+                    spacing: 12
+                ) {
+                    ForEach(projects) { project in
+                        tile(project)
+                    }
+                }
+                .animation(
+                    Motion.smooth(reduceMotion: reduceMotion),
+                    value: projects.map(\.id)
+                )
+            }
+        }
+    }
+
+    private func tile(_ project: Project) -> some View {
+        Button {
+            openedRoute = .project(project.id)
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Text(project.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .tracking(-0.3)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                CompactProjectRing(project: project)
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 14)
+            .frame(height: 64, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .cardSurface(radius: Radius.card)
+        .accessibilityLabel(
+            "\(project.title), \(Int((model.progress(of: project) * 100).rounded())) percent"
+        )
     }
 }
 

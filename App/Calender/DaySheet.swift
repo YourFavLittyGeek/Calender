@@ -313,11 +313,10 @@ struct DaySheet: View {
                 }
             }
         }
-        for occurrence in model.occurrenceRows
-        where LocalDay(containing: occurrence.effectiveDate, in: .current) == day {
+        for occurrence in model.occurrences(on: day) {
             timed.append((occurrence.effectiveDate, .occurrence(occurrence)))
         }
-        for event in model.appleEvents where event.days().contains(day) {
+        for event in model.appleEvents(on: day) {
             if event.isAllDay {
                 untimed.append(.appleEvent(event))
             } else {

@@ -434,6 +434,20 @@ extension View {
 // so they use `.complete`, which edge-clips the back leg at the
 // paper's top edge — the same visible result (back leg never
 // shows below the edge), without a sandwich.
+private struct DrawnOnce: ViewModifier {
+    let isOn: Bool
+    /// Room for the soft edges, which reach past the clips.
+    private let edge: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.padding(edge).drawingGroup().padding(-edge)
+        } else {
+            content
+        }
+    }
+}
+
 struct SpiralClips: View {
     enum Layer {
         /// Loop + back leg only; place behind the paper view.
@@ -514,6 +528,7 @@ struct SpiralClips: View {
                 )
             }
         }
+        .modifier(DrawnOnce(isOn: layer != .complete))
         .frame(height: clipHeight)
         // Visual only (layout height stays clipHeight): the
         // loop rises above the paper's top edge, which the
