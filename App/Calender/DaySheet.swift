@@ -46,7 +46,7 @@ struct DaySheet: View {
         .scrollIndicators(.hidden)
         .background(Color.page.ignoresSafeArea())
         .liveTheme()
-        .safeAreaInset(edge: .bottom, spacing: 0) { addBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { addBar.coversListBelow() }
         .sheet(isPresented: $showsAdd) {
             // Pre-dated: the task's date and the event's
             // starts/ends open on this day.

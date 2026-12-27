@@ -331,6 +331,28 @@ struct AmbientGlow: View {
     }
 }
 
+extension View {
+    /// For a bar pinned under a list: the page continues behind it down
+    /// to the screen's edge, so cards fade out above the bar instead of
+    /// showing around it.
+    func coversListBelow() -> some View {
+        background {
+            Color.page
+                .ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) {
+                    LinearGradient(
+                        colors: [Color.page.opacity(0), Color.page],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: 20)
+                    .offset(y: -20)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// Cards rise and fade in, staggered by position, once. Reduce Motion gets
 /// a plain fade; later data changes do not replay the entrance.
 struct StaggeredAppear: ViewModifier {
