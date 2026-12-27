@@ -100,6 +100,51 @@ final class CalenderUITests: XCTestCase {
         waitForExpectations(timeout: 10)
     }
 
+    /// A fixed rule stands in for Apple's model, which test computers do not have.
+    func testAskSavesOnlyWhatIsApprovedAndUndoesIt() {
+        app.terminate()
+        app.launchArguments = ["-uiTesting", "-uiTestingAsk"]
+        app.launch()
+        waitForRoom("Today")
+        app.buttons["room-Ask"].tap()
+        waitForRoom("Ask")
+        keepPicture("Ask")
+        let name = "Oil the bike \(Int.random(in: 1000...9999))", other = "Sell the desk \(Int.random(in: 1000...9999))"
+        let field = app.descendants(matching: .any)["ask-field"].firstMatch
+        wait(field)
+        field.tap()
+        field.typeText("add \(name) | tomorrow at 3 | 10. add \(other) | by Friday. finish something unknown")
+        XCTAssertTrue(app.buttons["room-Ask"].waitForNonExistence(timeout: 5), "The room bar covers the text field")
+        keepPicture("Ask, typing")
+        app.buttons["ask-send"].tap()
+        let approve = app.buttons["Approve \(name)"]
+        wait(approve)
+        wait(app.buttons["ask-approve-all"])
+        keepPicture("Ask, changes")
+        app.buttons["Leave out \(other)"].tap()
+        approve.tap()
+        let undo = app.buttons["Undo \(name)"]
+        wait(undo)
+        keepPicture("Ask, approved")
+        // Only the approved one is there.
+        app.buttons["room-Calendar"].tap()
+        waitForRoom("Calendar")
+        app.buttons["room-Ask"].tap()
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 10))
+        wait(app.staticTexts["Undone"])
+        keepPicture("Ask, undone")
+    }
+
+    /// Without Apple Intelligence it says what is missing.
+    func testAskSaysWhyItIsNotAvailable() {
+        waitForRoom("Today")
+        app.buttons["room-Ask"].tap()
+        waitForRoom("Ask")
+        wait(app.descendants(matching: .any)["ask-unavailable"].firstMatch)
+        keepPicture("Ask, not available")
+    }
+
     func testCalendarFlipsMonthsAndWeeks() {
         waitForRoom("Today")
         app.buttons["room-Calendar"].tap()

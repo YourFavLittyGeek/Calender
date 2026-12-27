@@ -35,6 +35,13 @@ jobs:
         run: >
           xcodebuild build -project Calender.xcodeproj -scheme Calender -configuration Release
           -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
+      # Ask needs the SDK of iOS 26. The Xcode above leaves it out, so this one checks that it compiles.
+      - name: Build with Ask (Xcode 26)
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: >
+          xcodebuild build -project Calender.xcodeproj -scheme Calender -configuration Release
+          -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/derived26" CODE_SIGNING_ALLOWED=NO
       - name: Minimum system and license
         run: |
           app="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/Calender.app"

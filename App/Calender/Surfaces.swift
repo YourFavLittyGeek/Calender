@@ -855,7 +855,7 @@ struct WelcomeSheet: View {
                     Text("Welcome to Calender")
                         .font(TypeScale.roomTitle)
                         .foregroundStyle(Color.ink)
-                    Text("Three rooms, side by side. Swipe between them, "
+                    Text("Four rooms, side by side. Swipe between them, "
                         + "or use the labelled bar at the bottom.")
                         .font(TypeScale.subhead)
                         .foregroundStyle(Color.secondaryText)
@@ -878,6 +878,12 @@ struct WelcomeSheet: View {
                         .calendar,
                         text: "The month and week ahead, with free slots "
                             + "inside your working hours."
+                    )
+                    Divider()
+                    roomRow(
+                        .ask,
+                        text: "Say what to add, move or finish, and approve "
+                            + "each change. It runs on your iPhone."
                     )
                 }
                 .padding(.horizontal, Spacing.l)

@@ -2,7 +2,7 @@ import SwiftUI
 import Domain
 
 enum Room: String, CaseIterable, Identifiable {
-    case areas = "Areas", today = "Today", calendar = "Calendar"
+    case areas = "Areas", today = "Today", calendar = "Calendar", ask = "Ask"
 
     var id: Self { self }
     var symbol: String {
@@ -10,11 +10,12 @@ enum Room: String, CaseIterable, Identifiable {
         case .areas: Glyph.rooms
         case .today: "sun.max"
         case .calendar: "calendar"
+        case .ask: "sparkles"
         }
     }
 }
 
-/// Three rooms side by side. Swipe, or use the floating labelled bar.
+/// Four rooms side by side. Swipe, or use the floating labelled bar.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,6 +34,8 @@ struct RootView: View {
     /// Taps on each room's button: back to its top, and in Areas to its
     /// first screen.
     @State private var taps: [Room: Int] = [:]
+    @State private var askSession = AskSession()
+    @State private var isTypingToAsk = false
     /// What the bar shows. The paged TabView flips `room` as the
     /// page crosses halfway under the finger, and the capsule follows
     /// in that same moment — no settle delay (device feedback: the
@@ -78,6 +81,7 @@ struct RootView: View {
                 AreasRoom(selectedCategoryID: $selectedCategoryID, home: taps[.areas, default: 0], addChoice: $areasAdd).tag(Room.areas)
                 TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today, home: taps[.today, default: 0]).tag(Room.today)
                 CalendarRoom(selectedDay: $calendarDay, home: taps[.calendar, default: 0]).tag(Room.calendar)
+                AskRoom(session: askSession, isTyping: $isTypingToAsk, isActive: room == .ask).tag(Room.ask)
             }
             .environment(
                 \.settingsSheetPresented,
@@ -85,7 +89,10 @@ struct RootView: View {
             )
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(.container, edges: .top)
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // The keyboard takes its place while typing to Ask.
+                if !isTypingToAsk { bottomBar }
+            }
             .background(Color.page.ignoresSafeArea())
 
             menuButton
@@ -292,7 +299,7 @@ struct RootView: View {
     /// The one button that is not a room: a single round gear in
     /// the top-trailing corner of every room. Settings, appearance,
     /// Search, Inbox, Archive and Trash all live behind it, in the
-    /// menu sheet — no loose icons along the top, and no fourth
+    /// menu sheet — no loose icons along the top, and no
     /// room for a place that is only visited. Only its own 44pt
     /// target takes touches, so paging swipes pass elsewhere.
     private var menuButton: some View {
@@ -364,6 +371,8 @@ struct RootView: View {
                             // Constant weight: changing it on selection
                             // resized the label during the slide.
                             .font(TypeScale.micro)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                     // Unselected is ink at 68%, not system secondary
                     // gray, so it stays warm on glass over the Shelf
@@ -404,8 +413,8 @@ struct RootView: View {
                 .allowsHitTesting(false)
         }
         .tokenShadow(.lifted)
-        // Larger text would not fit into three columns. A long press shows it large instead.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // Larger text would not fit into four columns. A long press shows it large instead.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .animation(Motion.snappy(reduceMotion: reduceMotion), value: barRoom)
         .appSensoryFeedback(.selection, trigger: barRoom)
     }
@@ -443,6 +452,8 @@ struct RootView: View {
             return AddChoice.all(first: .today(area: listArea), area: listArea)
         case .calendar:
             return AddChoice.all(first: .day(calendarDay), day: calendarDay)
+        case .ask:
+            return AddChoice.all(first: .quick(area: nil))
         }
     }
 }

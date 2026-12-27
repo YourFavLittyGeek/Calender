@@ -470,6 +470,7 @@ extension NotificationManager {
         planned += digestNotifications(snapshot, prefs, now: now)
         planned += deadlineNotifications(snapshot, prefs, now: now)
         planned += routineNotifications(snapshot, prefs, now: now)
+        planned += ownReminders(snapshot, prefs)
         return planned.filter { $0.fireDate > now.addingTimeInterval(30) }
     }
 
@@ -685,6 +686,41 @@ extension NotificationManager {
         return date
     }
 
+    // MARK: Reminders the user set
+
+    /// At exactly the time that was asked for: quiet hours are for what
+    /// the app sends by itself. Works for one-time tasks, and for each
+    /// day of what repeats.
+    private func ownReminders(
+        _ snapshot: NotificationSnapshot, _ prefs: NotificationPreferences
+    ) -> [Planned] {
+        snapshot.reminders.map { notice in
+            let day = LocalDay(containing: notice.about ?? notice.date, in: .current)
+            let name = prefs.hideTitles ? nil : notice.title
+            let isOccurrence = notice.occurrenceDay != nil
+            var payload = payload(kind: isOccurrence ? "occurrence" : "task", day: day)
+            payload[NotificationID.recordIDKey] = notice.target.id.uuidString
+            payload[NotificationID.ownerKindKey] = notice.target.kind.rawValue
+            payload[NotificationID.originalDayKey] = notice.occurrenceDay?.description
+            payload[NotificationID.titleKey] = name
+            let time = notice.about.map { "At \($0.formatted(date: .omitted, time: .shortened))" }
+            let category = isOccurrence ? NotificationID.occurrenceCategory
+                : notice.target.kind == .task ? NotificationID.taskCategory : ""
+            return makePlanned(
+                fireDate: notice.date,
+                identifier: NotificationID.prefix + "reminder.\(notice.id)",
+                title: name ?? "Reminder",
+                subtitle: day.shortText,
+                body: name == nil ? "Open Calender to see it." : time ?? "Reminder",
+                category: category,
+                level: .timeSensitive,
+                prefs: prefs,
+                payload: payload,
+                thread: "calender.task.\(notice.target.id.uuidString)"
+            )
+        }
+    }
+
     // MARK: Building requests
 
     private func makePlanned(
@@ -763,6 +799,7 @@ private struct NotificationSnapshot: Sendable {
     var openTasks: [TaskInfo]
     var occurrences: [OccurrenceInfo]
     var workingHours: [WorkingHoursRule]
+    var reminders: [ReminderNotice]
 
     /// Record IDs that are still open, for pruning snoozed copies.
     var openRecordIDs: Set<String> {
@@ -851,6 +888,7 @@ private struct NotificationSnapshot: Sendable {
             )
         }
         workingHours = model.workingHours
+        reminders = model.reminderNotices
     }
 }
 

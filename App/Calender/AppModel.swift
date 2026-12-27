@@ -61,6 +61,8 @@ final class AppModel {
     /// Current streak per routine, counted from its occurrences.
     private(set) var routineStreaks: [UUID: Int] = [:]
     private(set) var workingHours: [WorkingHoursRule] = []
+    /// The next reminders the user set, for Notifications.
+    private(set) var reminderNotices: [ReminderNotice] = []
     /// Archived tasks and projects, most recently archived first
     /// (Archive surface; also searched).
     private(set) var archivedTasks: [TaskItem] = []
@@ -311,6 +313,9 @@ final class AppModel {
         routineStreaks = Dictionary(uniqueKeysWithValues: routines.map { routine in
             (routine.id, Self.streak(of: routine.id, in: occurrenceRows, today: moment.today))
         })
+        // Mostly there are none, and then there is nothing to work out.
+        let hasReminders = try await !store.page(Reminder.self, .allReminders, limit: 1).items.isEmpty
+        reminderNotices = hasReminders ? try await ReminderPlanner(store).next(at: moment).notices : []
         // Every data change lands here (store changes, foreground,
         // housekeeping), so the notification schedule and badge are
         // rebuilt from exactly what the screens now show. A completed
@@ -677,6 +682,11 @@ final class AppModel {
         return openTasks.filter { !scheduled.contains($0.id) && $0.task.schedule == nil }
     }
 
+    /// Whether 3/4 is 4 March here.
+    private static var monthComesFirst: Bool {
+        DateFormatter.dateFormat(fromTemplate: "dM", options: 0, locale: .current)?.hasPrefix("M") ?? false
+    }
+
     // MARK: Capture
 
     /// What would be saved. `#Project` and `@Area` resolve against the real
@@ -689,7 +699,6 @@ final class AppModel {
         _ text: String, plannedToday: Bool, projectID: UUID? = nil, categoryID: UUID? = nil,
         plannedDay: LocalDay? = nil, ignoring: [String] = [], tags: [String] = []
     ) -> TypedEntry {
-        let monthFirst = DateFormatter.dateFormat(fromTemplate: "dM", options: 0, locale: .current)?.hasPrefix("M") ?? false
         // Settings → Default area fills in only when the entry was not
         // opened in a project's context and no @Area is typed (typed wins,
         // inside the parser). It shows as a pill before saving.
@@ -704,7 +713,7 @@ final class AppModel {
             tags: tags
         )
         return EntryParser(
-            projects: projects, categories: categories, dayComesFirst: !monthFirst,
+            projects: projects, categories: categories, dayComesFirst: !Self.monthComesFirst,
             firstWeekday: AppSettings.resolvedFirstWeekday
         ).parse(text, from: place, ignoring: ignoring, at: now)
     }
@@ -968,6 +977,110 @@ final class AppModel {
             // Only now. If the app ends just before this, the task is
             // there twice, which is better than not at all.
             PendingCapture.remove(capture.id)
+        }
+    }
+
+    // MARK: Ask
+
+    /// What Ask understood, as changes to show. Nothing is saved.
+    func assistantPlan(_ requests: [AssistantRequest]) -> AssistantPlanner.Result {
+        AssistantPlanner(
+            rows: openTasks, projects: projects, categories: categories, dayComesFirst: !Self.monthComesFirst,
+            firstWeekday: AppSettings.resolvedFirstWeekday
+        ).plan(requests, at: now)
+    }
+
+    func assistantCard(_ proposal: AssistantProposal) -> AskSession.Card {
+        func text(_ date: Date) -> String {
+            date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+        }
+        func start(_ when: TypedEntry.When) -> Date? {
+            when.time.flatMap { try? LocalDateTime(day: when.day, hour: $0.hour, minute: $0.minute).date(in: .current) }
+        }
+        func text(_ when: TypedEntry.When) -> String {
+            let words = start(when).map(text)
+                ?? when.day.start(in: .current).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            return when.meaning == .deadline ? "Due \(words)" : words
+        }
+        func text(_ reminder: AssistantProposal.Reminder) -> String {
+            switch reminder {
+            case .at(let date): return "Reminder \(text(date))"
+            case .before(0): return "Reminder at its time"
+            case .before(let minutes):
+                let words = Duration.seconds(minutes * 60).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide))
+                return "Reminder \(words) before"
+            }
+        }
+        /// The time it would take overlaps something.
+        func warning(_ when: TypedEntry.When?, besides task: UUID? = nil) -> String? {
+            guard AppSettings.conflictWarnings, let when, when.meaning == .scheduled, let start = start(when) else { return nil }
+            let own = taskRow(task ?? UUID())?.nextBlock
+            let length = own.map { $0.endDate.timeIntervalSince($0.startDate) } ?? assistantDuration
+            let found = (try? PlanningCoordinator().evaluateConflicts(
+                for: DateInterval(start: start, duration: length), events: events,
+                workBlocks: workBlocks.filter { $0.id != own?.id }
+            )) ?? []
+            return found.first.map { "That overlaps “\($0.title)”." }
+        }
+        let details: [String]
+        var symbol = "checkmark.circle"
+        var problem: String?
+        var isReminder = false
+        switch proposal.change {
+        case .add(let when, let projectID, let categoryID, let reminder):
+            details = ["New task", when.map(text), reminder.map(text), project(projectID)?.title ?? category(categoryID)?.name]
+                .compactMap { $0 }
+            symbol = "plus.circle"
+            problem = warning(when)
+            isReminder = reminder != nil
+        case .move(let id, let when):
+            let row = taskRow(id)
+            let old = when.meaning == .deadline
+                ? row?.task.deadline.map { "Due \($0.text)" }
+                : row?.nextBlock.map { text($0.startDate) } ?? row?.task.plannedDay?.shortText
+            details = [[old, text(when)].compactMap { $0 }.joined(separator: " → ")]
+            symbol = "calendar"
+            problem = warning(when, besides: id)
+        case .finish:
+            details = ["Mark as done"]
+        case .remind(_, let reminder):
+            details = [text(reminder)]
+            symbol = "bell"
+            isReminder = true
+        }
+        return AskSession.Card(
+            proposal: proposal, title: proposal.title, detail: details.joined(separator: " · "),
+            symbol: symbol, warning: problem, isReminder: isReminder
+        )
+    }
+
+    private var assistantDuration: TimeInterval {
+        let minutes = AppSettings.defaultDurationMinutes
+        return TimeInterval((minutes > 0 ? minutes : 30) * 60)
+    }
+
+    /// Saves one approved change, and returns the entry that undoes it.
+    func carryOut(_ proposal: AssistantProposal) async -> Result<UUID, AskProblem> {
+        guard let store else { return .failure(AskProblem(text: "Your data is not open.")) }
+        do {
+            return .success(try await PlanningActions(store).carryOut(proposal, blockDuration: assistantDuration, at: now).id)
+        } catch AssistantError.hasOpenSubtasks {
+            return .failure(AskProblem(text: "Complete its subtasks first."))
+        } catch AssistantError.hasNoTime {
+            return .failure(AskProblem(text: "It has no time any more, so nothing can come before it."))
+        } catch {
+            return .failure(AskProblem(text: Self.text(for: error)))
+        }
+    }
+
+    /// Returns a readable problem, or nil.
+    func undoAssistant(_ entry: UUID) async -> String? {
+        guard let store else { return "Your data is not open." }
+        do {
+            try await store.undo(entry, at: now.date)
+            return nil
+        } catch {
+            return Self.text(for: error)
         }
     }
 
