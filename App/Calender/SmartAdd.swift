@@ -152,30 +152,35 @@ struct SmartAddButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Image(systemName: "plus")
-            .font(TypeScale.icon(22))
-            .foregroundStyle(Color.page)
-            .frame(width: 56, height: 56)
-            .background(Color.ink, in: Circle())
-            .tokenShadow(.lifted)
-            .overlay(alignment: .topTrailing) { badge.offset(x: 5, y: -5) }
-            .contentShape(Circle())
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { menu.button = $0 }
-            .gesture(holdAndSlide.exclusively(before: TapGesture().onEnded { performFirst() }))
-            .appSensoryFeedback(.impact, trigger: menu.isOpen)
-            .appSensoryFeedback(.selection, trigger: menu.highlighted)
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel("Add: \(choices.first?.title ?? "")")
-            .accessibilityValue(choices.first?.detail(model) ?? "")
-            .accessibilityHint("Touch and hold for more to add")
-            .accessibilityIdentifier("smart-add")
-            .accessibilityAction { performFirst() }
-            .accessibilityActions {
-                ForEach(choices.dropFirst()) { choice in
-                    Button(choice.title) { perform(choice) }
-                }
+        // A real button for the tap: a tap gesture that has to wait for the
+        // hold to fail never fired.
+        Button {
+            // Let go on the button after holding it: the menu stays.
+            if !menu.isOpen { performFirst() }
+        } label: {
+            Image(systemName: "plus")
+                .font(TypeScale.icon(22))
+                .foregroundStyle(Color.page)
+                .frame(width: 56, height: 56)
+                .background(Color.ink, in: Circle())
+                .tokenShadow(.lifted)
+                .overlay(alignment: .topTrailing) { badge.offset(x: 5, y: -5) }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(holdAndSlide)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { menu.button = $0 }
+        .appSensoryFeedback(.impact, trigger: menu.isOpen)
+        .appSensoryFeedback(.selection, trigger: menu.highlighted)
+        .accessibilityLabel("Add: \(choices.first?.title ?? "")")
+        .accessibilityValue(choices.first?.detail(model) ?? "")
+        .accessibilityHint("Touch and hold for more to add")
+        .accessibilityIdentifier("smart-add")
+        .accessibilityActions {
+            ForEach(choices.dropFirst()) { choice in
+                Button(choice.title) { perform(choice) }
             }
+        }
     }
 
     private func performFirst() {
