@@ -232,76 +232,104 @@ private struct AreaWheel: View {
     @State private var hasAppeared = false
 
     var body: some View {
-        GeometryReader { geometry in
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) {
-                    ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                        card(page, index: index, width: geometry.size.width)
-                    }
+        turning
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityHint("Swipe up or down to rotate between areas. Double tap to open the front area.")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: landed = clamped(landed + 1)
+                case .decrement: landed = clamped(landed - 1)
+                @unknown default: break
                 }
-                // So page n rests in the middle at n pitches.
-                .padding(.horizontal, max(0, (geometry.size.width - Tuning.wheelPitch) / 2))
-                .frame(height: Tuning.wheelHeight)
             }
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(RestsOnPage(pitch: Tuning.wheelPitch, place: place))
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: Int.self) { scroll in
-                Int((scroll.contentOffset.x / Tuning.wheelPitch).rounded())
-            } action: { _, index in
-                front = clamped(index)
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, offset in
-                place.offset = offset
-            }
-            .onScrollPhaseChange { _, phase in
-                isRunningOut = phase == .decelerating
-                if phase == .idle { landed = clamped(front) }
-            }
+            .accessibilityAction { openLanded() }
+            .accessibilityAction(named: "Open") { openLanded() }
+            .accessibilityAction(named: "Manage Areas") { showsManageAreas = true }
+            .accessibilityAction(named: "New Area") { showsNewArea = true }
+    }
+
+    // In parts, because the compiler gives up on one long expression.
+    private var turning: some View {
+        GeometryReader { geometry in
+            scroller(width: geometry.size.width)
         }
         .frame(height: Tuning.wheelHeight)
-        .overlay {
-            // One small tick under the front page, nothing else.
-            Capsule()
-                .fill(Color.ink.opacity(0.85))
-                .frame(width: Tuning.wheelTickWidth, height: Tuning.wheelTickHeight)
-                .offset(y: Tuning.wheelCardHeight / 2 + Tuning.wheelTickGap + 2)
-                .allowsHitTesting(false)
-        }
+        .overlay { tick }
         .appSensoryFeedback(.selection, trigger: front)
         // Just before it stands still, the list below already follows.
         .task(id: WaitsFor(front: front, isRunningOut: isRunningOut)) {
-            guard isRunningOut, front != landed else { return }
-            try? await Task.sleep(for: .milliseconds(140))
-            if !Task.isCancelled { landed = clamped(front) }
+            await followFront()
         }
-        .onAppear {
-            // Not again on the way back from an area: it still stands there.
-            guard !hasAppeared else { return }
-            hasAppeared = true
-            front = clamped(start)
-            landed = front
-            position.scrollTo(x: CGFloat(front) * Tuning.wheelPitch)
-        }
+        .onAppear { stand() }
         .onChange(of: landed) { _, index in
             // Set from outside, not by coming to rest.
             if index != front { turn(to: index) }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityHint("Swipe up or down to rotate between areas. Double tap to open the front area.")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: landed = clamped(landed + 1)
-            case .decrement: landed = clamped(landed - 1)
-            @unknown default: break
+    }
+
+    private func scroller(width: CGFloat) -> some View {
+        let pitch: CGFloat = Tuning.wheelPitch
+        return ScrollView(.horizontal) {
+            row(width: width)
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(RestsOnPage(pitch: pitch, place: place))
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: Int.self) { (scroll: ScrollGeometry) -> Int in
+            Int((scroll.contentOffset.x / pitch).rounded())
+        } action: { (_: Int, index: Int) in
+            front = clamped(index)
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { (scroll: ScrollGeometry) -> CGFloat in
+            scroll.contentOffset.x
+        } action: { (_: CGFloat, offset: CGFloat) in
+            place.offset = offset
+        }
+        .onScrollPhaseChange { (_: ScrollPhase, phase: ScrollPhase) in
+            isRunningOut = phase == .decelerating
+            if phase == .idle { landed = clamped(front) }
+        }
+    }
+
+    private func row(width: CGFloat) -> some View {
+        // So page n rests in the middle at n pitches.
+        let margin: CGFloat = max(0, (width - Tuning.wheelPitch) / 2)
+        return HStack(spacing: 0) {
+            ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
+                card(page, index: index, width: width)
             }
         }
-        .accessibilityAction { open(pages[clamped(landed)]) }
-        .accessibilityAction(named: "Open") { open(pages[clamped(landed)]) }
-        .accessibilityAction(named: "Manage Areas") { showsManageAreas = true }
-        .accessibilityAction(named: "New Area") { showsNewArea = true }
+        .padding(.horizontal, margin)
+        .frame(height: Tuning.wheelHeight)
     }
+
+    /// One small tick under the front page, nothing else.
+    private var tick: some View {
+        let y: CGFloat = Tuning.wheelCardHeight / 2 + Tuning.wheelTickGap + 2
+        return Capsule()
+            .fill(Color.ink.opacity(0.85))
+            .frame(width: Tuning.wheelTickWidth, height: Tuning.wheelTickHeight)
+            .offset(y: y)
+            .allowsHitTesting(false)
+    }
+
+    private func followFront() async {
+        guard isRunningOut, front != landed else { return }
+        try? await Task.sleep(for: .milliseconds(140))
+        if !Task.isCancelled { landed = clamped(front) }
+    }
+
+    /// Not again on the way back from an area: it still stands there.
+    private func stand() {
+        guard !hasAppeared else { return }
+        hasAppeared = true
+        front = clamped(start)
+        landed = front
+        position.scrollTo(x: CGFloat(front) * Tuning.wheelPitch)
+    }
+
+    private func openLanded() { open(pages[clamped(landed)]) }
 
     private struct WaitsFor: Equatable {
         let front: Int
@@ -324,8 +352,8 @@ private struct AreaWheel: View {
     // MARK: Card
 
     private func card(_ page: WheelPage, index: Int, width: CGFloat) -> some View {
-        let pitch = Tuning.wheelPitch
-        let degrees = reduceMotion ? 0 : Double(Tuning.wheelTurnDegrees)
+        let pitch: CGFloat = Tuning.wheelPitch
+        let degrees: Double = reduceMotion ? 0 : Tuning.wheelTurnDegrees
         return WheelCard(page: page, isFront: index == front)
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .onTapGesture {
@@ -336,16 +364,16 @@ private struct AreaWheel: View {
                 Button("New Area", systemImage: "plus") { showsNewArea = true }
             }
             .visualEffect { content, geometry in
-                let middle = geometry.frame(in: .scrollView(axis: .horizontal)).midX
+                let middle: CGFloat = geometry.frame(in: .scrollView(axis: .horizontal)).midX
                 let delta = Double((middle - width / 2) / pitch)
-                let distance = abs(delta)
+                let distance: Double = abs(delta)
+                let size = CGFloat(1 - min(distance, 3) * 0.07)
+                let tilt: Double = -min(max(delta, -3), 3) * degrees
+                let strength: Double = pow(max(0, 1 - distance / 3.4), 1.35)
                 return content
-                    .scaleEffect(1 - min(distance, 3) * 0.07)
-                    .rotation3DEffect(
-                        .degrees(-min(max(delta, -3), 3) * degrees),
-                        axis: (x: 0, y: 1, z: 0), perspective: 0.35
-                    )
-                    .opacity(pow(max(0, 1 - distance / 3.4), 1.35))
+                    .scaleEffect(size)
+                    .rotation3DEffect(.degrees(tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
+                    .opacity(strength)
             }
             .offset(y: -10)
             // Wider than its place: the cards overlap.
