@@ -26,6 +26,7 @@ struct AddTaskSheet: View {
     @State private var text = ""
     @State private var ignored: [String] = []
     @State private var isSaving = false
+    @State private var confirmsDiscard = false
     /// Repetition chosen in capture, applied to the task once it
     /// is saved. Nil does not repeat.
     @State private var repetition: RepetitionDraft?
@@ -41,6 +42,10 @@ struct AddTaskSheet: View {
     @State private var chosenDay: LocalDay?
     @State private var dateTouched = false
     @FocusState private var isFocused: Bool
+
+    private var hasUnsavedText: Bool {
+        savedTaskID == nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var effectiveDay: LocalDay? {
         if dateTouched { return chosenDay }
@@ -112,7 +117,9 @@ struct AddTaskSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        if hasUnsavedText { confirmsDiscard = true } else { dismiss() }
+                    }
                         .foregroundStyle(Color.secondaryText)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -135,6 +142,15 @@ struct AddTaskSheet: View {
             }
         }
         .onAppear { isFocused = true }
+        .confirmationDialog(
+            "Discard what you typed?", isPresented: $confirmsDiscard,
+            titleVisibility: .visible
+        ) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+        }
+        // Swiping down or tapping outside would lose it without asking.
+        .interactiveDismissDisabled(hasUnsavedText || isSaving)
         .feedbackHost()
         .sheet(isPresented: $showsRepetition) {
             RepetitionEditorSheet(

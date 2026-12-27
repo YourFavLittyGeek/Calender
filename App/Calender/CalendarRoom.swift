@@ -66,7 +66,6 @@ struct CalendarRoom: View {
                     pad
                         .opacity(padOpacity)
                     if mode == .month {
-                        addOnDayButton
                         upcoming
                     } else {
                         dayList
@@ -177,24 +176,19 @@ struct CalendarRoom: View {
                     .font(TypeScale.display(64))
                     .foregroundStyle(Color.ink)
                     .fixedSize()
-                Text(heroCount == 1 ? "task" : "tasks")
+                Text(heroSubtitle)
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.opacity)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(heroCount) \(heroCount == 1 ? "task" : "tasks"), \(heroSubtitle)")
             // No .clipped(): Didot's line height cropped the hero
             // digit top/bottom on device (0 showed as a U).
             .frame(maxWidth: .infinity, minHeight: 96)
             .padding(.top, 6)
-            Text(heroSubtitle)
-                .font(TypeScale.subhead)
-                .foregroundStyle(Color.secondaryText)
-                .multilineTextAlignment(.center)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .contentTransition(.opacity)
         }
         .frame(maxWidth: .infinity)
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: heroSubtitle)
@@ -439,7 +433,7 @@ struct CalendarRoom: View {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(date.formatted(.dateTime.month(.wide)))
                             .font(TypeScale.headline)
-                            .foregroundStyle(Color.ink)
+                            .foregroundStyle(Color.overdue)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .minimumScaleFactor(0.7)
@@ -812,41 +806,6 @@ struct CalendarRoom: View {
         }
     }
 
-    // MARK: Add on day
-
-    private var addOnDayButton: some View {
-        let label = selectedDay.start(in: .current)
-            .formatted(.dateTime.month(.abbreviated).day())
-        return Button {
-            captureDay = selectedDay
-            showsCapture = true
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "plus")
-                    .font(TypeScale.subheadSemibold)
-                Text("Add on \(label)")
-                    .font(TypeScale.subhead)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(Color.secondaryText)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 46)
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .strokeBorder(
-                        Color.secondaryText.opacity(0.4),
-                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
-                    )
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("Add task on selected day")
-        .accessibilityLabel("Add task on \(selectedDay.text)")
-    }
-
     private var weekdayHeader: some View {
         // Monday-first names, rotated to the Settings first weekday.
         let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -857,7 +816,7 @@ struct CalendarRoom: View {
                 Text(name)
                     .font(TypeScale.micro)
                     .tracking(0.4)
-                    .foregroundStyle(Color.secondaryText)
+                    .foregroundStyle(name == "Sat" || name == "Sun" ? Color.weekend : Color.secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 14)
@@ -1019,6 +978,13 @@ struct CalendarRoom: View {
         .frame(width: size + 6, height: size + 6)
     }
 
+    private func numberColor(_ day: LocalDay, inMonth: Bool) -> Color {
+        let weekday = day.weekday
+        let isWeekend = weekday == .saturday || weekday == .sunday
+        if inMonth { return isWeekend ? .weekend : .ink }
+        return (isWeekend ? Color.weekend : .secondaryText).opacity(0.5)
+    }
+
     private func dayCell(_ day: LocalDay, inMonth: Bool, inWeekStrip: Bool = false) -> some View {
         let isSelected = day == selectedDay
         let isToday = day == model.todayDay
@@ -1065,7 +1031,7 @@ struct CalendarRoom: View {
                         Text("\(day.day)")
                             .font(TypeScale.bodyMedium)
                             .monospacedDigit()
-                            .foregroundStyle(inMonth ? Color.ink : Color.secondaryText.opacity(0.5))
+                            .foregroundStyle(numberColor(day, inMonth: inMonth))
                     }
                 }
                 .overlay {

@@ -65,6 +65,8 @@ extension Color {
     static let hatch = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.05)
     /// Only for what is overdue or destructive.
     static let overdue = adaptive(light: 0xB42318, dark: 0xFF8A80)
+    /// Saturday and Sunday in the calendar.
+    static let weekend = adaptive(light: 0x1D4ED8, dark: 0x7DB2FF)
     /// Real paper for the calendar pad: lit at the top, warm at the
     /// bottom edge, never a flat cartoon fill.
     static let paperTop = adaptive(light: 0xFFFFFF, dark: 0x1A1A20)

@@ -14,8 +14,7 @@ enum Room: String, CaseIterable, Identifiable {
 }
 
 /// Three rooms side by side. Swipe, or use the floating labelled bar.
-/// The spatial dots and the whisper label only supplement the labels;
-/// they never replace them.
+/// The spatial dots only supplement the labels; they never replace them.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,8 +25,12 @@ struct RootView: View {
     /// One area filter shared by Areas and Today, as in the mockup.
     @State private var selectedCategoryID: UUID?
     @State private var isAdding = false
-    @State private var whisper: Room?
-    @State private var whisperTask: Task<Void, Never>?
+    /// Changes when Areas is tapped in the bar: back to its first screen.
+    @State private var areasHome = 0
+    @State private var addsForToday = false
+    @State private var showsAddItem = false
+    @State private var showsNewProject = false
+    @State private var showsNewArea = false
     /// What the bar/dots show. The paged TabView flips `room` as the
     /// page crosses halfway under the finger, and the capsule follows
     /// in that same moment — no settle delay (device feedback: the
@@ -70,7 +73,7 @@ struct RootView: View {
     private var rooms: some View {
         ZStack {
             TabView(selection: $room) {
-                AreasRoom(selectedCategoryID: $selectedCategoryID).tag(Room.areas)
+                AreasRoom(selectedCategoryID: $selectedCategoryID, home: areasHome).tag(Room.areas)
                 TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today).tag(Room.today)
                 CalendarRoom().tag(Room.calendar)
             }
@@ -84,22 +87,6 @@ struct RootView: View {
             .background(Color.page.ignoresSafeArea())
 
             menuButton
-
-            if let whisper {
-                Text(whisper.rawValue.uppercased())
-                    .font(TypeScale.micro)
-                    .tracking(2)
-                    .foregroundStyle(Color.secondaryText)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 54)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
 
             // Above the floating bar: the undo toast for a swipe action,
             // and the minimized focus pill. The toast springs in, stays
@@ -138,7 +125,6 @@ struct RootView: View {
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: focusMinimized)
         .onChange(of: room) { _, newRoom in
             UserDefaults.standard.set(newRoom.rawValue, forKey: AppSettings.lastRoomKey)
-            showWhisper(newRoom)
             // Capsule + dots follow during the drag, the moment the
             // page crosses halfway — never after it settles.
             if barRoom != newRoom {
@@ -193,12 +179,27 @@ struct RootView: View {
                 break
             }
         }
-        .sheet(isPresented: $isAdding) {
+        .sheet(isPresented: $isAdding, onDismiss: { addsForToday = false }) {
             // Filed under the area the list shows, or it would vanish from it.
             AddTaskSheet(
-                plansToday: room == .today,
+                plansToday: addsForToday || room == .today,
                 categoryID: room == .calendar ? nil : model.category(selectedCategoryID)?.id
             )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsAddItem) {
+            AddItemSheet()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsNewProject) {
+            NewProjectSheet(categoryID: model.category(selectedCategoryID)?.id)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsNewArea) {
+            NewAreaSheet()
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -305,20 +306,6 @@ struct RootView: View {
         .id(offer.id)
     }
 
-    private func showWhisper(_ room: Room) {
-        whisperTask?.cancel()
-        withAnimation(.easeOut(duration: 0.18)) {
-            whisper = room
-        }
-        whisperTask = Task {
-            try? await Task.sleep(for: .milliseconds(1100))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.18)) {
-                whisper = nil
-            }
-        }
-    }
-
     /// The one button that is not a room: a single round gear in
     /// the top-trailing corner of every room. Settings, appearance,
     /// Search, Inbox, Archive and Trash all live behind it, in the
@@ -397,6 +384,7 @@ struct RootView: View {
             ForEach(Room.allCases) { item in
                 let isSelected = barRoom == item
                 Button {
+                    if item == .areas { areasHome += 1 }
                     withAnimation(calmMotion ? .easeOut(duration: 0.15)
                                               : .spring(response: 0.32, dampingFraction: 0.9)) {
                         room = item
@@ -462,6 +450,8 @@ struct RootView: View {
         reduceMotion || AppSettings.reduceAnimation
     }
 
+    /// A tap captures a quick task; holding offers the other things
+    /// that can be added.
     private var addButton: some View {
         Button {
             isAdding = true
@@ -473,9 +463,20 @@ struct RootView: View {
                 .background(Color.ink, in: Circle())
                 .tokenShadow(.lifted)
                 .contentShape(Circle())
+                .contentShape(.contextMenuPreview, Circle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Task for Today", systemImage: "sun.max") {
+                addsForToday = true
+                isAdding = true
+            }
+            Button("Task or Event…", systemImage: "calendar") { showsAddItem = true }
+            Button("New Project", systemImage: Glyph.project) { showsNewProject = true }
+            Button("New Area", systemImage: Glyph.area) { showsNewArea = true }
+        }
         .accessibilityLabel("Add Task")
+        .accessibilityHint("Touch and hold to add a project, an area or an event")
     }
 }
 

@@ -15,7 +15,10 @@ struct AreasRoom: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selectedCategoryID: UUID?
+    /// A new value closes whatever is open: Areas was tapped in the bar.
+    var home = 0
     @State private var openedRoute: AreasRoute?
+    @State private var showsNewProject = false
     @State private var showsNewArea = false
     @State private var showsManageAreas = false
     /// Wheel position in page units (continuous while dragging,
@@ -52,6 +55,12 @@ struct AreasRoom: View {
                     ProjectDetailView(projectID: projectID, embedded: true)
                 }
             }
+        }
+        .onChange(of: home) { openedRoute = nil }
+        .sheet(isPresented: $showsNewProject) {
+            NewProjectSheet(categoryID: frontPage.categoryID)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsNewArea) {
             NewAreaSheet()
@@ -95,16 +104,35 @@ struct AreasRoom: View {
 
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(
-                frontPage.isNew
-                    ? "Recent"
-                    : "Recent in \(frontPage.name)"
-            )
-            .font(TypeScale.micro)
-            .tracking(1.4)
-            .textCase(.uppercase)
-            .foregroundStyle(Color.secondaryText)
-            .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text(
+                    frontPage.isNew
+                        ? "Recent"
+                        : "Recent in \(frontPage.name)"
+                )
+                .font(TypeScale.micro)
+                .tracking(1.4)
+                .textCase(.uppercase)
+                .foregroundStyle(Color.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if !frontPage.isNew {
+                    Button { showsNewProject = true } label: {
+                        Image(systemName: "plus")
+                            .font(TypeScale.icon(16))
+                            .foregroundStyle(Color.ink)
+                            .frame(width: 30, height: 30)
+                            .background(Color.pill, in: Circle())
+                            .frame(width: 44, height: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        frontPage.categoryID == nil ? "New project" : "New project in \(frontPage.name)"
+                    )
+                    .accessibilityIdentifier("areas-new-project")
+                }
+            }
 
             if recentProjects.isEmpty {
                 Text("No projects here yet.")
