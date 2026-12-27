@@ -145,6 +145,35 @@ final class CalenderUITests: XCTestCase {
         keepPicture("Ask, not available")
     }
 
+    /// The wheel follows a slow drag and a flick, always rests on a page, and never leaves the room.
+    func testAreasWheelTurnsAndRests() {
+        waitForRoom("Today")
+        app.buttons["room-Areas"].tap()
+        waitForRoom("Areas")
+        let wheel = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Areas wheel'")).firstMatch
+        wait(wheel)
+        func turns(_ why: String, line: UInt = #line, _ move: () -> Void) {
+            let before = wheel.label
+            move()
+            let turned = expectation(for: NSPredicate(format: "label != %@", before), evaluatedWith: wheel)
+            XCTAssertEqual(XCTWaiter.wait(for: [turned], timeout: 8), .completed, why, line: line)
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        turns("A slow drag does not turn it") { wheel.swipeLeft(velocity: .slow) }
+        keepPicture("Wheel, after a slow drag")
+        turns("A flick does not turn it") { wheel.swipeLeft(velocity: .fast) }
+        keepPicture("Wheel, after a flick")
+        turns("It does not turn back") { wheel.swipeRight(velocity: .slow) }
+        // Beside the middle is the next page: a tap brings it to the front.
+        turns("Tapping a side page does not bring it to the front") {
+            wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 92, dy: 0)).tap()
+        }
+        keepPicture("Wheel, after tapping a side page")
+        XCTAssertTrue(app.buttons["room-Areas"].isSelected, "Turning the wheel left the room")
+        wheel.tap()
+        wait(app.buttons["Back to Areas"].firstMatch)
+    }
+
     func testCalendarFlipsMonthsAndWeeks() {
         waitForRoom("Today")
         app.buttons["room-Calendar"].tap()

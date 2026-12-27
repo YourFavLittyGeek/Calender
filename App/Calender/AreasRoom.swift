@@ -24,13 +24,11 @@ struct AreasRoom: View {
     @State private var listedProjectID: UUID?
     @State private var showsNewArea = false
     @State private var showsManageAreas = false
-    /// Wheel position in page units (continuous while dragging,
-    /// snapped to a whole page on release). Page 0 is All, then
-    /// the areas, then New. Mirrors `selectedCategoryID` except
-    /// while the New page is frontmost (selection stays put).
-    @State private var wheelPosition: Double = 0
-    @State private var wheelDragStart: Double?
-    @State private var wheelDragIgnored = false
+    /// The page the wheel came to rest on. Page 0 is All, then the
+    /// areas, then New. Mirrors `selectedCategoryID` except on the New
+    /// page (selection stays put). Turning is the wheel's own business,
+    /// so nothing here is drawn again while it moves.
+    @State private var landed = 0
     @State private var openCounts = OpenCounts()
 
     var body: some View {
@@ -40,8 +38,12 @@ struct AreasRoom: View {
                     Text("Rotate · tap front page to open")
                         .font(TypeScale.subhead)
                         .foregroundStyle(Color.secondaryText)
-                    areaWheel
-                        .padding(.horizontal, -Spacing.screenInset)
+                    AreaWheel(
+                        pages: wheelPages, start: wheelIndex(of: selectedCategoryID), landed: $landed,
+                        open: openWheelPage,
+                        showsManageAreas: $showsManageAreas, showsNewArea: $showsNewArea
+                    )
+                    .padding(.horizontal, -Spacing.screenInset)
                     // A view of its own: turning the wheel draws it
                     // again only when another page comes to the front.
                     RecentProjects(
@@ -66,6 +68,16 @@ struct AreasRoom: View {
                     ProjectDetailView(projectID: projectID, embedded: true)
                 }
             }
+        }
+        .onChange(of: landed) { _, index in
+            // Landing on New selects nothing.
+            let page = wheelPage(at: index)
+            if !page.isNew { select(page.categoryID) }
+        }
+        // Changed elsewhere (Today's pills): the wheel follows.
+        .onChange(of: selectedCategoryID) { _, area in
+            let index = wheelIndex(of: area)
+            if index != landed { landed = index }
         }
         .onChange(of: home) { openedRoute = nil }
         .onChange(of: openedRoute) { _, route in
@@ -102,12 +114,11 @@ struct AreasRoom: View {
 
     // MARK: Recent projects of the front area
 
-    private var frontPage: WheelPage { wheelPage(at: wheelFrontIndex) }
+    private var frontPage: WheelPage { wheelPage(at: landed) }
 
     // MARK: Wheel
 
-    /// Open counts per area, worked out once per change of the data: the
-    /// wheel is drawn again for every frame it turns.
+    /// Open counts per area, worked out once per change of the data.
     @MainActor
     private final class OpenCounts {
         private var revision = -1
@@ -132,17 +143,6 @@ struct AreasRoom: View {
 
     private func areaOpenCount(_ categoryID: UUID?) -> Int {
         openCounts.count(categoryID, in: model)
-    }
-
-    /// One page on the wheel: All, an area, or New.
-    private struct WheelPage: Identifiable {
-        let id: String
-        let categoryID: UUID?
-        let name: String
-        let iconName: String
-        let colorHex: String?
-        let openCount: Int
-        let isNew: Bool
     }
 
     private var wheelPageCount: Int { model.categories.count + 2 }
@@ -175,200 +175,12 @@ struct AreasRoom: View {
         )
     }
 
-    private var wheelFrontIndex: Int {
-        min(max(Int(wheelPosition.rounded()), 0), wheelPageCount - 1)
-    }
-
     private func wheelIndex(of categoryID: UUID?) -> Int {
         model.categories.firstIndex { $0.id == categoryID }.map { $0 + 1 } ?? 0
     }
 
-    /// Equal linear pitch (88pt) with 116×148 cards in a 192pt
-    /// band: each neighbour's exposed strip is the same width on
-    /// both sides of the front card, at rest and mid-drag. One
-    /// small tick under the front page, nothing else.
-    private var areaWheel: some View {
-        ZStack {
-            ForEach(Array(wheelPages.enumerated()), id: \.element.id) { index, page in
-                wheelCard(page, index: index)
-            }
-            Capsule()
-                .fill(Color.ink.opacity(0.85))
-                .frame(
-                    width: Tuning.wheelTickWidth,
-                    height: Tuning.wheelTickHeight
-                )
-                .offset(y: Tuning.wheelCardHeight / 2
-                    + Tuning.wheelTickGap + 2)
-                .accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: Tuning.wheelHeight)
-        .clipped()
-        .contentShape(Rectangle())
-        .gesture(wheelDrag)
-        .appSensoryFeedback(.selection, trigger: wheelFrontIndex)
-        .onAppear {
-            wheelPosition = Double(wheelIndex(of: selectedCategoryID))
-        }
-        .onChange(of: selectedCategoryID) { _, newValue in
-            // Selection changed elsewhere (Today pills): follow,
-            // unless the wheel itself just caused it.
-            let target = Double(wheelIndex(of: newValue))
-            if wheelDragStart == nil, abs(wheelPosition - target) > 0.01 {
-                withAnimation(Motion.page(reduceMotion: reduceMotion)) {
-                    wheelPosition = target
-                }
-            }
-        }
-        .onChange(of: model.categories.count) { _, _ in
-            wheelPosition = min(
-                wheelPosition, Double(wheelPageCount - 1)
-            )
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(wheelAccessibilityLabel)
-        .accessibilityHint(
-            "Swipe up or down to rotate between areas. "
-                + "Double tap to open the front area."
-        )
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: rotateWheel(to: wheelFrontIndex + 1)
-            case .decrement: rotateWheel(to: wheelFrontIndex - 1)
-            @unknown default: break
-            }
-        }
-        .accessibilityAction(named: "Open") {
-            tapWheelPage(frontPage, index: wheelFrontIndex)
-        }
-        .accessibilityAction(named: "Manage Areas") {
-            showsManageAreas = true
-        }
-        .accessibilityAction(named: "New Area") { showsNewArea = true }
-    }
-
-    private var wheelAccessibilityLabel: String {
-        let page = frontPage
-        if page.isNew { return "Areas wheel, New area" }
-        return "Areas wheel, \(page.name), "
-            + "\(page.openCount) open tasks, selected"
-    }
-
-    @ViewBuilder
-    private func wheelCard(_ page: WheelPage, index: Int) -> some View {
-        let delta = Double(index) - wheelPosition
-        let ad = abs(delta)
-        if ad <= 2.6 {
-            let onCard: Color = page.colorHex.map { Color.onFill(hex: $0) }
-                ?? (page.isNew ? Color.secondaryText : Color.page)
-            Group {
-                if page.isNew {
-                    VStack(spacing: 6) {
-                        Image(systemName: "plus")
-                            .font(TypeScale.icon(22))
-                        Text("New area")
-                            .font(TypeScale.subhead)
-                    }
-                    .frame(
-                        width: Tuning.wheelCardWidth,
-                        height: Tuning.wheelCardHeight
-                    )
-                } else {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            Spacer(minLength: 0)
-                            Text("\(page.openCount)")
-                                .font(TypeScale.microBold)
-                                .monospacedDigit()
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 2)
-                                .background(
-                                    onCard.opacity(0.24), in: Capsule()
-                                )
-                        }
-                        Spacer(minLength: 0)
-                        Text(page.name)
-                            .font(.system(size: 20, weight: .semibold))
-                            .tracking(-0.4)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.7)
-                            .multilineTextAlignment(.leading)
-                        Image(systemName: page.iconName)
-                            .font(TypeScale.icon(20))
-                    }
-                    .padding(13)
-                    .frame(
-                        width: Tuning.wheelCardWidth,
-                        height: Tuning.wheelCardHeight,
-                        alignment: .topLeading
-                    )
-                }
-            }
-            .foregroundStyle(onCard)
-            .background {
-                if page.isNew {
-                    RoundedRectangle(
-                        cornerRadius: 18, style: .continuous
-                    )
-                    .fill(Color.card.opacity(0.5))
-                } else if let hex = page.colorHex {
-                    // Flat area color, unmodified in both themes so
-                    // the onFill contrast maths holds (device fix).
-                    RoundedRectangle(
-                        cornerRadius: 18, style: .continuous
-                    )
-                    .fill(Color.fill(hex: hex))
-                } else {
-                    RoundedRectangle(
-                        cornerRadius: 18, style: .continuous
-                    )
-                    .fill(Color.ink)
-                }
-            }
-            .overlay {
-                if page.isNew {
-                    RoundedRectangle(
-                        cornerRadius: 18, style: .continuous
-                    )
-                    .strokeBorder(
-                        Color.secondaryText,
-                        style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
-                    )
-                } else {
-                    RoundedRectangle(
-                        cornerRadius: 18, style: .continuous
-                    )
-                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
-                }
-            }
-            .shadow(
-                color: index == wheelFrontIndex && !page.isNew
-                    ? (page.colorHex.map { Color.fill(hex: $0) }
-                        ?? Color.ink).opacity(0.32)
-                    : .black.opacity(0.10),
-                radius: index == wheelFrontIndex ? 18 : 9, y: 9
-            )
-            .scaleEffect(1 - min(ad, 3) * 0.07)
-            .rotation3DEffect(
-                .degrees(reduceMotion ? 0 : -delta * Tuning.wheelTurnDegrees),
-                axis: (x: 0, y: 1, z: 0),
-                perspective: 0.35
-            )
-            // The linear pitch: neighbours sit exactly one pitch
-            // away, so both exposed strips stay equal.
-            .offset(x: delta * Double(Tuning.wheelPitch), y: -10)
-            .opacity(pow(max(0, 1 - ad / 3.4), 1.35))
-            .zIndex(-ad)
-            .onTapGesture { tapWheelPage(page, index: index) }
-            .contextMenu { areaMenu }
-        }
-    }
-
-    private func tapWheelPage(_ page: WheelPage, index: Int) {
-        if index != wheelFrontIndex {
-            rotateWheel(to: index)
-        } else if page.isNew {
+    private func openWheelPage(_ page: WheelPage) {
+        if page.isNew {
             showsNewArea = true
         } else {
             // Pressing the front area opens its projects list.
@@ -377,75 +189,264 @@ struct AreasRoom: View {
         }
     }
 
-    /// Rotate to a page and select it. Landing on New selects
-    /// nothing (the filter stays where it was); pressing the
-    /// front New page is what opens the new-area sheet.
-    private func rotateWheel(to index: Int) {
-        let clamped = min(max(index, 0), wheelPageCount - 1)
-        let page = wheelPage(at: clamped)
-        withAnimation(Motion.page(reduceMotion: reduceMotion)) {
-            wheelPosition = Double(clamped)
+    private func select(_ categoryID: UUID?) {
+        withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
+            selectedCategoryID = categoryID
         }
-        if !page.isNew {
-            select(page.categoryID)
+    }
+}
+
+/// One page on the wheel: All, an area, or New.
+private struct WheelPage: Identifiable, Equatable {
+    let id: String
+    let categoryID: UUID?
+    let name: String
+    let iconName: String
+    let colorHex: String?
+    let openCount: Int
+    let isNew: Bool
+}
+
+/// The areas as pages that turn past the front. Equal linear pitch (88pt)
+/// with 116×148 cards in a 192pt band: each neighbour's exposed strip is
+/// the same width on both sides of the front card, at rest and moving.
+///
+/// It is a scroll view, so the finger, the momentum and catching it while
+/// it still turns are the system's. Tilt, size and fade follow from where
+/// a card is (`visualEffect`), without drawing any view again. Only when
+/// another page comes to the front do the two cards swap their order.
+private struct AreaWheel: View {
+    let pages: [WheelPage]
+    /// Where it stands when it appears.
+    let start: Int
+    @Binding var landed: Int
+    let open: (WheelPage) -> Void
+    @Binding var showsManageAreas: Bool
+    @Binding var showsNewArea: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var position = ScrollPosition()
+    /// The page nearest to the middle, also while turning.
+    @State private var front = 0
+    @State private var isRunningOut = false
+    @State private var place = WheelPlace()
+    @State private var hasAppeared = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
+                        card(page, index: index, width: geometry.size.width)
+                    }
+                }
+                // So page n rests in the middle at n pitches.
+                .padding(.horizontal, max(0, (geometry.size.width - Tuning.wheelPitch) / 2))
+                .frame(height: Tuning.wheelHeight)
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(RestsOnPage(pitch: Tuning.wheelPitch, place: place))
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: Int.self) { scroll in
+                Int((scroll.contentOffset.x / Tuning.wheelPitch).rounded())
+            } action: { _, index in
+                front = clamped(index)
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, offset in
+                place.offset = offset
+            }
+            .onScrollPhaseChange { _, phase in
+                isRunningOut = phase == .decelerating
+                if phase == .idle { landed = clamped(front) }
+            }
+        }
+        .frame(height: Tuning.wheelHeight)
+        .overlay {
+            // One small tick under the front page, nothing else.
+            Capsule()
+                .fill(Color.ink.opacity(0.85))
+                .frame(width: Tuning.wheelTickWidth, height: Tuning.wheelTickHeight)
+                .offset(y: Tuning.wheelCardHeight / 2 + Tuning.wheelTickGap + 2)
+                .allowsHitTesting(false)
+        }
+        .appSensoryFeedback(.selection, trigger: front)
+        // Just before it stands still, the list below already follows.
+        .task(id: WaitsFor(front: front, isRunningOut: isRunningOut)) {
+            guard isRunningOut, front != landed else { return }
+            try? await Task.sleep(for: .milliseconds(140))
+            if !Task.isCancelled { landed = clamped(front) }
+        }
+        .onAppear {
+            // Not again on the way back from an area: it still stands there.
+            guard !hasAppeared else { return }
+            hasAppeared = true
+            front = clamped(start)
+            landed = front
+            position.scrollTo(x: CGFloat(front) * Tuning.wheelPitch)
+        }
+        .onChange(of: landed) { _, index in
+            // Set from outside, not by coming to rest.
+            if index != front { turn(to: index) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityHint("Swipe up or down to rotate between areas. Double tap to open the front area.")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: landed = clamped(landed + 1)
+            case .decrement: landed = clamped(landed - 1)
+            @unknown default: break
+            }
+        }
+        .accessibilityAction { open(pages[clamped(landed)]) }
+        .accessibilityAction(named: "Open") { open(pages[clamped(landed)]) }
+        .accessibilityAction(named: "Manage Areas") { showsManageAreas = true }
+        .accessibilityAction(named: "New Area") { showsNewArea = true }
+    }
+
+    private struct WaitsFor: Equatable {
+        let front: Int
+        let isRunningOut: Bool
+    }
+
+    private var label: String {
+        let page = pages[clamped(landed)]
+        return page.isNew ? "Areas wheel, New area" : "Areas wheel, \(page.name), \(page.openCount) open tasks, selected"
+    }
+
+    private func clamped(_ index: Int) -> Int { min(max(index, 0), pages.count - 1) }
+
+    private func turn(to index: Int) {
+        withAnimation(Motion.page(reduceMotion: reduceMotion)) {
+            position.scrollTo(x: CGFloat(clamped(index)) * Tuning.wheelPitch)
         }
     }
 
-    private var wheelDrag: some Gesture {
-        DragGesture(minimumDistance: 6)
-            .onChanged { value in
-                if wheelDragStart == nil, !wheelDragIgnored {
-                    // Vertical drags belong to the room's scroll.
-                    if abs(value.translation.height)
-                        > abs(value.translation.width) * 1.4 {
-                        wheelDragIgnored = true
-                        return
-                    }
-                    wheelDragStart = wheelPosition
-                }
-                guard let start = wheelDragStart else { return }
-                // 1:1 — one pitch of finger travel, one page.
-                var position = start
-                    - Double(value.translation.width / Tuning.wheelPitch)
-                let limit = Double(wheelPageCount - 1)
-                if position < 0 {
-                    position *= Tuning.wheelRubberBand
-                }
-                if position > limit {
-                    position = limit
-                        + (position - limit) * Tuning.wheelRubberBand
-                }
-                wheelPosition = position
+    // MARK: Card
+
+    private func card(_ page: WheelPage, index: Int, width: CGFloat) -> some View {
+        let pitch = Tuning.wheelPitch
+        let degrees = reduceMotion ? 0 : Double(Tuning.wheelTurnDegrees)
+        return WheelCard(page: page, isFront: index == front)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .onTapGesture {
+                if index == front { open(page) } else { landed = index }
             }
-            .onEnded { value in
-                defer {
-                    wheelDragStart = nil
-                    wheelDragIgnored = false
+            .contextMenu {
+                Button("Manage Areas", systemImage: "slider.horizontal.3") { showsManageAreas = true }
+                Button("New Area", systemImage: "plus") { showsNewArea = true }
+            }
+            .visualEffect { content, geometry in
+                let middle = geometry.frame(in: .scrollView(axis: .horizontal)).midX
+                let delta = Double((middle - width / 2) / pitch)
+                let distance = abs(delta)
+                return content
+                    .scaleEffect(1 - min(distance, 3) * 0.07)
+                    .rotation3DEffect(
+                        .degrees(-min(max(delta, -3), 3) * degrees),
+                        axis: (x: 0, y: 1, z: 0), perspective: 0.35
+                    )
+                    .opacity(pow(max(0, 1 - distance / 3.4), 1.35))
+            }
+            .offset(y: -10)
+            // Wider than its place: the cards overlap.
+            .frame(width: pitch)
+            // Two cards swap where both are equally far from the middle.
+            .zIndex(-Double(abs(index - front)))
+    }
+}
+
+/// Where the wheel is now. Not observed, so moving draws nothing again.
+private final class WheelPlace {
+    var offset: CGFloat = 0
+}
+
+/// Comes to rest on a whole page. A flick carries a few pages; a normal
+/// scroll view would run through all of them.
+private struct RestsOnPage: ScrollTargetBehavior {
+    let pitch: CGFloat
+    let place: WheelPlace
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        var x = target.rect.origin.x
+        // Points per second. The system may give points per millisecond,
+        // where even a hard flick stays below 20.
+        let given = context.velocity.dx
+        let speed = abs(given) < 20 ? abs(given) * 1000 : abs(given)
+        if speed > 50 {
+            let carry = speed / Tuning.wheelFlickDivisor * pitch
+            // The proposed target tells the direction.
+            x = place.offset + (x > place.offset ? carry : x < place.offset ? -carry : 0)
+        }
+        target.rect.origin.x = (x / pitch).rounded() * pitch
+    }
+}
+
+/// What is on a page. Drawn again only if that changes, not while turning.
+private struct WheelCard: View {
+    let page: WheelPage
+    let isFront: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 18, style: .continuous) }
+    /// Flat area color, unmodified in both themes so the onFill contrast
+    /// maths holds (device fix).
+    private var fill: Color { page.colorHex.map { Color.fill(hex: $0) } ?? Color.ink }
+    private var onCard: Color {
+        page.colorHex.map { Color.onFill(hex: $0) } ?? (page.isNew ? Color.secondaryText : Color.page)
+    }
+
+    var body: some View {
+        content
+            .foregroundStyle(onCard)
+            .frame(width: Tuning.wheelCardWidth, height: Tuning.wheelCardHeight)
+            .background {
+                if page.isNew {
+                    shape.fill(Color.card.opacity(0.5))
+                    shape.strokeBorder(Color.secondaryText, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                } else {
+                    // The glow of the front page only changes its strength,
+                    // which costs nothing to animate.
+                    shape.fill(fill)
+                        .shadow(color: fill.opacity(0.32), radius: 18, y: 9)
+                        .opacity(isFront ? 1 : 0)
+                        .animation(Motion.smooth(reduceMotion: reduceMotion), value: isFront)
+                    shape.fill(fill)
+                        .shadow(color: .black.opacity(0.10), radius: 9, y: 9)
+                    shape.strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
                 }
-                guard wheelDragStart != nil else { return }
-                // A flick carries pages with it.
-                let carry = reduceMotion ? 0
-                    : -Double(value.velocity.width)
-                        / Tuning.wheelFlickDivisor
-                rotateWheel(
-                    to: Int((wheelPosition + carry).rounded())
-                )
             }
     }
 
     @ViewBuilder
-    private var areaMenu: some View {
-        Button("Manage Areas", systemImage: "slider.horizontal.3") {
-            showsManageAreas = true
-        }
-        Button("New Area", systemImage: "plus") {
-            showsNewArea = true
-        }
-    }
-
-    private func select(_ categoryID: UUID?) {
-        withAnimation(Motion.smooth(reduceMotion: reduceMotion)) {
-            selectedCategoryID = categoryID
+    private var content: some View {
+        if page.isNew {
+            VStack(spacing: 6) {
+                Image(systemName: page.iconName)
+                    .font(TypeScale.icon(22))
+                Text(page.name)
+                    .font(TypeScale.subhead)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("\(page.openCount)")
+                    .font(TypeScale.microBold)
+                    .monospacedDigit()
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 2)
+                    .background(onCard.opacity(0.24), in: Capsule())
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                Spacer(minLength: 0)
+                Text(page.name)
+                    .font(.system(size: 20, weight: .semibold))
+                    .tracking(-0.4)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .multilineTextAlignment(.leading)
+                Image(systemName: page.iconName)
+                    .font(TypeScale.icon(20))
+            }
+            .padding(13)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 }

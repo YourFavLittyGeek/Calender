@@ -62,10 +62,8 @@ enum Tuning {
     static let wheelTickWidth: CGFloat = 22
     static let wheelTickHeight: CGFloat = 3
     static let wheelTickGap: CGFloat = 9
-    /// Past the first/last page the wheel resists (rubber band),
-    /// and a flick's velocity carries this many pages per pt/s.
-    static let wheelRubberBand: Double = 0.35
-    static let wheelFlickDivisor: Double = 850
+    /// A flick carries the wheel one page for each of these pt/s.
+    static let wheelFlickDivisor: CGFloat = 850
     // Haptics are semantic, not numeric: .selection on tab/tier
     // change, .success on commit, .impact on threshold/destructive
     // (gated by Settings → Haptics via AppSensoryFeedback). Tune by
