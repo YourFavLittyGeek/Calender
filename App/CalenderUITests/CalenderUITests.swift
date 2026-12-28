@@ -245,6 +245,71 @@ final class CalenderUITests: XCTestCase {
         wait(app.buttons["Next month"])
     }
 
+    /// Settings stays open while the design changes, and the calendar of the new one can be used.
+    func testGlowDesignAndItsCalendar() {
+        openSettings()
+        let glow = app.buttons["design-glow"]
+        wait(glow)
+        glow.tap()
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.buttons["design-glow"])
+        waitForExpectations(timeout: 10)
+        wait(app.navigationBars["Settings"])
+        keepPicture("Glow Settings")
+        app.buttons["Done"].tap()
+        waitForRoom("Today")
+        keepPicture("Glow Today")
+
+        app.buttons["room-Calendar"].tap()
+        waitForRoom("Calendar")
+        let title = "Oil the bike \(Int.random(in: 1000...9999))"
+        let field = app.textFields["calendar-add"]
+        wait(field)
+        field.tap()
+        field.typeText("\(title) at 11:30 pm")
+        keepPicture("Glow typing")
+        field.typeText("\n")
+        wait(app.buttons["Complete \(title)"])
+        app.buttons["room-Areas"].tap()
+        waitForRoom("Areas")
+        keepPicture("Glow Areas")
+        app.buttons["room-Calendar"].tap()
+        waitForRoom("Calendar")
+        keepPicture("Glow Calendar, one week")
+
+        // Pulled open, another week can be chosen; the day's name leads back.
+        let handle = app.buttons["calendar-handle"]
+        wait(handle)
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 170)))
+        expectation(for: NSPredicate(format: "label == 'Show one week'"), evaluatedWith: handle)
+        waitForExpectations(timeout: 10)
+        let later = Calendar.current.date(byAdding: .day, value: 14, to: Date())!
+        let day = later.formatted(.dateTime.month(.abbreviated).day())
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", day)).firstMatch.tap()
+        wait(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'in 2 weeks'")).firstMatch)
+        XCTAssertTrue(app.buttons["Complete \(title)"].waitForNonExistence(timeout: 5))
+        keepPicture("Glow Calendar, six weeks")
+        app.descendants(matching: .any)["calendar-day-name"].firstMatch.tap()
+        wait(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ', today'")).firstMatch)
+        app.buttons["Complete \(title)"].tap()
+        wait(app.buttons["Reopen \(title)"])
+        keepPicture("Glow Calendar, done")
+
+        app.buttons["smart-add"].firstMatch.press(forDuration: 0.8)
+        wait(app.buttons["add-menu-close"])
+        keepPicture("Glow holding +")
+        app.buttons["add-menu-close"].tap()
+        app.buttons["room-Ask"].tap()
+        waitForRoom("Ask")
+        keepPicture("Glow Ask")
+
+        // The other tests expect Paper.
+        openSettings()
+        app.buttons["design-paper"].tap()
+        app.buttons["Done"].tap()
+        wait(app.buttons["room-Calendar"])
+    }
+
     func testQuickCaptureShowsWhatWasUnderstood() {
         waitForRoom("Today")
         let add = app.buttons["smart-add"].firstMatch

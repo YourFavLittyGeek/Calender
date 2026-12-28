@@ -19,8 +19,10 @@ struct CalenderApp: App {
     /// two pin the mockup's AMOLED black or warm paper.
     @AppStorage(AppSettings.appearanceKey)
     private var appearanceRaw = AppearanceSetting.system.rawValue
+    @AppStorage(AppSettings.designKey) private var designRaw = DesignSetting.paper.rawValue
 
     var body: some Scene {
+        let _ = DesignSetting.use(designRaw)
         WindowGroup {
             RootView()
                 .environment(model)

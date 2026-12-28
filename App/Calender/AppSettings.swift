@@ -22,6 +22,7 @@ import Domain
 
 enum AppSettings {
     // General
+    static let designKey = "settings.design"
     static let appearanceKey = "settings.appearance"
     static let startRoomKey = "settings.startRoom"
     static let lastRoomKey = "settings.lastRoom"
@@ -105,7 +106,7 @@ enum AppSettings {
     static let seenSwipeHintKey = "seenTodaySwipeHint"
 
     static let allKeys: [String] = [
-        appearanceKey, startRoomKey, lastRoomKey, firstWeekdayKey, cardDensityKey,
+        designKey, appearanceKey, startRoomKey, lastRoomKey, firstWeekdayKey, cardDensityKey,
         completedExpandedKey, comingUpDaysKey, autoArchiveDaysKey,
         defaultDurationMinutesKey, defaultAreaIDKey,
         calendarModeKey, lastCalendarModeKey, timelineHoursKey,
@@ -376,14 +377,34 @@ enum NotificationSoundSetting: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - Setting values
 
+/// How the whole app looks; Appearance then chooses its light or dark side.
+enum DesignSetting: String, CaseIterable, Identifiable {
+    case paper, glow
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .paper: "Paper"
+        case .glow: "Glow"
+        }
+    }
+
+    /// Tells the design tokens, before anything is drawn with them.
+    @discardableResult
+    static func use(_ raw: String) -> DesignSetting {
+        let design = DesignSetting(rawValue: raw) ?? .paper
+        Look.isGlow = design == .glow
+        return design
+    }
+}
+
 enum AppearanceSetting: String, CaseIterable, Identifiable {
     case system, amoled, warmPaper
     var id: Self { self }
     var title: String {
         switch self {
-        case .system: "System"
-        case .amoled: "AMOLED Black"
-        case .warmPaper: "Warm Paper"
+        case .system: Look.isGlow ? "Same as iPhone" : "System"
+        case .amoled: Look.isGlow ? "Dark" : "AMOLED Black"
+        case .warmPaper: Look.isGlow ? "Light" : "Warm Paper"
         }
     }
     var colorScheme: ColorScheme? {

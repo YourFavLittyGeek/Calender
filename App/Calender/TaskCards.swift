@@ -29,6 +29,7 @@ struct TaskCardView: View {
     /// one-time swipe peek.
     var peekActive = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isRowInCard) private var isRowInCard
     @State private var showsReschedule = false
     @State private var showsRepetition = false
     @State private var showsEditor = false
@@ -68,16 +69,19 @@ struct TaskCardView: View {
             Task { await model.reschedule(row, to: day, block: block) }
         }) {
             RescheduleSheet(title: task.title, initialDay: model.todayDay.adding(days: 1)) { pickedDay = $0 }
+            .environment(\.isRowInCard, false)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsRepetition) {
             RepetitionEditorSheet(target: .task(task))
+                .environment(\.isRowInCard, false)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsEditor) {
             TaskEditorSheet(task: task)
+                .environment(\.isRowInCard, false)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -212,6 +216,13 @@ struct TaskCardView: View {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 .animation(Motion.smooth(reduceMotion: reduceMotion), value: task.isCompleted)
             Spacer(minLength: Spacing.s)
+            if task.isCompleted, isRowInCard, let shortMeta {
+                Text(shortMeta)
+                    .font(TypeScale.subhead)
+                    .strikethrough()
+                    .foregroundStyle(Color.secondaryText)
+                    .fixedSize()
+            }
             if !task.isCompleted {
                 if !row.waitingFor.isEmpty {
                     Image(systemName: "link")
@@ -238,8 +249,8 @@ struct TaskCardView: View {
                 }
             }
         }
-        .padding(.leading, preferences.cardDensity.cardHorizontalPadding)
-        .padding(.trailing, Spacing.l)
+        .padding(.leading, isRowInCard ? 0 : preferences.cardDensity.cardHorizontalPadding)
+        .padding(.trailing, isRowInCard ? 0 : Spacing.l)
         .cardSurface()
         .contentShape(Rectangle())
         .onTapGesture { showsEditor = true }
@@ -443,6 +454,7 @@ struct OccurrenceCardView: View {
     /// This is the first swipeable card and Today is visible: play the
     /// one-time swipe peek.
     var peekActive = false
+    @Environment(\.isRowInCard) private var isRowInCard
     private let preferences = AppPreferences()
     @State private var showsRecurrence = false
     @State private var showsReschedule = false
@@ -480,6 +492,7 @@ struct OccurrenceCardView: View {
             RescheduleSheet(
                 title: occurrence.title, initialDay: model.todayDay.adding(days: 1)
             ) { pickedDay = $0 }
+            .environment(\.isRowInCard, false)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -634,10 +647,11 @@ struct OccurrenceCardView: View {
             .foregroundStyle(Color.secondaryText)
             .accessibilityLabel("Repetition options for \(occurrence.title)")
         }
-        .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
+        .padding(.horizontal, isRowInCard ? 0 : preferences.cardDensity.cardHorizontalPadding)
         .cardSurface()
         .sheet(isPresented: $showsRecurrence) {
             RecurrenceSheet(occurrence: occurrence)
+                .environment(\.isRowInCard, false)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }

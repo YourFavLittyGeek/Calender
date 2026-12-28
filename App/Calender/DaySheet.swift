@@ -359,6 +359,7 @@ struct DaySheet: View {
 /// events never get this card — they are read-only.
 struct EventBlockCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.isRowInCard) private var isRowInCard
     let block: ScheduledWorkBlock
 
     var body: some View {
@@ -395,7 +396,7 @@ struct EventBlockCard: View {
                 )
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, Spacing.cardPadding)
+            .padding(.horizontal, isRowInCard ? 0 : Spacing.cardPadding)
             .padding(.vertical, Spacing.m)
             .cardSurface(radius: Radius.card)
             // Combine inside the swipe card, so its VoiceOver

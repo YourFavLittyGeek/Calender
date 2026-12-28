@@ -182,6 +182,17 @@ final class EntryParserTests: XCTestCase {
         XCTAssertEqual(parser.parse("A by friday", from: place, at: now).parts.count, 3)
     }
 
+    func testATimeAloneMeansTheDayTheEntryWasOpenedOn() {
+        func when(_ text: String, on opened: LocalDay) -> [TypedEntry.Value] {
+            parser.parse(text, from: .init(day: opened), at: now).parts.map(\.value)
+        }
+        let three = TypedEntry.TimeOfDay(hour: 15, minute: 0)
+        XCTAssertEqual(when("Dentist at 3pm", on: day(20)), [.when(.init(.scheduled, day(20), three)!)])
+        XCTAssertEqual(when("Dentist tomorrow at 3pm", on: day(20)), [.when(.init(.scheduled, day(15), three)!)])
+        // Opened on today: still the next time the clock shows it.
+        XCTAssertEqual(when("Dentist at 3pm", on: day(14)), parser.parse("Dentist at 3pm", at: now).parts.map(\.value))
+    }
+
     func testSeveralLines() {
         XCTAssertEqual(EntryParser.lines("- Milk\n\n* [ ] Eggs\n2. Bread\r\n  3 apples"), ["Milk", "Eggs", "Bread", "3 apples"])
         let entry = parser.parse("Shopping tomorrow\nMilk\nEggs", at: now)

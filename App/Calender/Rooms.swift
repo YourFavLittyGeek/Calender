@@ -34,6 +34,7 @@ struct RoomFrame<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(TypeScale.roomTitle)
+                    .tracking(Look.isGlow ? -1.9 : 0)
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -49,7 +50,7 @@ struct RoomFrame<Content: View>: View {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle(title)
             .toolbar(.hidden, for: .navigationBar)
         }
