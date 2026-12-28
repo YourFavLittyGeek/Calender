@@ -1,0 +1,8 @@
+Your signing team, chosen once.
+
+Make a file named Local.xcconfig in this folder with one line:
+
+DEVELOPMENT_TEAM = ABCDE12345
+
+Put your own team ID in place of ABCDE12345. Git ignores the file, so it
+never goes to GitHub, and pulling does not touch it.

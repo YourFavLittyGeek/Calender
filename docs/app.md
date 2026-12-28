@@ -47,12 +47,14 @@ You need a Mac with Xcode that supports the iOS version of your iPhone, a cable 
 
 1. Open `App/Calender.xcodeproj` in Xcode.
 2. In Xcode's settings, under Accounts, sign in with your Apple account.
-3. Select the project, the target Calender, then Signing & Capabilities. Choose your personal team. If Xcode says the bundle ID is taken, add something to its end, and keep it from then on.
+3. Select the project, the target Calender, then Signing & Capabilities. Choose your personal team, or do it once for all: see below. If Xcode says the bundle ID is taken, add something to its end, and keep it from then on.
 4. Connect the iPhone and choose it at the top of the window. If iOS asks, switch on Developer Mode in Settings, Privacy & Security.
 5. Press Run. The first time, trust your account on the iPhone in Settings, General, VPN & Device Management.
 6. In the app, open Settings, Speed Test and tap Start. Then share the results.
 
 Do not commit the change that step 3 makes to the project: it contains the ID of your team, and this repository is public.
+
+To choose the team only once, make a file `Local.xcconfig` in `App/Signing` with the line `DEVELOPMENT_TEAM = ` and your team ID, and leave the team in Signing & Capabilities alone. Git ignores that file; `App/Signing.xcconfig` reads it for every target, and builds without it work as before.
 
 With a free account the app stops opening after 7 days. Press Run again to renew it. Your tasks stay, as long as you do not delete the app.
 
