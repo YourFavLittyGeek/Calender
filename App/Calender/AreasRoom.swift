@@ -35,9 +35,11 @@ struct AreasRoom: View {
         RoomFrame(title: "Areas") {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
-                    Text("Rotate · tap front page to open")
-                        .font(TypeScale.subhead)
-                        .foregroundStyle(Color.secondaryText)
+                    if !Look.isGlow {
+                        Text("Rotate · tap front page to open")
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(Color.secondaryText)
+                    }
                     AreaWheel(
                         pages: wheelPages, start: wheelIndex(of: selectedCategoryID), landed: $landed,
                         open: openWheelPage,
@@ -308,8 +310,8 @@ private struct AreaWheel: View {
     private var tick: some View {
         let y: CGFloat = Tuning.wheelCardHeight / 2 + Tuning.wheelTickGap + 2
         return Capsule()
-            .fill(Color.ink.opacity(0.85))
-            .frame(width: Tuning.wheelTickWidth, height: Tuning.wheelTickHeight)
+            .fill(Look.isGlow ? GlowColor.dim.opacity(0.8) : Color.ink.opacity(0.85))
+            .frame(width: Look.isGlow ? 38 : Tuning.wheelTickWidth, height: Tuning.wheelTickHeight)
             .offset(y: y)
             .allowsHitTesting(false)
     }
@@ -355,7 +357,7 @@ private struct AreaWheel: View {
         let pitch: CGFloat = Tuning.wheelPitch
         let degrees: Double = reduceMotion ? 0 : Tuning.wheelTurnDegrees
         return WheelCard(page: page, isFront: index == front)
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Look.isGlow ? 30 : 18, style: .continuous))
             .onTapGesture {
                 if index == front { open(page) } else { landed = index }
             }
@@ -424,6 +426,37 @@ private struct WheelCard: View {
     }
 
     var body: some View {
+        if Look.isGlow { glowCard } else { paperCard }
+    }
+
+    /// Raised and smooth; the area's color is on its icon.
+    private var glowCard: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(page.isNew ? "" : "\(page.openCount)")
+                .font(TypeScale.subhead)
+                .monospacedDigit()
+                .foregroundStyle(Color.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            Spacer(minLength: 0)
+            Image(systemName: page.iconName)
+                .font(TypeScale.icon(24))
+                .foregroundStyle(page.colorHex.map { Color.fill(hex: $0) } ?? Color.secondaryText)
+                .frame(height: 28)
+            Text(page.name)
+                .font(TypeScale.headlineRegular)
+                .foregroundStyle(Color.ink)
+                // One long word gets smaller instead of breaking in two.
+                .lineLimit(page.name.contains(" ") ? 2 : 1)
+                .minimumScaleFactor(0.6)
+        }
+        .padding(18)
+        .frame(width: Tuning.wheelCardWidth, height: Tuning.wheelCardHeight)
+        .background { GlowWheelSurface() }
+        // The card has a fixed size.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private var paperCard: some View {
         content
             .foregroundStyle(onCard)
             .frame(width: Tuning.wheelCardWidth, height: Tuning.wheelCardHeight)
@@ -501,6 +534,29 @@ private struct RecentProjects: View {
 
     var body: some View {
         let projects = projects
+        if Look.isGlow { glowList(projects) } else { tiles(projects) }
+    }
+
+    @ViewBuilder
+    private func glowList(_ projects: [Project]) -> some View {
+        // The New page has no projects.
+        if let areaName {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Recent in \(areaName)", detail: projects.isEmpty ? nil : "\(projects.count)")
+                    .accessibilityAddTraits(.isHeader)
+                GlowGroup {
+                    if projects.isEmpty {
+                        GlowQuietRow(text: "No projects here yet")
+                    }
+                    ForEach(projects) { project in
+                        GlowProjectRow(project: project) { openedRoute = .project(project.id) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func tiles(_ projects: [Project]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(areaName.map { "Recent in \($0)" } ?? "Recent")
                 .font(TypeScale.micro)
@@ -676,17 +732,21 @@ struct AreaProjectsScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
-                header
-                projectsList
-                routinesSection
-                unfiledSection
+                if Look.isGlow {
+                    glowContent
+                } else {
+                    header
+                    projectsList
+                    routinesSection
+                    unfiledSection
+                }
             }
             .padding(.horizontal, Spacing.screenInset)
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.section)
         }
         .scrollIndicators(.hidden)
-        .background(Color.page.ignoresSafeArea())
+        .background(PageBackground())
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openedProjectID) { projectID in
             ProjectDetailView(projectID: projectID, embedded: true)
@@ -709,6 +769,54 @@ struct AreaProjectsScreen: View {
                 .presentationDragIndicator(.visible)
         }
         .accessibilityIdentifier("area-projects")
+    }
+
+    // MARK: In the Glow design
+
+    @ViewBuilder
+    private var glowContent: some View {
+        GlowBackButton(title: "Areas") { dismiss() }
+            .accessibilityLabel("Back to Areas")
+        GlowTitle(title: category?.name ?? "All areas", detail: glowCounts)
+        glowSection("Projects", count: projects.count) {
+            ForEach(projects) { project in
+                GlowProjectRow(project: project) { openedProjectID = project.id }
+            }
+            GlowLinkRow(title: "New project") { showsNewProject = true }
+                .accessibilityLabel(category.map { "New project in \($0.name)" } ?? "New project")
+        }
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: projects.map(\.id))
+        glowSection("Routines", count: routines.count) {
+            if routines.isEmpty {
+                GlowQuietRow(text: "No routines" + (category.map { " in \($0.name)" } ?? " yet"))
+            }
+            ForEach(routines) { routine in
+                RoutineCardView(routine: routine) { editingRoutine = routine }
+            }
+            GlowLinkRow(title: "New routine") { showsNewRoutine = true }
+                .accessibilityIdentifier("new-routine")
+        }
+        if !unfiledTasks.isEmpty {
+            glowSection("No project", count: unfiledTasks.count) {
+                ForEach(unfiledTasks) { row in
+                    TaskCardView(row: row, showsProject: false, swipeEnabled: true)
+                }
+            }
+        }
+    }
+
+    private func glowSection<Rows: View>(
+        _ title: String, count: Int, @ViewBuilder rows: () -> Rows
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: title, detail: "\(count)")
+            GlowGroup(content: rows)
+        }
+    }
+
+    private var glowCounts: String {
+        "\(projects.count) \(projects.count == 1 ? "project" : "projects"), "
+            + "\(openCount) open \(openCount == 1 ? "task" : "tasks")"
     }
 
     private var header: some View {
@@ -1049,6 +1157,7 @@ struct RoutineCardView: View {
     let routine: Routine
     /// Opens the repetition editor for this routine.
     var action: (() -> Void)? = nil
+    @Environment(\.isRowInCard) private var isRowInCard
 
     private var streak: Int { model.routineStreaks[routine.id] ?? 0 }
     private var nextOccurrence: CalendarOccurrence? {
@@ -1087,7 +1196,7 @@ struct RoutineCardView: View {
         Button {
             action?()
         } label: {
-            card
+            if isRowInCard { glowRow } else { card }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(
@@ -1095,6 +1204,40 @@ struct RoutineCardView: View {
                 + (streak > 0 ? ", \(streak) day streak" : "")
                 + ". Tap to edit."
         )
+    }
+
+    /// The last seven days are lit where it was done.
+    private var glowRow: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(routine.title)
+                    .font(TypeScale.body)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(2)
+                Text(detail)
+                    .font(TypeScale.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.secondaryText)
+                    .lineLimit(2)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack(spacing: 4) {
+                    ForEach(Array(weekDots.enumerated()), id: \.offset) { _, done in
+                        Circle()
+                            .fill(done ? GlowColor.litBottom : Color.pill)
+                            .frame(width: 7, height: 7)
+                    }
+                }
+                if streak > 0 {
+                    GlowRowNote(text: "\(streak) day streak")
+                }
+            }
+        }
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+        .accessibilityHidden(true)
     }
 
     private var card: some View {
@@ -1258,7 +1401,9 @@ struct ProjectDetailView: View {
         ScrollView {
             if let project {
                 VStack(alignment: .leading, spacing: 22) {
-                    if embedded {
+                    if Look.isGlow {
+                        glowHeader(project)
+                    } else if embedded {
                         embeddedHeader(project)
                     } else {
                         header(project)
@@ -1279,12 +1424,31 @@ struct ProjectDetailView: View {
             }
         }
         .scrollIndicators(.hidden)
-        .background(Color.page.ignoresSafeArea())
+        .background(PageBackground())
         .accessibilityIdentifier("project-tasks")
     }
 
     /// Opens the links between this project's tasks.
     private var dependenciesButton: some View {
+        Group {
+            if Look.isGlow {
+                Button { showsDependencies = true } label: {
+                    Image(systemName: "link")
+                        .font(TypeScale.icon(18))
+                        .foregroundStyle(Color.ink)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(GlowFlatButtonStyle(radius: 16))
+            } else {
+                paperDependenciesButton
+            }
+        }
+        .accessibilityLabel("Dependencies")
+        .accessibilityValue(projectDependencies.isEmpty ? "None" : "\(projectDependencies.count)")
+        .accessibilityIdentifier("project-dependencies")
+    }
+
+    private var paperDependenciesButton: some View {
         Button { showsDependencies = true } label: {
             Image(systemName: "link")
                 .font(TypeScale.icon(16))
@@ -1295,9 +1459,34 @@ struct ProjectDetailView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Dependencies")
-        .accessibilityValue(projectDependencies.isEmpty ? "None" : "\(projectDependencies.count)")
-        .accessibilityIdentifier("project-dependencies")
+    }
+
+    /// The same as a page and as a sheet; the sheet has its buttons in its own bar.
+    private func glowHeader(_ project: Project) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.l) {
+            if embedded {
+                GlowBackButton(title: model.category(project.categoryID)?.name ?? "Projects") { dismiss() }
+                    .accessibilityLabel("Back to projects")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .trailing) {
+                        // Left of the rooms' menu button, which floats in the corner.
+                        dependenciesButton.padding(.trailing, 46)
+                    }
+            }
+            GlowTitle(title: project.title, detail: projectDetail(project))
+            if !tasks.isEmpty {
+                GlowProgressLine(progress: model.progress(of: project)).padding(.horizontal, 6)
+            }
+        }
+    }
+
+    private func projectDetail(_ project: Project) -> String {
+        let counts = GlowProjectRow.counts(tasks)
+        return switch project.status {
+        case .onHold: "On hold, \(counts)"
+        case .completed: "Completed, \(counts)"
+        default: counts
+        }
     }
 
     /// Pushed-screen header: back, breadcrumb, title, open/done,
@@ -1382,8 +1571,14 @@ struct ProjectDetailView: View {
         if !events.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Events", detail: "\(events.count)")
-                ForEach(events) { block in
-                    EventBlockCard(block: block)
+                if Look.isGlow {
+                    GlowGroup {
+                        ForEach(events) { EventBlockCard(block: $0) }
+                    }
+                } else {
+                    ForEach(events) { block in
+                        EventBlockCard(block: block)
+                    }
                 }
             }
         }
@@ -1505,6 +1700,12 @@ struct ProjectDetailView: View {
                 Text("Nothing here yet. Tap + below, or type #\(project.title) in quick capture.")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
+            } else if Look.isGlow {
+                GlowGroup {
+                    ForEach(tasks) { row in
+                        TaskCardView(row: row, showsProject: false, compact: true, swipeEnabled: true)
+                    }
+                }
             } else {
                 ForEach(tasks) { row in
                     // The usual four automatic swipe actions,

@@ -187,7 +187,7 @@ struct TaskCardView: View {
 
     @ViewBuilder
     private var card: some View {
-        if compact { compactCard } else { fullCard }
+        if isRowInCard { glowRow } else if compact { compactCard } else { fullCard }
     }
 
     private var checkbox: some View {
@@ -206,6 +206,78 @@ struct TaskCardView: View {
         .appSensoryFeedback(.success, trigger: task.isCompleted)
     }
 
+    // MARK: In a card of the Glow design
+
+    private var glowRow: some View {
+        GlowRow(title: task.title, detail: rowDetail, dot: rowDot, isDone: task.isCompleted) {
+            checkbox
+        } trailing: {
+            rowEnd
+        }
+        .onTapGesture { showsEditor = true }
+        .accessibilityAction(named: "Edit \(task.title)") { showsEditor = true }
+    }
+
+    /// Where it belongs, and what is special about it.
+    private var rowDetail: String? {
+        guard !compact, !task.isCompleted else { return nil }
+        var parts = [category?.name, showsProject ? model.project(task.projectID)?.title : nil].compactMap { $0 }
+        if row.subtaskCount > 0 { parts.append("\(row.completedSubtaskCount) of \(row.subtaskCount) subtasks") }
+        if let waiting = row.waitingFor.first {
+            parts.append("waiting for \(waiting.title)" + (row.waitingFor.count > 1 ? " and \(row.waitingFor.count - 1) more" : ""))
+        }
+        parts += task.tags.map { "+\($0)" }
+        let text = parts.joined(separator: ", ")
+        return text.isEmpty ? nil : text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    private var rowDot: Color? {
+        let project = showsProject ? model.project(task.projectID) : nil
+        return (category?.colorHex ?? project?.colorHex).map { Color.fill(hex: $0) }
+    }
+
+    @ViewBuilder
+    private var rowEnd: some View {
+        if !task.isCompleted {
+            if compact, !row.waitingFor.isEmpty {
+                Image(systemName: "link")
+                    .font(TypeScale.icon(13))
+                    .foregroundStyle(Color.secondaryText)
+                    .accessibilityLabel("Waiting for \(row.waitingFor.map(\.title).formatted(.list(type: .and)))")
+            }
+            if task.priority == .high || task.priority == .urgent {
+                Image(systemName: "exclamationmark")
+                    .font(TypeScale.captionBold)
+                    .foregroundStyle(task.priority == .urgent ? Color.overdue : Color.secondaryText)
+                    .padding(.trailing, 4)
+                    .accessibilityLabel("\(task.priority.label) priority")
+            }
+        }
+        if let shortMeta {
+            GlowRowNote(text: shortMeta, isDone: task.isCompleted, isLate: isOverdue)
+                .accessibilityLabel(meta ?? shortMeta)
+        } else if !compact, !task.isCompleted {
+            focusButton
+                .frame(width: 44, height: 44)
+                .padding(.trailing, -10)
+        }
+    }
+
+    private var focusButton: some View {
+        Button {
+            let minutes = AppSettings.focusMinutes(estimate: task.estimatedDuration)
+            Task { await model.startFocus(on: task.id, minutes: minutes) }
+        } label: {
+            Image(systemName: Look.isGlow ? "clock" : "timer")
+                .font(TypeScale.icon(20))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.secondaryText)
+        .accessibilityLabel("Focus on \(task.title)")
+    }
+
     private var compactCard: some View {
         HStack(spacing: Spacing.xs) {
             checkbox
@@ -216,13 +288,6 @@ struct TaskCardView: View {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 .animation(Motion.smooth(reduceMotion: reduceMotion), value: task.isCompleted)
             Spacer(minLength: Spacing.s)
-            if task.isCompleted, isRowInCard, let shortMeta {
-                Text(shortMeta)
-                    .font(TypeScale.subhead)
-                    .strikethrough()
-                    .foregroundStyle(Color.secondaryText)
-                    .fixedSize()
-            }
             if !task.isCompleted {
                 if !row.waitingFor.isEmpty {
                     Image(systemName: "link")
@@ -249,8 +314,8 @@ struct TaskCardView: View {
                 }
             }
         }
-        .padding(.leading, isRowInCard ? -10 : preferences.cardDensity.cardHorizontalPadding)
-        .padding(.trailing, isRowInCard ? 0 : Spacing.l)
+        .padding(.leading, preferences.cardDensity.cardHorizontalPadding)
+        .padding(.trailing, Spacing.l)
         .cardSurface()
         .contentShape(Rectangle())
         .onTapGesture { showsEditor = true }
@@ -278,7 +343,9 @@ struct TaskCardView: View {
         if let deadline = task.deadline {
             return deadline.day == listedOn ? "Due" : "Due \(day(deadline.day))"
         }
-        return task.plannedDay == listedOn ? nil : task.plannedDay.map(day)
+        // In a card, today needs no words.
+        let known = listedOn ?? (isRowInCard ? model.todayDay : nil)
+        return task.plannedDay == known ? nil : task.plannedDay.map(day)
     }
 
     private var fullCard: some View {
@@ -319,18 +386,7 @@ struct TaskCardView: View {
             Spacer(minLength: 0)
 
             if !task.isCompleted {
-                Button {
-                    let minutes = AppSettings.focusMinutes(estimate: task.estimatedDuration)
-                    Task { await model.startFocus(on: task.id, minutes: minutes) }
-                } label: {
-                    Image(systemName: "timer")
-                        .font(TypeScale.icon(20))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.secondaryText)
-                .accessibilityLabel("Focus on \(task.title)")
+                focusButton
             }
         }
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
@@ -454,6 +510,10 @@ struct OccurrenceCardView: View {
     /// This is the first swipeable card and Today is visible: play the
     /// one-time swipe peek.
     var peekActive = false
+    /// The day whose list shows it, which then needs no date of its own.
+    var listedOn: LocalDay?
+    /// Only title and time, in a card of the Glow design.
+    var compact = false
     @Environment(\.isRowInCard) private var isRowInCard
     private let preferences = AppPreferences()
     @State private var showsRecurrence = false
@@ -588,22 +648,65 @@ struct OccurrenceCardView: View {
     }
 
     private var card: some View {
-        HStack(alignment: .top, spacing: Spacing.xs) {
-            Button {
-                Task {
-                    let action: PlanningActions.OccurrenceAction = occurrence.isCompleted ? .undo : .complete
-                    model.report(await model.occurrence(action, of: occurrence))
-                }
-            } label: {
-                AnimatedCheckbox(isDone: occurrence.isCompleted, color: Color.ink)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+        Group {
+            if isRowInCard { glowRow } else { paperCard }
+        }
+        .sheet(isPresented: $showsRecurrence) {
+            RecurrenceSheet(occurrence: occurrence)
+                .environment(\.isRowInCard, false)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var checkbox: some View {
+        Button {
+            Task {
+                let action: PlanningActions.OccurrenceAction = occurrence.isCompleted ? .undo : .complete
+                model.report(await model.occurrence(action, of: occurrence))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(
-                occurrence.isCompleted ? "Reopen \(occurrence.title)" : "Complete \(occurrence.title)"
-            )
-            .appSensoryFeedback(.success, trigger: occurrence.isCompleted)
+        } label: {
+            AnimatedCheckbox(isDone: occurrence.isCompleted, color: Color.ink)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            occurrence.isCompleted ? "Reopen \(occurrence.title)" : "Complete \(occurrence.title)"
+        )
+        .appSensoryFeedback(.success, trigger: occurrence.isCompleted)
+    }
+
+    /// A tap opens what the "…" of the Paper card does.
+    private var glowRow: some View {
+        GlowRow(title: occurrence.title, detail: rowDetail, isDone: occurrence.isCompleted) {
+            checkbox
+        } trailing: {
+            GlowRowNote(text: rowTime, isDone: occurrence.isCompleted)
+        }
+        .onTapGesture { showsRecurrence = true }
+        .accessibilityAction(named: "Repetition options for \(occurrence.title)") { showsRecurrence = true }
+    }
+
+    private var rowDetail: String? {
+        var parts: [String] = []
+        if !compact { parts.append("Repeats") }
+        if !compact, streak > 0 { parts.append("\(streak) streak") }
+        if occurrence.isRescheduled { parts.append(parts.isEmpty ? "Moved" : "moved") }
+        if occurrence.isPaused { parts.append(parts.isEmpty ? "Paused" : "paused") }
+        return parts.isEmpty || occurrence.isCompleted ? nil : parts.joined(separator: ", ")
+    }
+
+    private var rowTime: String {
+        let day = LocalDay(containing: occurrence.effectiveDate, in: .current)
+        let today = model.todayDay
+        let isKnown = day == listedOn || day == today || day == today.adding(days: 1)
+        return isKnown ? occurrence.effectiveDate.timeText : day.shortText
+    }
+
+    private var paperCard: some View {
+        HStack(alignment: .top, spacing: Spacing.xs) {
+            checkbox
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(occurrence.title)
@@ -647,15 +750,8 @@ struct OccurrenceCardView: View {
             .foregroundStyle(Color.secondaryText)
             .accessibilityLabel("Repetition options for \(occurrence.title)")
         }
-        // Its checkbox, centered in 44 points, then starts where the card's text does.
-        .padding(.horizontal, isRowInCard ? -10 : preferences.cardDensity.cardHorizontalPadding)
+        .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
         .cardSurface()
-        .sheet(isPresented: $showsRecurrence) {
-            RecurrenceSheet(occurrence: occurrence)
-                .environment(\.isRowInCard, false)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
     }
 
     private var timeText: String {
@@ -679,6 +775,7 @@ struct EntryCardView: View {
     /// and their cards do not move.
     var swipeEnabled = false
     var peekActive = false
+    @Environment(\.isRowInCard) private var isRowInCard
 
     var body: some View {
         switch entry {
@@ -727,7 +824,7 @@ struct EntryCardView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Spacing.l)
+        .padding(.horizontal, isRowInCard ? 0 : Spacing.l)
         .padding(.vertical, Spacing.m)
         .cardSurface()
         .accessibilityElement(children: .combine)

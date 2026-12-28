@@ -35,9 +35,17 @@ struct DaySheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
-                backButton
-                header
-                dayNav
+                if Look.isGlow {
+                    GlowBackButton(title: "Calendar") { dismiss() }
+                        .accessibilityLabel("Back to Calendar")
+                        .accessibilityIdentifier("day-sheet-close")
+                    dayCard
+                    glowNav
+                } else {
+                    backButton
+                    header
+                    dayNav
+                }
                 content
             }
             .padding(.horizontal, Spacing.screenInset)
@@ -46,7 +54,7 @@ struct DaySheet: View {
             .padding(.bottom, 88)
         }
         .scrollIndicators(.hidden)
-        .background(Color.page.ignoresSafeArea())
+        .background(PageBackground())
         .smartAddCorner(AddChoice.all(first: .day(day), day: day))
         .liveTheme()
         .sheet(item: $adding) { AddChoiceSheet(choice: $0) }
@@ -174,6 +182,60 @@ struct DaySheet: View {
         )
     }
 
+    // MARK: In the Glow design
+
+    private var dayCard: some View {
+        let date = day.start(in: .current)
+        let isThisYear = day.year == model.todayDay.year
+        let format = Date.FormatStyle.dateTime.month(.wide).day()
+        let text = date.formatted(isThisYear ? format : format.year())
+        let percent = Int((progress * 100).rounded())
+        return GlowDayCard(
+            day: day, detail: day == model.todayDay ? "\(text), today" : text, progress: progress,
+            caption: totalCount == 0 ? "No tasks" : "\(openCount) open, \(doneCount) done", side: 106
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel(
+            "\(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())), "
+                + "\(percent) percent, \(openCount) open, \(doneCount) done"
+        )
+    }
+
+    private var glowNav: some View {
+        HStack(spacing: 0) {
+            glowNavButton(name(of: day.adding(days: -1)), before: "chevron.left", label: "Previous day") { move(by: -1) }
+            Spacer(minLength: 0)
+            glowNavButton("Today", label: "Go to today") {
+                withAnimation(Motion.page(reduceMotion: reduceMotion)) { day = model.todayDay }
+            }
+            Spacer(minLength: 0)
+            glowNavButton(name(of: day.adding(days: 1)), after: "chevron.right", label: "Next day") { move(by: 1) }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private func name(of day: LocalDay) -> String {
+        day.start(in: .current).formatted(.dateTime.weekday(.wide))
+    }
+
+    private func glowNavButton(
+        _ title: String, before: String? = nil, after: String? = nil, label: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let before { Image(systemName: before).font(TypeScale.icon(12)) }
+                Text(title).font(TypeScale.subheadSemibold).lineLimit(1)
+                if let after { Image(systemName: after).font(TypeScale.icon(12)) }
+            }
+            .foregroundStyle(Color.secondaryText)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+        }
+        .buttonStyle(GlowFlatButtonStyle(radius: 15))
+        .accessibilityLabel(label)
+    }
+
     private var dayNav: some View {
         HStack(spacing: 8) {
             navButton("Prev", symbol: "chevron.left", leading: true) {
@@ -259,18 +321,14 @@ struct DaySheet: View {
                         .foregroundStyle(Color.secondaryText)
                         .padding(.vertical, 6)
                 }
-                ForEach(openItems) { item in
-                    itemView(item)
-                }
+                rows(openItems)
                 if !completedItems.isEmpty {
                     SectionHeader(
                         title: "Completed",
                         detail: "\(completedItems.count)"
                     )
                     .padding(.top, Spacing.s)
-                    ForEach(completedItems) { item in
-                        itemView(item)
-                    }
+                    rows(completedItems)
                 }
             }
             .animation(
@@ -280,14 +338,25 @@ struct DaySheet: View {
     }
 
     @ViewBuilder
+    private func rows(_ items: [DayItem]) -> some View {
+        if !Look.isGlow {
+            ForEach(items) { itemView($0) }
+        } else if !items.isEmpty {
+            GlowGroup {
+                ForEach(items) { itemView($0) }
+            }
+        }
+    }
+
+    @ViewBuilder
     private func itemView(_ item: DayItem) -> some View {
         switch item {
         case .task(let row):
-            TaskCardView(row: row, swipeEnabled: true)
+            TaskCardView(row: row, listedOn: Look.isGlow ? day : nil, swipeEnabled: true)
         case .timedTask(let row, let block):
-            TaskCardView(row: row, block: block, swipeEnabled: true)
+            TaskCardView(row: row, block: block, listedOn: Look.isGlow ? day : nil, swipeEnabled: true)
         case .occurrence(let occurrence):
-            OccurrenceCardView(occurrence: occurrence, swipeEnabled: true)
+            OccurrenceCardView(occurrence: occurrence, swipeEnabled: true, listedOn: day)
         case .block(let block):
             EventBlockCard(block: block)
         case .event(let event):
@@ -344,7 +413,7 @@ struct DaySheet: View {
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Spacing.cardPadding)
+        .padding(.horizontal, Look.isGlow ? 0 : Spacing.cardPadding)
         .padding(.vertical, Spacing.m)
         .cardSurface(radius: Radius.card)
         .accessibilityElement(children: .combine)

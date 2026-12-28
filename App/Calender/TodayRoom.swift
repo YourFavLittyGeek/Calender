@@ -38,7 +38,7 @@ struct TodayRoom: View {
                 // Fixed: the desk page and the area pills stay in
                 // sight; only the lists below them scroll.
                 VStack(alignment: .leading, spacing: Spacing.m) {
-                    header
+                    if Look.isGlow { dayCard } else { header }
                     if !model.categories.isEmpty {
                         filterPills
                     }
@@ -61,8 +61,11 @@ struct TodayRoom: View {
                 .scrollsToTop(on: home)
             }
             .overlay(alignment: .top) {
-                AmbientGlow(color: glowColor)
-                    .offset(y: -90)
+                // Only what matters is lit in the Glow design.
+                if !Look.isGlow {
+                    AmbientGlow(color: glowColor)
+                        .offset(y: -90)
+                }
             }
         }
     }
@@ -98,6 +101,24 @@ struct TodayRoom: View {
 
     private var donePercent: Int {
         Int((doneFraction * 100).rounded())
+    }
+
+    private var overdueCount: Int { model.today?.overdue.count ?? 0 }
+
+    private var dayCard: some View {
+        let day = model.todayDay
+        let date = day.start(in: .current)
+        let late = overdueCount > 0 ? ", \(overdueCount) overdue" : ""
+        return GlowDayCard(
+            day: day, detail: date.formatted(.dateTime.month(.wide).day()), progress: doneFraction,
+            caption: totalCount == 0 ? "Nothing planned" : "\(doneCount) of \(totalCount) done" + late
+        )
+        .padding(.top, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())). "
+                + "\(donePercent) percent done, \(doneCount) of \(totalCount)" + late
+        )
     }
 
     /// Desk-calendar page for today (option A), centered, with the
@@ -459,7 +480,7 @@ struct TodayRoom: View {
         if count > 0 {
             SectionHeader(title: title, detail: "\(count)")
                 .padding(.top, 10)
-            content()
+            if Look.isGlow { GlowGroup(content: content) } else { content() }
         }
     }
 
@@ -476,20 +497,27 @@ struct TodayRoom: View {
                     .rotationEffect(.degrees(showsDone ? 90 : 0))
                     // Reduce Motion: the chevron snaps, it does not spin.
                     .animation(reduceMotion ? nil : Motion.snappy(reduceMotion: reduceMotion), value: showsDone)
-                Text("COMPLETED (\(done.count))")
-                    .font(TypeScale.micro)
-                    .tracking(1.4)
+                Text(Look.isGlow ? "Completed" : "COMPLETED (\(done.count))")
+                    .font(Look.isGlow ? TypeScale.subhead : TypeScale.micro)
+                    .tracking(Look.isGlow ? 0 : 1.4)
                     .monospacedDigit()
                 Spacer()
+                if Look.isGlow { Text("\(done.count)").font(TypeScale.caption).monospacedDigit() }
             }
             .foregroundStyle(Color.secondaryText)
+            .padding(.horizontal, Look.isGlow ? 6 : 0)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(showsDone ? "Hide completed tasks" : "Show completed tasks")
         .padding(.top, 10)
-        if showsDone {
+        if showsDone, Look.isGlow {
+            GlowGroup {
+                ForEach(done) { TaskCardView(row: $0, swipeEnabled: true) }
+            }
+            .transition(.opacity)
+        } else if showsDone {
             ForEach(done) { row in
                 TaskCardView(row: row, swipeEnabled: true)
                     .opacity(0.65)
