@@ -8,7 +8,15 @@ public struct AssistantRequest: Equatable, Sendable {
         case add, event, move, finish, delete, remind
         /// Questions. `when` is the day or the week that was asked about.
         case show, overdue, plan, free, find
+        case summary, done, conflicts, next, about, list
         case other
+
+        var isQuestion: Bool {
+            switch self {
+            case .show, .overdue, .plan, .free, .find, .summary, .done, .conflicts, .next, .about, .list: true
+            case .add, .event, .move, .finish, .delete, .remind, .other: false
+            }
+        }
     }
 
     public var kind: Kind
@@ -28,6 +36,14 @@ public struct AssistantRequest: Equatable, Sendable {
     public var priority: Priority?
     /// When it was before a correction: "at 4" keeps that day, and "Friday" that time.
     public var base: TypedEntry.When?
+    /// Many at once, as in "move all overdue tasks to Monday". Only for `move`.
+    public var group: Group?
+    /// Which tasks, for `list`.
+    public var filter: AssistantFilter?
+
+    public enum Group: Equatable, Sendable {
+        case overdue, today, tomorrow
+    }
 
     public init(
         _ kind: Kind, _ task: String, when: String? = nil, place: String? = nil, minutesBefore: Int? = nil, remindAt: String? = nil,
@@ -58,6 +74,8 @@ public struct AssistantProposal: Equatable, Sendable {
         case move(UUID, TypedEntry.When)
         case finish(UUID)
         case remind(UUID, Reminder)
+        /// A new task that repeats. `start` is its first time.
+        case addRepeating(RecurrenceRule, start: LocalDateTime, projectID: UUID?, categoryID: UUID?)
         /// Something with a start and an end that cannot be ticked off. All day is from midnight to midnight.
         case event(DateInterval, isAllDay: Bool, projectID: UUID?)
         case moveEvent(UUID, DateInterval, isAllDay: Bool)
@@ -77,6 +95,26 @@ public struct AssistantProposal: Equatable, Sendable {
         self.minutes = minutes
         self.priority = priority
     }
+
+    /// The same change at another time. Nil if it has no time.
+    public func at(_ date: Date, in timeZone: TimeZone) -> AssistantProposal? {
+        let local = LocalDateTime(date, in: timeZone)
+        let when = TypedEntry.When(.scheduled, local.day, .init(hour: local.hour, minute: local.minute))
+        let new: Change
+        switch change {
+        case .add(let old?, let project, let category, let reminder) where old.meaning == .scheduled:
+            new = .add(when, projectID: project, categoryID: category, reminder)
+        case .move(let id, let old) where old.meaning == .scheduled:
+            guard let when else { return nil }
+            new = .move(id, when)
+        case .event(let interval, false, let project):
+            new = .event(DateInterval(start: date, duration: interval.duration), isAllDay: false, projectID: project)
+        case .moveEvent(let id, let interval, false):
+            new = .moveEvent(id, DateInterval(start: date, duration: interval.duration), isAllDay: false)
+        default: return nil
+        }
+        return AssistantProposal(title: title, change: new, minutes: minutes, priority: priority)
+    }
 }
 
 public enum AssistantError: Error, Equatable, Sendable {
@@ -93,14 +131,16 @@ public struct AssistantPlanner: Sendable {
         /// What was left out, and why.
         public var notes: [String] = []
         public var questions: [AssistantQuestion] = []
+        /// The proposals are the same change to different things, and only one of them is meant.
+        public var isChoice = false
         /// Something was asked that is neither a change nor one of these questions.
         public var hasOther = false
         /// Something is missing and was asked about. The next message may say it.
         public var pending: AssistantRequest?
     }
 
-    private let rows: [TaskRow]
-    private let events: [ScheduledWorkBlock]
+    private var rows: [TaskRow]
+    private var events: [ScheduledWorkBlock]
     private let projects: [Project]
     private let categories: [Domain.Category]
     private let parser: EntryParser
@@ -123,10 +163,18 @@ public struct AssistantPlanner: Sendable {
 
     public func plan(_ requests: [AssistantRequest], at now: Moment) -> Result {
         var result = Result()
-        for request in requests {
+        for request in requests.flatMap({ single($0) }) {
+            if let group = request.group {
+                do {
+                    result.proposals += try moved(group, request, now)
+                } catch let note as Note {
+                    result.notes.append(note.text)
+                } catch {}
+                continue
+            }
             let name = request.task.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: "\"“”")))
             guard request.kind != .other else { result.hasOther = true; continue }
-            if [.show, .overdue, .plan, .free, .find].contains(request.kind) {
+            if request.kind.isQuestion {
                 do {
                     let question = try question(for: request, now)
                     if !result.questions.contains(question) { result.questions.append(question) }
@@ -149,6 +197,10 @@ public struct AssistantPlanner: Sendable {
                     result.proposals.append(proposal)
                 }
             } catch let note as Note {
+                if requests.count == 1, let choices = choices(note.things, request, now) {
+                    (result.proposals, result.isChoice) = (choices, true)
+                    continue
+                }
                 result.notes.append(note.text)
                 if note.asksWhen { result.pending = request }
             } catch {}
@@ -161,14 +213,29 @@ public struct AssistantPlanner: Sendable {
     private struct Note: Error {
         let text: String
         var asksWhen = false
+        /// All that it could be.
+        var things: [Thing] = []
+    }
+
+    /// The change for each thing that could be meant, to choose from.
+    private func choices(_ things: [Thing], _ request: AssistantRequest, _ now: Moment) -> [AssistantProposal]? {
+        guard (2...4).contains(things.count) else { return nil }
+        var unused: [String] = []
+        let found = things.compactMap { thing -> AssistantProposal? in
+            var only = self
+            switch thing {
+            case .task(let row): (only.rows, only.events) = ([row], [])
+            case .event(let block): (only.rows, only.events) = ([], [block])
+            }
+            return try? only.proposal(for: request, thing.title, now, &unused)
+        }
+        return found.count == things.count ? found : nil
     }
 
     private func proposal(
         for request: AssistantRequest, _ name: String, _ now: Moment, _ notes: inout [String]
     ) throws -> AssistantProposal? {
         switch request.kind {
-        case .other, .show, .overdue, .plan, .free, .find:
-            return nil
         case .event:
             return try event(request, name, now, &notes)
         case .delete:
@@ -199,6 +266,9 @@ public struct AssistantPlanner: Sendable {
             try refusePast(when, now)
             return AssistantProposal(title: row.task.title, change: .move(row.id, when))
         case .remind:
+            if let words = Self.words(request.when), let repetition = AssistantRepetition(words), (try? match(name)) == nil {
+                return try repeating(repetition, request, name, now, &notes)
+            }
             // Nothing is called that yet: "remind me to call Mom at 5pm" is a new task.
             guard let thing = try match(name) else { return try new(request, name, now, &notes) }
             guard case .task(let row) = thing else { throw Note(text: "I cannot remind you of events yet, only of tasks.") }
@@ -211,10 +281,107 @@ public struct AssistantPlanner: Sendable {
                 throw Note(text: "“\(row.task.title)” has no time yet, so nothing can come before it. Say when to remind you, such as “at 5pm”.")
             }
             return AssistantProposal(title: row.task.title, change: .remind(row.id, reminder))
+        default:
+            return nil
         }
     }
 
+    /// "Finish Milk and Eggs" is two, unless something is called that.
+    private func single(_ request: AssistantRequest) -> [AssistantRequest] {
+        guard [.move, .finish, .delete].contains(request.kind), request.group == nil else { return [request] }
+        let names = request.task.replacingOccurrences(of: #"\s*(?:,\s*and\s|,|\sand\s|\s&\s)\s*"#, with: "\u{1F}", options: [.regularExpression, .caseInsensitive])
+            .split(separator: "\u{1F}").map(String.init)
+        func finds(_ name: String) -> Bool {
+            do { return try match(name, repeating: request.kind == .delete) != nil } catch { return true }
+        }
+        guard names.count > 1, !finds(request.task), names.allSatisfy(finds) else { return [request] }
+        return names.map { name in
+            var one = request
+            one.task = name
+            return one
+        }
+    }
+
+    public static let maximumMoved = 20
+
+    private func moved(_ group: AssistantRequest.Group, _ request: AssistantRequest, _ now: Moment) throws -> [AssistantProposal] {
+        let today = now.today
+        let name = switch group {
+        case .overdue: "overdue"
+        case .today: "planned for today"
+        case .tomorrow: "planned for tomorrow"
+        }
+        guard let words = Self.words(request.when) else { throw Note(text: "Where should I move the tasks that are \(name)? Say it with a day, such as “to Monday”.") }
+        let when = try time(words, now)
+        guard when.time == nil, when.meaning == .plannedDay else {
+            throw Note(text: "I can move many tasks to a day, but not all to the same time. Try “to Monday”.")
+        }
+        try refusePast(when, now)
+        let found = rows.filter { row in
+            guard row.task.schedule == nil else { return false }
+            let day = row.nextBlock.map { LocalDay(containing: $0.startDate, in: now.timeZone) } ?? row.task.plannedDay
+            guard day != when.day else { return false }
+            return switch group {
+            case .today: day == today
+            case .tomorrow: day == today.adding(days: 1)
+            case .overdue: (day.map { $0 < today } ?? false) || (day == nil && (row.task.deadline?.day(in: now.timeZone)).map { $0 < today } ?? false)
+            }
+        }
+        guard !found.isEmpty else { throw Note(text: group == .overdue ? "No task is overdue." : "There are no tasks \(name) to move.") }
+        guard found.count <= Self.maximumMoved else {
+            throw Note(text: "\(found.count) tasks are \(name). That is too many to move at once. Try “Plan my week”.")
+        }
+        return found.map { row in
+            // One with a time keeps it, on the other day.
+            let time = row.nextBlock.map { LocalDateTime($0.startDate, in: now.timeZone) }
+            let new = time.flatMap { TypedEntry.When(.scheduled, when.day, .init(hour: $0.hour, minute: $0.minute)) } ?? when
+            return AssistantProposal(title: row.task.title, change: .move(row.id, new))
+        }
+    }
+
+    // MARK: Repeating
+
+    private func repeating(
+        _ repetition: AssistantRepetition, _ request: AssistantRequest, _ name: String, _ now: Moment, _ notes: inout [String]
+    ) throws -> AssistantProposal {
+        var rule = repetition.rule, words = repetition.rest
+        if let end = AssistantReader.matches(#"\buntil (.+)$"#, words) {
+            rule.end = .onDay(try time(end[1], now).day)
+            words = words.replacingOccurrences(of: end[0], with: "")
+        }
+        words = AssistantReader.replace(#"\b(?:starting|beginning)(?: from| on)?\b"#, in: words, with: " ").trimmingCharacters(in: .whitespaces)
+        let isPartOfDay = AssistantReader.matches(#"^in the (?:morning|afternoon|evening|night)$"#, words)
+        let first = Self.isFiller(words) || isPartOfDay != nil ? nil : try time(words, now, base: request.base)
+        let clock = first?.time ?? request.base?.time ?? .init(hour: isPartOfDay.map { $0[0].hasSuffix("morning") ? 8 : $0[0].hasSuffix("afternoon") ? 14 : 19 } ?? 9, minute: 0)
+        let from = AssistantReader.matches(#"[a-z]{3,}|/"#, AssistantReader.replace(#"\b(?:in the (?:morning|afternoon|evening|night)|noon|from)\b"#, in: words, with: "")) == nil
+            ? now.today : max(first?.day ?? now.today, now.today)
+        func start(_ day: LocalDay) throws -> LocalDateTime { try LocalDateTime(day: day, hour: clock.hour, minute: clock.minute) }
+        var date = try start(repetition.firstDay(from: from))
+        if try date.date(in: now.timeZone) <= now.date { date = try start(repetition.firstDay(from: date.day.adding(days: 1))) }
+        if [.monthly, .quarterly, .yearly].contains(rule.frequency), rule.monthlyPosition == nil, rule.anchorDayOfMonth == nil {
+            rule.anchorDayOfMonth = date.day.day
+        }
+        if case .onDay(let last) = rule.end, last < date.day { throw Note(text: "That ends before it begins, so I left it out.") }
+        if request.kind == .event { notes.append("Events cannot repeat yet, so “\(name)” becomes a repeating task. It shows in the calendar the same way.") }
+        if request.kind == .remind || request.minutesBefore != nil || Self.words(request.remindAt) != nil {
+            notes.append("I cannot set a reminder for repeating tasks yet, so “\(name)” goes in without one.")
+        }
+        var minutes = request.minutes
+        if let until = Self.words(request.until) { minutes = AssistantWords.end(until, after: clock) }
+        let (project, category) = place(request.place, name, &notes)
+        return AssistantProposal(
+            title: name, change: .addRepeating(rule, start: date, projectID: project, categoryID: category),
+            minutes: minutes.flatMap { (1..<1440).contains($0) ? $0 : nil }, priority: request.priority
+        )
+    }
+
     private func new(_ request: AssistantRequest, _ name: String, _ now: Moment, _ notes: inout [String]) throws -> AssistantProposal {
+        if let words = Self.words(request.when), let repetition = AssistantRepetition(words) {
+            return try repeating(repetition, request, name, now, &notes)
+        }
+        if let same = rows.first(where: { Self.fold($0.task.title) == Self.fold(name) }) {
+            notes.append("You already have an open task called “\(same.task.title)”. This would be a second one.")
+        }
         // "Remind me to call Mom at 5pm": that time is the reminder's.
         let isOnlyReminder = request.kind == .remind && request.remindAt == nil && request.minutesBefore == nil
         var when = try isOnlyReminder ? nil : Self.words(request.when).map { try time($0, now, base: request.base) }
@@ -240,6 +407,7 @@ public struct AssistantPlanner: Sendable {
 
     private func event(_ request: AssistantRequest, _ name: String, _ now: Moment, _ notes: inout [String]) throws -> AssistantProposal {
         guard let words = Self.words(request.when) else { throw Note(text: "When is “\(name)”?", asksWhen: true) }
+        if let repetition = AssistantRepetition(words) { return try repeating(repetition, request, name, now, &notes) }
         let when = try time(words, now, base: request.base)
         let interval = try interval(when, request, now, usual: 3600)
         if request.minutesBefore != nil || Self.words(request.remindAt) != nil {
@@ -309,7 +477,27 @@ public struct AssistantPlanner: Sendable {
         if request.kind == .find {
             let name = Self.fold(request.task).joined(separator: " ")
             guard !name.isEmpty else { throw Note(text: "What should I look for?") }
-            return .find(name)
+            return .find(name, on: try Self.words(request.when).map { try period($0, now) })
+        }
+        switch request.kind {
+        case .next: return .next
+        case .about:
+            guard !request.task.isEmpty else { throw Note(text: "Which project or area do you mean?") }
+            return .about(request.task)
+        case .list:
+            var filter = request.filter ?? AssistantFilter()
+            filter.due = try filter.dueWords.map { try period($0, now) }
+            return .list(filter)
+        case .done:
+            let days = try period(Self.words(request.when) ?? "this week", now)
+            guard days.lowerBound <= now.today else { throw Note(text: "That is still to come, so nothing is done yet.") }
+            return .done(days.lowerBound...min(days.upperBound, now.today))
+        case .summary: return .summary(try period(Self.words(request.when) ?? "today", now))
+        case .conflicts:
+            let days = try period(Self.words(request.when) ?? "this week", now)
+            guard days.upperBound >= now.today else { throw Note(text: "I only look for conflicts from today on.") }
+            return .conflicts(max(days.lowerBound, now.today)...days.upperBound)
+        default: break
         }
         let today = now.today, isPlan = request.kind == .plan
         let days: ClosedRange<LocalDay>
@@ -329,6 +517,29 @@ public struct AssistantPlanner: Sendable {
         }
         if request.kind == .free { return .free(days, minutes: request.minutes ?? 30) }
         return isPlan ? .plan(days) : .show(days)
+    }
+
+    /// Whole weeks and months, the past ones too.
+    private func period(_ words: String, _ now: Moment) throws -> ClosedRange<LocalDay> {
+        let today = now.today
+        let week = today.adding(days: -((today.weekday.rawValue - firstWeekday.rawValue + 7) % 7))
+        let month = today.adding(days: 1 - today.day)
+        func whole(_ first: LocalDay) -> ClosedRange<LocalDay> { first...first.adding(days: LocalDay.daysInMonth(first.month, year: first.year) - 1) }
+        switch words.lowercased() {
+        case "today", "day", "my day", "the day", "this day": return today...today
+        case "yesterday", "last day": return today.adding(days: -1)...today.adding(days: -1)
+        case "week", "my week", "this week", "the week": return week...week.adding(days: 6)
+        case "last week": return week.adding(days: -7)...week.adding(days: -1)
+        case "next week": return week.adding(days: 7)...week.adding(days: 13)
+        case "month", "my month", "this month", "the month": return whole(month)
+        case "last month":
+            let last = month.adding(days: -1)
+            return last.adding(days: 1 - last.day)...last
+        case "next month": return whole(month.adding(days: LocalDay.daysInMonth(month.month, year: month.year)))
+        default:
+            let day = try time(words, now).day
+            return day...day
+        }
     }
 
     // MARK: When
@@ -354,7 +565,7 @@ public struct AssistantPlanner: Sendable {
             return TypedEntry.When(.scheduled, local.day, .init(hour: local.hour, minute: local.minute))!
         }
         if words.range(of: #"\b(every|each|daily|weekly|monthly|yearly)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
-            throw Note(text: "I cannot set up repeating things yet. Use the + button and choose Repeat.")
+            throw Note(text: "I can only make something new repeat. For a task that you have already, hold it and choose Repeat.")
         }
         let entry = parser.parse(AssistantWords.plain(words), from: .init(day: day), at: now)
         let found = entry.parts.compactMap { part in if case .when(let when) = part.value { when } else { nil } }
@@ -441,7 +652,7 @@ public struct AssistantPlanner: Sendable {
             let titles = Set(matches.map(\.title)).sorted().prefix(3).map { "“\($0)”" }
             throw Note(text: titles.count == 1
                 ? "\(matches.count) things are called \(titles[0]). Change the one you mean in its list."
-                : "Which one do you mean: \(titles.joined(separator: ", "))?")
+                : "Which one do you mean: \(titles.joined(separator: ", "))?", things: matches)
         }
         if !repeating, case .task(let row) = thing, row.task.schedule != nil {
             throw Note(text: "“\(row.task.title)” repeats. Change it on its day in Calendar, so the other days stay as they are.")
@@ -514,6 +725,15 @@ extension PlanningActions {
 
         case .delete(let id):
             return try await trash([id], keepDays: keepDays, at: now)
+
+        case .addRepeating(let rule, let start, let projectID, let categoryID):
+            var task = try TaskItem(
+                title: proposal.title, categoryID: categoryID, projectID: projectID, createdAt: now.date, updatedAt: now.date
+            )
+            task.estimatedDuration = proposal.minutes.map { TimeInterval($0 * 60) }
+            if let priority = proposal.priority { task.priority = priority }
+            try task.startRepeating(rule, start: start, at: now.date)
+            return try await apply("taskCreated", [.create(try await placed(task))], now, by: .aiApproved)
 
         case .add(let when, let projectID, let categoryID, let reminder):
             var task = try TaskItem(

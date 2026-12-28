@@ -9,9 +9,15 @@ struct AskAnswer {
         let id: String
         let title: String
         /// The time of day, or since when it is overdue.
-        let detail: String?
+        var detail: String?
         let symbol: String
         var isDone = false
+        /// What a tap opens.
+        var target: Target?
+    }
+
+    enum Target: Equatable {
+        case task(UUID), day(LocalDay)
     }
 
     struct Section: Identifiable {
@@ -35,49 +41,420 @@ extension AppModel {
         case .overdue: showOverdue()
         case .plan(let days): plan(days)
         case .free(let days, let minutes): free(days, minutes)
-        case .find(let words): find(words)
+        case .find(let words, let days): find(words, days)
+        case .summary(let days): summary(days)
+        case .done(let days): done(days)
+        case .conflicts(let days): conflicts(days)
+        case .next: next()
+        case .about(let name): about(name)
+        case .list(let filter): list(filter)
         }
     }
 
-    // MARK: One thing
+    // MARK: Finding
 
-    private func find(_ words: String) -> AskAnswer {
-        var lines: [(day: LocalDay?, line: AskAnswer.Line)] = []
-        func isFound(_ title: String) -> Bool { AssistantQuestion.isFound(words, in: title) }
+    /// Titles first, then notes and tags. What is open or coming up comes before what is over.
+    private func find(_ words: String, _ days: ClosedRange<LocalDay>?) -> AskAnswer {
+        struct Hit {
+            let day: LocalDay?
+            let line: AskAnswer.Line
+            var isOver = false
+            var isInNotes = false
+        }
+        var hits: [Hit] = []
+        func isFound(_ text: String) -> Bool { AssistantQuestion.isFound(words, in: text) }
         func text(_ start: Date, _ isAllDay: Bool) -> String {
             isAllDay ? LocalDay(containing: start, in: .current).shortText
                 : start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
         }
-        for row in openTasks where isFound(row.task.title) {
+        for row in allTasks {
+            let isTitle = isFound(row.task.title)
+            guard isTitle || isFound(([row.task.notes] + row.task.tags).joined(separator: " ")) else { continue }
+            if row.task.isCompleted {
+                let day = row.task.completedAt.map { LocalDay(containing: $0, in: .current) }
+                hits.append(Hit(
+                    day: day, line: .init(
+                        id: "task-\(row.id)", title: row.task.title, detail: day.map { "Done \($0.shortText)" } ?? "Done",
+                        symbol: "circle", isDone: true, target: .task(row.id)
+                    ), isOver: true, isInNotes: !isTitle
+                ))
+                continue
+            }
             let start = row.nextBlock?.startDate
-            lines.append((
-                start.map { LocalDay(containing: $0, in: .current) } ?? row.task.plannedDay ?? row.task.deadline?.day,
-                .init(
-                    id: "task-\(row.id)", title: row.task.title,
-                    detail: start.map { text($0, false) } ?? row.task.plannedDay?.shortText
-                        ?? row.task.deadline.map { "Due \($0.day.shortText)" } ?? "No day",
-                    symbol: "circle"
+            hits.append(Hit(
+                day: start.map { LocalDay(containing: $0, in: .current) } ?? row.task.plannedDay ?? row.task.deadline?.day,
+                line: .init(
+                    id: "task-\(row.id)", title: row.task.title, detail: start.map { text($0, false) } ?? when(row.task),
+                    symbol: row.task.schedule == nil ? "circle" : "repeat", target: .task(row.id)
+                ), isInNotes: !isTitle
+            ))
+        }
+        for task in archivedTasks where isFound(task.title) {
+            let day = task.completedAt.map { LocalDay(containing: $0, in: .current) }
+            hits.append(Hit(
+                day: day, line: .init(
+                    id: "archive-\(task.id)", title: task.title, detail: day.map { "Done \($0.shortText)" } ?? "In the Archive",
+                    symbol: "archivebox", isDone: task.isCompleted
+                ), isOver: true
+            ))
+        }
+        for block in workBlocks where block.taskID == nil && isFound(block.title) {
+            let day = LocalDay(containing: block.startDate, in: .current)
+            hits.append(Hit(
+                day: day, line: .init(
+                    id: "block-\(block.id)", title: block.title, detail: text(block.startDate, block.isAllDaySpan), symbol: "calendar", target: .day(day)
+                ), isOver: block.endDate <= now.date
+            ))
+        }
+        var seen: Set<String> = []
+        for event in appleEvents.sorted(by: { $0.start < $1.start }) where isFound(event.title + " " + (event.location ?? "")) && seen.insert(event.id).inserted {
+            let day = LocalDay(containing: event.start, in: .current)
+            hits.append(Hit(
+                day: day, line: .init(id: "apple-\(event.id)", title: event.title, detail: text(event.start, event.isAllDay), symbol: "calendar", target: .day(day)),
+                isOver: event.end <= now.date
+            ))
+        }
+        for routine in routines where isFound(routine.title) {
+            let next = occurrenceRows.first { $0.owner == routine.recordID && !$0.isCompleted && !$0.isPaused && $0.effectiveDate >= now.date }
+            let day = next.map { LocalDay(containing: $0.effectiveDate, in: .current) }
+            hits.append(Hit(
+                day: day, line: .init(
+                    id: "routine-\(routine.id)", title: routine.title, detail: next.map { "Next \(text($0.effectiveDate, false))" } ?? "Routine",
+                    symbol: "repeat", target: day.map { .day($0) }
                 )
             ))
         }
-        for block in workBlocks where block.taskID == nil && block.endDate > now.date && isFound(block.title) {
-            lines.append((
-                LocalDay(containing: block.startDate, in: .current),
-                .init(id: "block-\(block.id)", title: block.title, detail: text(block.startDate, block.isAllDaySpan), symbol: "calendar")
-            ))
+        for project in projects where isFound(project.title) {
+            hits.append(Hit(day: nil, line: .init(
+                id: "project-\(project.id)", title: project.title, detail: "Project, \(percent(progress(of: project)))", symbol: "folder"
+            )))
         }
-        for day in all(todayDay...todayDay.adding(days: 60)) {
-            for event in appleEvents(on: day) where isFound(event.title) && !lines.contains(where: { $0.line.id == "apple-\(event.id)" }) {
-                lines.append((day, .init(id: "apple-\(event.id)", title: event.title, detail: text(event.start, event.isAllDay), symbol: "calendar")))
-            }
+        if let days { hits = hits.filter { $0.day.map(days.contains) ?? false } }
+        let place = days.map { " " + span($0) } ?? ""
+        // "Dentist appointment" may just be called "Dentist".
+        let short = words.split(separator: " ").filter { !["appointment", "appointments", "meeting", "meetings"].contains($0) }.joined(separator: " ")
+        if hits.isEmpty, !short.isEmpty, short != words { return find(short, days) }
+        guard !hits.isEmpty else { return AskAnswer(text: "I found nothing called “\(words)”\(place).") }
+        /// What is over: the latest first.
+        let open = hits.filter { !$0.isOver }.sorted {
+            $0.isInNotes != $1.isInNotes ? !$0.isInNotes : ($0.day?.daysSinceEpoch ?? .max) < ($1.day?.daysSinceEpoch ?? .max)
         }
-        guard !lines.isEmpty else { return AskAnswer(text: "I found nothing open or coming up called “\(words)”.") }
-        let sorted = lines.sorted { ($0.day?.daysSinceEpoch ?? .max) < ($1.day?.daysSinceEpoch ?? .max) }.map(\.line)
+        let over = hits.filter(\.isOver).sorted { ($0.day?.daysSinceEpoch ?? 0) > ($1.day?.daysSinceEpoch ?? 0) }
         return AskAnswer(
-            text: sorted.count == 1 ? "Here it is:" : "I found \(sorted.count):",
-            sections: [.init(id: "found", title: nil, lines: Array(sorted.prefix(12)), more: max(0, sorted.count - 12))]
+            text: hits.count == 1 ? "Here it is:" : "I found \(hits.count)\(place):",
+            sections: [
+                section("found", over.isEmpty ? nil : "Open and coming up", open.map(\.line), 12),
+                section("over", "Done and past", over.map(\.line), 8)
+            ].compactMap { $0 }
         )
     }
+
+    // MARK: Lists
+
+    private func list(_ filter: AssistantFilter) -> AskAnswer {
+        var rows = openTasks
+        var kind: [String] = []
+        if let priority = filter.priority {
+            // "Important" means high or more.
+            rows = rows.filter { priority == .high ? $0.task.priority >= .high : $0.task.priority == priority }
+            kind.append("with \(priority) priority" + (priority == .high ? " or more" : ""))
+        }
+        if let place = filter.place {
+            rows = rows.filter { self.place(of: $0.task, is: place) }
+            kind.append("in “\(place)”")
+        }
+        if let tag = filter.tag {
+            let wanted = TaskItem.normalizedTag(tag) ?? tag
+            rows = rows.filter { $0.task.tags.contains(wanted) }
+            kind.append("tagged “\(tag)”")
+        }
+        if filter.isWithoutDay {
+            rows = rows.filter { $0.nextBlock == nil && $0.task.plannedDay == nil && $0.task.deadline == nil && $0.task.schedule == nil }
+            kind.append("without a day")
+        }
+        if filter.isWaiting {
+            rows = rows.filter { !$0.waitingFor.isEmpty }
+            kind.append("waiting for another task")
+        }
+        if let due = filter.due {
+            rows = rows.filter { $0.task.deadline.map { due.contains($0.day) } ?? false }
+            kind.append("due \(span(due))")
+        }
+        let name = kind.isEmpty ? "" : " " + kind.joined(separator: " ")
+        guard !rows.isEmpty else { return AskAnswer(text: "You have no open tasks\(name).") }
+        let order = Dictionary(uniqueKeysWithValues: AssistantNext.order(rows, at: now).enumerated().map { ($1.row.id, $0) })
+        let sorted = rows.enumerated().sorted { one, other in
+            let ranks = (order[one.element.id] ?? .max, order[other.element.id] ?? .max)
+            return ranks.0 != ranks.1 ? ranks.0 < ranks.1 : one.offset < other.offset
+        }.map(\.element)
+        let lines = sorted.map { row in
+            filter.isWaiting ? taskLine(row, "For “\(row.waitingFor[0].title)”") : taskLine(row)
+        }
+        return AskAnswer(
+            text: rows.count == 1 ? "You have one open task\(name):" : "You have \(rows.count) open tasks\(name):",
+            sections: [section("list", nil, lines, 20)].compactMap { $0 }
+        )
+    }
+
+    private func place(of task: TaskItem, is name: String) -> Bool {
+        let own = project(task.projectID)
+        return own?.title == name || (category(task.categoryID) ?? category(own?.categoryID))?.name == name
+    }
+
+    // MARK: What to do now
+
+    private func next() -> AskAnswer {
+        let ranked = AssistantNext.order(openTasks, at: now)
+        let agenda = assistantAgenda
+        var sentences: [String] = []
+        let current = agenda.overlaps(DateInterval(start: now.date, duration: 1)).first
+        if let current { sentences.append("“\(current.title)” is on until \(clock(current.interval.end)).") }
+        if let coming = agenda.items.first(where: { $0.interval.start > now.date }), LocalDay(containing: coming.interval.start, in: .current) == todayDay {
+            let left = coming.interval.start.timeIntervalSince(now.date)
+            sentences.append(current == nil && left >= 60
+                ? "You have \(durationText(left)) until “\(coming.title)” at \(clock(coming.interval.start))."
+                : "Next is “\(coming.title)” at \(clock(coming.interval.start)).")
+        }
+        guard let first = ranked.first else {
+            sentences.append("No open task is ready to start.")
+            return AskAnswer(text: sentences.joined(separator: " "))
+        }
+        sentences.append("I would \(first.reason == .now ? "go on" : "start") with “\(first.row.task.title)”: \(reason(first.reason, first.row.task)).")
+        return AskAnswer(text: sentences.joined(separator: " "), sections: [
+            section("next", ranked.count > 1 ? "After that" : nil, ranked.dropFirst().prefix(4).map { row, reason in
+                taskLine(row, self.reason(reason, row.task, isShort: true))
+            }, 4)
+        ].compactMap { $0 })
+    }
+
+    private func reason(_ reason: AssistantNext.Reason, _ task: TaskItem, isShort: Bool = false) -> String {
+        let text = switch reason {
+        case .now: "it is planned for now"
+        case .overdue: "it is overdue" + (task.deadline.map { " since \($0.day.shortText)" } ?? "")
+        case .dueToday: "it is due today"
+        case .wasPlanned(let day): "it was planned for \(day.shortText)"
+        case .plannedToday: "it is planned for today"
+        case .due(let day): "it is due \(name(day, inSentence: true))"
+        case .important: "it has \(task.priority) priority"
+        case .open: "it has no day yet"
+        }
+        guard isShort else { return text }
+        let short = text.replacingOccurrences(of: "^it (is|was|has) ", with: "", options: .regularExpression)
+        return short.prefix(1).uppercased() + short.dropFirst()
+    }
+
+    // MARK: Conflicts
+
+    private func conflicts(_ days: ClosedRange<LocalDay>) -> AskAnswer {
+        let found = conflictLines(days)
+        let place = span(days)
+        guard !found.isEmpty else { return AskAnswer(text: "Nothing overlaps \(place).") }
+        return AskAnswer(
+            text: found.count == 1 ? "Two things are at the same time \(place):" : "\(found.count) overlaps \(place):",
+            sections: [section("conflicts", nil, found, 12)].compactMap { $0 }
+        )
+    }
+
+    private func conflictLines(_ days: ClosedRange<LocalDay>) -> [AskAnswer.Line] {
+        let from = max(days.lowerBound.start(in: .current), now.date), to = days.upperBound.adding(days: 1).start(in: .current)
+        guard from < to else { return [] }
+        return assistantAgenda.conflicts(in: DateInterval(start: from, end: to)).enumerated().map { index, pair in
+            let start = max(pair.0.interval.start, pair.1.interval.start), day = LocalDay(containing: start, in: .current)
+            let time = days.lowerBound == days.upperBound ? clock(start) : start.formatted(.dateTime.weekday(.abbreviated).day().hour().minute())
+            return .init(
+                id: "conflict-\(index)", title: "\(pair.0.title) and \(pair.1.title)", detail: time,
+                symbol: "exclamationmark.triangle", target: .day(day)
+            )
+        }
+    }
+
+    // MARK: Looking back and ahead
+
+    private struct Finished {
+        let line: AskAnswer.Line
+        let day: LocalDay
+        let place: String?
+    }
+
+    /// The latest first.
+    private func finished(_ days: ClosedRange<LocalDay>) -> [Finished] {
+        var found: [(date: Date, item: Finished)] = []
+        for task in allTasks.map(\.task) + archivedTasks where task.isCompleted {
+            guard let date = task.completedAt else { continue }
+            let day = LocalDay(containing: date, in: .current)
+            guard days.contains(day) else { continue }
+            let place = category(task.categoryID ?? project(task.projectID)?.categoryID)?.name
+            let target: AskAnswer.Target? = taskRow(task.id) == nil ? nil : .task(task.id)
+            found.append((date, Finished(
+                line: .init(id: "done-\(task.id)", title: task.title, detail: length(days) == 1 ? clock(date) : day.shortText, symbol: "circle", isDone: true, target: target),
+                day: day, place: place
+            )))
+        }
+        for row in occurrenceRows where row.isCompleted {
+            let day = LocalDay(containing: row.effectiveDate, in: .current)
+            guard days.contains(day) else { continue }
+            let owner = row.owner.kind == .task ? taskRow(row.owner.id)?.task : nil
+            found.append((row.effectiveDate, Finished(
+                line: .init(id: "done-\(row.id)", title: row.title, detail: length(days) == 1 ? nil : day.shortText, symbol: "repeat", isDone: true, target: .day(day)),
+                day: day, place: category(owner?.categoryID ?? project(owner?.projectID)?.categoryID)?.name
+            )))
+        }
+        return found.sorted { $0.date > $1.date }.map(\.item)
+    }
+
+    /// "Work 4, Personal 2".
+    private func places(_ items: [Finished]) -> String? {
+        let counts = Dictionary(grouping: items.compactMap(\.place)) { $0 }.map { ($0.key, $0.value.count) }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
+        return counts.count < 2 ? nil : counts.prefix(3).map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+    }
+
+    private func finishedText(_ items: [Finished], _ days: ClosedRange<LocalDay>, _ place: String) -> String {
+        guard !items.isEmpty else { return "You finished nothing \(place)." }
+        var text = "You finished \(items.count == 1 ? "one thing" : "\(items.count) things") \(place)"
+        if let places = places(items) { text += " (\(places))" }
+        text += "."
+        // A whole week that is over can be compared with the one before it.
+        if length(days) == 7, days.upperBound < todayDay {
+            let before = finished(days.lowerBound.adding(days: -7)...days.lowerBound.adding(days: -1)).count
+            if before != items.count { text += " That is \(abs(items.count - before)) \(items.count > before ? "more" : "fewer") than the week before." }
+        }
+        return text
+    }
+
+    private func done(_ days: ClosedRange<LocalDay>) -> AskAnswer {
+        let items = finished(days)
+        return AskAnswer(
+            text: finishedText(items, days, span(days, isPast: true)),
+            sections: [section("done", nil, items.map(\.line), 20)].compactMap { $0 }
+        )
+    }
+
+    private func summary(_ days: ClosedRange<LocalDay>) -> AskAnswer {
+        var paragraphs: [String] = [], sections: [AskAnswer.Section?] = []
+        let isOneDay = length(days) == 1
+        if days.lowerBound <= todayDay {
+            let past = days.lowerBound...min(days.upperBound, todayDay)
+            let items = finished(past)
+            paragraphs.append(finishedText(items, days, span(days, isPast: days.upperBound < todayDay) + (days.upperBound >= todayDay ? " so far" : "")))
+            sections.append(section("done", "Done", items.map(\.line), 6))
+        }
+        if days.upperBound >= todayDay {
+            let ahead = max(days.lowerBound, todayDay)...days.upperBound
+            var open: [(day: LocalDay, item: DayItem)] = []
+            for day in all(ahead) {
+                for item in dayItems(on: day) where !item.isCompleted {
+                    if case .occurrence(let row) = item, row.isPaused { continue }
+                    open.append((day, item))
+                }
+            }
+            let place = isOneDay ? "" : days.lowerBound > todayDay ? " \(span(days))" : " until \(name(days.upperBound, inSentence: true).replacingOccurrences(of: "on ", with: ""))"
+            var sentences = [open.isEmpty ? "Nothing \(isOneDay && ahead.lowerBound == todayDay ? "is left" : "is planned")\(place)."
+                : "\(things(open.count)) \(open.count == 1 ? "is" : "are") still ahead\(place)."]
+            let range = DateInterval(start: max(ahead.lowerBound.start(in: .current), now.date), end: ahead.upperBound.adding(days: 1).start(in: .current))
+            let booked = assistantAgenda.items.compactMap { $0.interval.intersection(with: range) }.filter { $0.duration > 0 }
+            let hours = merged(booked).reduce(0) { $0 + $1.duration }
+            if hours >= 60 { sentences.append("\(durationText(hours)) \(hours == 3600 ? "is" : "are") booked.") }
+            if !isOneDay {
+                let counts = Dictionary(grouping: open) { $0.day }.mapValues(\.count)
+                if let busiest = counts.max(by: { ($0.value, -$0.key.daysSinceEpoch) < ($1.value, -$1.key.daysSinceEpoch) }), busiest.value > 2 {
+                    sentences.append("The busiest day is \(name(busiest.key, inSentence: true).replacingOccurrences(of: "on ", with: "")), with \(busiest.value).")
+                }
+            }
+            let overdue = today?.overdue.count ?? 0
+            if overdue > 0, days.contains(todayDay) { sentences.append("\(tasks(overdue)) overdue.") }
+            paragraphs.append(sentences.joined(separator: " "))
+
+            let overlaps = conflictLines(ahead)
+            sections.append(section("conflicts", "At the same time", overlaps, 4))
+            let next = AssistantNext.order(openTasks, at: now).filter { row, reason in
+                switch reason {
+                case .open: false
+                case .due(let day): days.contains(day)
+                case .important: true
+                default: days.contains(todayDay)
+                }
+            }
+            sections.append(section("important", "Most important", next.map { taskLine($0.row, reason($0.reason, $0.row.task, isShort: true)) }, 3))
+            let coming = open.map { day, item in
+                var line = line(item, on: day)
+                if !isOneDay { line.detail = [day.shortText, line.detail].compactMap { $0 }.joined(separator: ", ") }
+                // The same thing can be on several days.
+                return AskAnswer.Line(id: "\(day.daysSinceEpoch)-\(line.id)", title: line.title, detail: line.detail, symbol: line.symbol, target: line.target ?? .day(day))
+            }
+            sections.append(section("coming", "Coming up", coming, isOneDay ? 10 : 8))
+        }
+        return AskAnswer(text: paragraphs.joined(separator: "\n\n"), sections: sections.compactMap { $0 })
+    }
+
+    /// Time that is booked twice counts once.
+    private func merged(_ intervals: [DateInterval]) -> [DateInterval] {
+        var result: [DateInterval] = []
+        for interval in intervals.sorted(by: { $0.start < $1.start }) {
+            if let last = result.last, interval.start <= last.end {
+                result[result.count - 1] = DateInterval(start: last.start, end: max(last.end, interval.end))
+            } else {
+                result.append(interval)
+            }
+        }
+        return result
+    }
+
+    // MARK: A project or an area
+
+    private func about(_ name: String) -> AskAnswer {
+        let project = projects.first { $0.title == name }
+        guard project != nil || categories.contains(where: { $0.name == name }) else {
+            return AskAnswer(text: "There is no project or area called “\(name)”.")
+        }
+        let rows = allTasks.filter { row in project.map { row.task.projectID == $0.id } ?? place(of: row.task, is: name) }
+        let open = openTasks.filter { row in rows.contains { $0.id == row.id } }
+        let isFinished = rows.count - open.count
+        var sentences: [String] = []
+        if let project {
+            sentences.append("“\(name)” is \(percent(progress(of: project))) done.")
+        }
+        sentences.append(rows.isEmpty ? "There are no tasks in \(project == nil ? "“\(name)”" : "it") yet."
+            : "\(isFinished) of \(rows.count) \(rows.count == 1 ? "task" : "tasks")\(project == nil ? " in “\(name)”" : "") \(isFinished == 1 || rows.count == 1 ? "is" : "are") finished.")
+        let late = open.filter { ($0.task.deadline.map { $0.day < todayDay } ?? false) }.count
+        if late > 0 { sentences.append("\(tasks(late)) past the deadline.") }
+        let waiting = open.count { !$0.waitingFor.isEmpty }
+        if waiting > 0 { sentences.append("\(waiting) \(waiting == 1 ? "waits" : "wait") for another task.") }
+        if let next = open.compactMap({ row in row.task.deadline.map { (row.task.title, $0.day) } }).filter({ $0.1 >= todayDay }).min(by: { $0.1 < $1.1 }) {
+            sentences.append("The next deadline is “\(next.0)”, \(self.name(next.1, inSentence: true)).")
+        }
+        let week = todayDay.adding(days: -6)...todayDay
+        let recent = rows.filter { row in row.task.completedAt.map { week.contains(LocalDay(containing: $0, in: .current)) } ?? false }.count
+        if recent > 0 { sentences.append("You finished \(recent) in the last 7 days.") }
+        let order = AssistantNext.order(open, at: now).map(\.row)
+        let rest = open.filter { row in !order.contains { $0.id == row.id } }
+        return AskAnswer(text: sentences.joined(separator: " "), sections: [
+            section("open", "Open", (order + rest).map { taskLine($0) }, 10)
+        ].compactMap { $0 })
+    }
+
+    // MARK: Parts of an answer
+
+    private func section(_ id: String, _ title: String?, _ lines: [AskAnswer.Line], _ limit: Int) -> AskAnswer.Section? {
+        lines.isEmpty ? nil : .init(id: id, title: title, lines: Array(lines.prefix(limit)), more: max(0, lines.count - limit))
+    }
+
+    private func taskLine(_ row: TaskRow, _ detail: String? = nil) -> AskAnswer.Line {
+        let time = row.nextBlock.map { $0.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) }
+        return .init(
+            id: "task-\(row.id)", title: row.task.title, detail: detail ?? time ?? when(row.task),
+            symbol: row.task.schedule == nil ? "circle" : "repeat", target: .task(row.id)
+        )
+    }
+
+    private func when(_ task: TaskItem) -> String {
+        if let deadline = task.deadline { return "Due \(deadline.day.shortText)" }
+        if task.schedule != nil { return "Repeats" }
+        return task.plannedDay?.shortText ?? "No day"
+    }
+
+    private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+    private func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
     // MARK: Free time
 
@@ -149,11 +526,11 @@ extension AppModel {
             if let deadline = row.task.deadline, deadline.day == day {
                 if case .moment(let date) = deadline.due { detail = "Due \(time(date))" } else { detail = "Due" }
             }
-            return .init(id: item.id, title: row.task.title, detail: detail, symbol: "circle", isDone: item.isCompleted)
+            return .init(id: item.id, title: row.task.title, detail: detail, symbol: "circle", isDone: item.isCompleted, target: .task(row.id))
         case .timedTask(let row, let block):
             return .init(
                 id: item.id, title: row.task.title, detail: block.isAllDaySpan ? "All day" : time(block.startDate),
-                symbol: "circle", isDone: item.isCompleted
+                symbol: "circle", isDone: item.isCompleted, target: .task(row.id)
             )
         case .block(let block):
             return .init(id: item.id, title: block.title, detail: block.isAllDaySpan ? "All day" : time(block.startDate), symbol: "calendar")
@@ -180,7 +557,7 @@ extension AppModel {
             case .task(let row):
                 AskAnswer.Line(
                     id: "task-\(row.id)", title: row.task.title,
-                    detail: row.task.deadline.map { "Due \($0.day.shortText)" } ?? row.task.plannedDay?.shortText, symbol: "circle"
+                    detail: row.task.deadline.map { "Due \($0.day.shortText)" } ?? row.task.plannedDay?.shortText, symbol: "circle", target: .task(row.id)
                 )
             case .occurrence(let row):
                 AskAnswer.Line(
@@ -190,7 +567,7 @@ extension AppModel {
             }
         }
         return AskAnswer(
-            text: "\(tasks(overdue.count)) overdue. Say “Plan my week” and I will look for a time.",
+            text: "\(tasks(overdue.count)) overdue. Say “Plan my week” and I will look for a time, or “Move all overdue tasks to tomorrow”.",
             sections: [.init(id: "overdue", title: nil, lines: Array(lines.prefix(20)), more: max(0, lines.count - 20))]
         )
     }
@@ -225,6 +602,12 @@ extension AppModel {
         return AskAnswer(text: lines.joined(separator: "\n\n"), proposals: result.proposals)
     }
 
+    /// Nothing of the usual length fits any more. Today is left out, because it is always filling up.
+    func isWorkingDayFull(_ day: LocalDay) -> Bool {
+        guard day > todayDay, workingHours.contains(where: { $0.weekday == day.weekday && $0.isWorkingDay }) else { return false }
+        return (try? schedule(around: day...day, duration: assistantDuration).free(on: day, at: now).isEmpty) ?? false
+    }
+
     private func schedule(around days: ClosedRange<LocalDay>, duration: TimeInterval) -> AssistantSchedule {
         let around = all(days.lowerBound.adding(days: -1)...days.upperBound.adding(days: 1))
         var busy: [DateInterval] = []
@@ -256,6 +639,20 @@ extension AppModel {
 
     private func period(_ days: ClosedRange<LocalDay>) -> String {
         days.lowerBound == todayDay ? "in the next 7 days" : "next week"
+    }
+
+    private func length(_ days: ClosedRange<LocalDay>) -> Int {
+        days.upperBound.daysSinceEpoch - days.lowerBound.daysSinceEpoch + 1
+    }
+
+    /// "today", "this week", "in June", as the user would say it.
+    private func span(_ days: ClosedRange<LocalDay>, isPast: Bool = false) -> String {
+        if length(days) == 1 {
+            return days.lowerBound == todayDay.adding(days: -1) ? "yesterday" : name(days.lowerBound, inSentence: true)
+        }
+        if length(days) > 7 { return "in " + days.lowerBound.start(in: .current).formatted(.dateTime.month(.wide)) }
+        if days.contains(todayDay) { return "this week" }
+        return days.upperBound < todayDay ? "last week" : "next week"
     }
 
     private func things(_ count: Int) -> String { count == 1 ? "One thing" : "\(count) things" }

@@ -298,7 +298,7 @@ extension PlanningRepository {
     }
 }
 
-private extension Deadline {
+extension Deadline {
     func day(in timeZone: TimeZone) -> LocalDay {
         switch due {
         case .moment(let date): LocalDay(containing: date, in: timeZone)

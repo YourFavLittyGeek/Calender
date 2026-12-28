@@ -999,7 +999,98 @@ final class AppModel {
         )
     }
 
-    func assistantCard(_ proposal: AssistantProposal) -> AskSession.Card {
+    /// Everything that takes time, with what is done or paused left out.
+    var assistantAgenda: AssistantAgenda {
+        let day = todayDay.start(in: .current)
+        let window = DateInterval(start: day, end: todayDay.adding(days: 400).start(in: .current))
+        let open = workBlocks.filter { block in
+            guard !block.isAllDaySpan else { return false }
+            return block.taskID.map { taskRow($0)?.task.isCompleted == false } ?? true
+        }
+        let own = (try? PlanningCoordinator().evaluateConflicts(for: window, events: events, workBlocks: open)) ?? []
+        var items = own.map { AssistantAgenda.Item(id: "\($0.sourceID)", title: $0.title, interval: $0.interval) }
+        // A repeating task without a length only marks its day.
+        items += occurrenceRows.filter { !$0.isCompleted && !$0.isPaused && $0.effectiveDate >= day }.compactMap { row in
+            guard let length = row.estimatedDuration ?? (row.owner.kind == .routine ? assistantDuration : nil), length > 0 else { return nil }
+            return .init(id: row.id, title: row.title, interval: DateInterval(start: row.effectiveDate, duration: length))
+        }
+        items += appleEvents.filter { !$0.isAllDay && $0.end > max($0.start, day) }.map {
+            .init(id: "apple-\($0.id)", title: $0.title, interval: DateInterval(start: $0.start, end: $0.end))
+        }
+        return AssistantAgenda(items)
+    }
+
+    /// The cards of one answer. Each is checked against the calendar and against the cards before it.
+    func assistantCards(_ proposals: [AssistantProposal]) -> [AskSession.Card] {
+        var agenda = assistantAgenda
+        return proposals.map { assistantCard($0, &agenda) }
+    }
+
+    /// When it would be, and what it moves. Nil if it takes no time of the day.
+    private func assistantTime(_ proposal: AssistantProposal) -> (interval: DateInterval, moving: String?)? {
+        func start(_ when: TypedEntry.When) -> Date? {
+            guard when.meaning == .scheduled, let time = when.time else { return nil }
+            return try? LocalDateTime(day: when.day, hour: time.hour, minute: time.minute).date(in: .current)
+        }
+        switch proposal.change {
+        case .add(let when?, _, _, _):
+            let length = proposal.minutes.map { TimeInterval($0 * 60) } ?? assistantDuration
+            return start(when).map { (DateInterval(start: $0, duration: length), nil) }
+        case .move(let id, let when):
+            let own = taskRow(id)?.nextBlock
+            let length = own?.duration ?? taskRow(id)?.task.estimatedDuration ?? assistantDuration
+            return start(when).map { (DateInterval(start: $0, duration: max(60, length)), own?.id.uuidString) }
+        case .event(let interval, false, _): return (interval, nil)
+        case .moveEvent(let id, let interval, false): return (interval, id.uuidString)
+        case .addRepeating(_, let start, _, _):
+            guard let date = try? start.date(in: .current), let minutes = proposal.minutes else { return nil }
+            return (DateInterval(start: date, duration: TimeInterval(minutes * 60)), nil)
+        default: return nil
+        }
+    }
+
+    /// What to know before approving it, and better times if there are any.
+    private func assistantWarning(_ proposal: AssistantProposal, _ agenda: inout AssistantAgenda) -> (text: String?, times: [Date]) {
+        var lines: [String] = [], times: [Date] = []
+        if let (interval, moving) = assistantTime(proposal) {
+            if AppSettings.conflictWarnings {
+                let found = agenda.overlaps(interval, besides: moving)
+                if let first = found.first {
+                    let rest = found.count > 1 ? " and \(found.count - 1) more" : ""
+                    let isRepeating = if case .addRepeating = proposal.change { true } else { false }
+                    lines.append("\(isRepeating ? "The first one" : "That") overlaps “\(first.title)” (\(first.interval.start.rangeText(to: first.interval.end)))\(rest).")
+                    times = agenda.freeStarts(near: interval, besides: moving, at: now)
+                        .filter { proposal.at($0, in: .current) != nil }
+                }
+            }
+            agenda.set(.init(id: moving ?? UUID().uuidString, title: proposal.title, interval: interval))
+        } else if AppSettings.conflictWarnings, let day = assistantDay(proposal), isWorkingDayFull(day) {
+            lines.append("That day has no free time left in your working hours.")
+        }
+        switch proposal.change {
+        case .move(let id, let when) where when.meaning != .deadline:
+            if let day = taskRow(id)?.task.deadline?.day, day < when.day { lines.append("That is after its deadline, \(day.shortText).") }
+        case .delete(let id):
+            if id.kind == .workBlock { agenda.remove(id.id.uuidString) }
+            if id.kind == .task {
+                if taskRow(id.id)?.task.schedule != nil { lines.append("It repeats. This removes every time of it.") }
+                if let block = taskRow(id.id)?.nextBlock { agenda.remove(block.id.uuidString) }
+            }
+        default: break
+        }
+        return (lines.isEmpty ? nil : lines.joined(separator: " "), times)
+    }
+
+    /// The day of a task that gets no time.
+    private func assistantDay(_ proposal: AssistantProposal) -> LocalDay? {
+        switch proposal.change {
+        case .add(let when?, _, _, _) where when.meaning == .plannedDay: when.day
+        case .move(_, let when) where when.meaning == .plannedDay: when.day
+        default: nil
+        }
+    }
+
+    func assistantCard(_ proposal: AssistantProposal, _ agenda: inout AssistantAgenda) -> AskSession.Card {
         func text(_ date: Date) -> String {
             date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
         }
@@ -1020,33 +1111,14 @@ final class AppModel {
                 return "Reminder \(words) before"
             }
         }
-        /// The time it would take overlaps something.
-        func warning(_ when: TypedEntry.When?, besides task: UUID? = nil) -> String? {
-            guard AppSettings.conflictWarnings, let when, when.meaning == .scheduled, let start = start(when) else { return nil }
-            let own = taskRow(task ?? UUID())?.nextBlock
-            let length = own.map { $0.endDate.timeIntervalSince($0.startDate) } ?? assistantDuration
-            let found = (try? PlanningCoordinator().evaluateConflicts(
-                for: DateInterval(start: start, duration: length), events: events,
-                workBlocks: workBlocks.filter { $0.id != own?.id }
-            )) ?? []
-            return found.first.map { "That overlaps “\($0.title)”." }
-        }
         func text(_ interval: DateInterval, _ isAllDay: Bool) -> String {
             let day = interval.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
             guard isAllDay else { return "\(day), \(interval.start.rangeText(to: interval.end))" }
             let last = LocalDay(containing: interval.end, in: .current).adding(days: -1)
             return last == LocalDay(containing: interval.start, in: .current) ? "\(day), all day" : "\(day) – \(last.shortText)"
         }
-        func warning(_ interval: DateInterval, besides block: UUID? = nil) -> String? {
-            guard AppSettings.conflictWarnings else { return nil }
-            let found = (try? PlanningCoordinator().evaluateConflicts(
-                for: interval, events: events, workBlocks: workBlocks.filter { $0.id != block }
-            )) ?? []
-            return found.first.map { "That overlaps “\($0.title)”." }
-        }
         let details: [String]
         var symbol = "checkmark.circle"
-        var problem: String?
         var isReminder = false
         switch proposal.change {
         case .add(let when, let projectID, let categoryID, let reminder):
@@ -1054,7 +1126,6 @@ final class AppModel {
                        proposal.priority.map { "\($0)".capitalized + " priority" }, reminder.map(text), project(projectID)?.title ?? category(categoryID)?.name]
                 .compactMap { $0 }
             symbol = "plus.circle"
-            problem = warning(when)
             isReminder = reminder != nil
         case .move(let id, let when):
             let row = taskRow(id)
@@ -1065,30 +1136,41 @@ final class AppModel {
             let due = when.meaning == .deadline ? nil : row?.task.deadline.map { "Due \($0.day.shortText)" }
             details = [[old, text(when)].compactMap { $0 }.joined(separator: " → "), due].compactMap { $0 }
             symbol = "calendar"
-            problem = warning(when, besides: id)
-        case .finish:
-            details = ["Mark as done"]
+        case .finish(let id):
+            let row = taskRow(id)
+            details = ["Mark as done", row?.nextBlock.map { text($0.startDate) } ?? row?.task.plannedDay?.shortText ?? row?.task.deadline.map { "Due \($0.day.shortText)" },
+                       project(row?.task.projectID)?.title ?? category(row?.task.categoryID)?.name].compactMap { $0 }
+        case .addRepeating(let rule, let start, let projectID, let categoryID):
+            let first = (try? start.date(in: .current)).map { "First \(text($0))" }
+            details = ["New repeating task", RepetitionDraft.summary(of: rule, start: start), first,
+                       proposal.minutes.map { durationText(TimeInterval($0 * 60)) },
+                       proposal.priority.map { "\($0)".capitalized + " priority" }, project(projectID)?.title ?? category(categoryID)?.name]
+                .compactMap { $0 }
+            symbol = "repeat"
         case .event(let interval, let isAllDay, let projectID):
             details = ["New event", text(interval, isAllDay), project(projectID)?.title].compactMap { $0 }
             symbol = "calendar.badge.plus"
-            problem = isAllDay ? nil : warning(interval)
         case .moveEvent(let id, let interval, let isAllDay):
             let old = workBlocks.first { $0.id == id }
             details = [[old.map { text(DateInterval(start: $0.startDate, end: $0.endDate), $0.isAllDaySpan) }, text(interval, isAllDay)]
                 .compactMap { $0 }.joined(separator: " → ")]
             symbol = "calendar"
-            problem = isAllDay ? nil : warning(interval, besides: id)
         case .delete(let id):
-            details = [id.kind == .task ? "Move this task to the Trash" : "Move this event to the Trash"]
+            let row = id.kind == .task ? taskRow(id.id) : nil
+            let day = id.kind == .task ? row?.task.plannedDay?.shortText ?? row?.task.deadline.map { "Due \($0.day.shortText)" }
+                : workBlocks.first { $0.id == id.id }.map { text(DateInterval(start: $0.startDate, end: $0.endDate), $0.isAllDaySpan) }
+            details = [id.kind == .task ? "Move this task to the Trash" : "Move this event to the Trash", day,
+                       project(row?.task.projectID)?.title ?? category(row?.task.categoryID)?.name].compactMap { $0 }
             symbol = "trash"
         case .remind(_, let reminder):
             details = [text(reminder)]
             symbol = "bell"
             isReminder = true
         }
+        let warning = assistantWarning(proposal, &agenda)
         return AskSession.Card(
             proposal: proposal, title: proposal.title, detail: details.joined(separator: " · "),
-            symbol: symbol, warning: problem, isReminder: isReminder
+            symbol: symbol, warning: warning.text, times: warning.times, isReminder: isReminder
         )
     }
 
