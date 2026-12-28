@@ -6,3 +6,6 @@ xcuserdata/
 .env
 *.p12
 *.mobileprovision
+
+# The signing team of this Mac
+App/Signing/Local.xcconfig

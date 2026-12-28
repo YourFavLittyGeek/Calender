@@ -1,0 +1,3 @@
+// Used by every target. Your own team is in Signing/Local.xcconfig, which
+// stays on your Mac: git ignores it, because this repository is public.
+#include? "Signing/Local.xcconfig"
