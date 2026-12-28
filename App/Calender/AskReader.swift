@@ -8,12 +8,13 @@ import FoundationModels
 //
 // Fixed rules read everyday sentences first (AssistantReader in
 // Packages/Core); they need no model and work on every iPhone. Only what
-// they are not sure about goes to Apple's on-device model, which returns
-// the user's own words in named fields, and whatever it returns that the
-// user never said is taken out again. It gets that sentence and nothing else: no
-// tasks, no dates, no IDs. Which task and which day are meant is worked
-// out by AssistantPlanner (Packages/Core), and nothing is saved before
-// the user approves it. There is no server and no other model.
+// they are not sure about goes to Apple's on-device model. It talks with the
+// user, sees the last messages and today, and has tools to look things up and
+// to propose changes (AskTools.swift). If it cannot, it only sorts the words of
+// the sentence into named fields, and whatever the user never said is taken
+// out again. Which task and which day are meant is worked out by
+// AssistantPlanner (Packages/Core), and nothing is saved before the user
+// approves it. There is no server and no other model.
 
 /// Whether the model can be used, and if not, what the user can do.
 enum AskAvailability: Equatable {
@@ -73,6 +74,28 @@ enum AskReader {
         }
         #endif
         return .needsNewerSystem
+    }
+
+    /// What the fixed rules are sure about. Nil leaves it to the model.
+    static func known(_ text: String, with rules: AssistantReader, at now: Moment) -> [AssistantRequest]? {
+        #if DEBUG
+        if isScripted { return nil }
+        #endif
+        return rules.read(text, at: now)
+    }
+
+    /// Nil if there is no model, or it could not answer.
+    /// - Returns: What the model says. What it would change is in `tools`.
+    static func talk(_ text: String, earlier: [AskSession.Message], _ tools: AskTools) async -> String? {
+        #if DEBUG
+        if isScripted { return nil }
+        #endif
+        #if canImport(FoundationModels)
+        if #available(iOS 26, *), availability == .ready {
+            return await AppleModel.talk(tools.prompt(text, earlier: earlier), tools)
+        }
+        #endif
+        return nil
     }
 
     static func read(_ text: String, with rules: AssistantReader, at now: Moment) async throws -> [AssistantRequest] {
@@ -148,7 +171,117 @@ private enum UnderstoodKind {
 }
 
 @available(iOS 26, *)
+@Generable
+private enum LookUpKind {
+    case schedule, find, free, overdue, finished, conflicts, project, next, summary
+}
+
+@available(iOS 26, *)
+private struct LookUpTool: Tool {
+    let name = "lookUp"
+    let description = "Reads the person's tasks and calendar"
+    let tools: AskTools
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "schedule: what is on some days. find: tasks and events by words. free: free time. overdue. finished: what was done. conflicts: what overlaps. project: how a project or area is going. next: what to do now. summary: a period summed up")
+        var what: LookUpKind
+        @Guide(description: "For find: the words. For project: its name")
+        var words: String?
+        @Guide(description: "The days, such as 'tomorrow', 'Friday' or 'this week'")
+        var when: String?
+        @Guide(description: "For free: the shortest length that is useful")
+        var minutes: Int?
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let what: AskTools.LookUp = switch arguments.what {
+        case .schedule: .schedule
+        case .find: .find
+        case .free: .free
+        case .overdue: .overdue
+        case .finished: .finished
+        case .conflicts: .conflicts
+        case .project: .project
+        case .next: .next
+        case .summary: .summary
+        }
+        return await tools.lookUp(what, arguments.words, when: arguments.when, minutes: arguments.minutes)
+    }
+}
+
+@available(iOS 26, *)
+@Generable
+private enum ChangeKind {
+    case add, event, move, finish, delete, remind
+}
+
+@available(iOS 26, *)
+private struct ChangeTool: Tool {
+    let name = "proposeChange"
+    let description = "Shows the person a card with one change, which they approve or not. Call it once for each change"
+    let tools: AskTools
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "add: a new task. event: a new event at a time. move: another day or time. finish: a task is done. delete. remind: a reminder for a task")
+        var kind: ChangeKind
+        @Guide(description: "The title. For something that exists, its exact title")
+        var title: String
+        @Guide(description: "Day and start time, copied from the person or from what you looked up, such as 'tomorrow at 3pm'")
+        var when: String?
+        @Guide(description: "When it ends, such as '5pm'")
+        var end: String?
+        @Guide(description: "How many minutes it takes, if that was said")
+        var minutes: Int?
+        @Guide(description: "The area or project, if one was named")
+        var place: String?
+        @Guide(description: "A reminder this many minutes before, if one was asked for")
+        var reminderMinutesBefore: Int?
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let kind: AssistantRequest.Kind = switch arguments.kind {
+        case .add: .add
+        case .event: .event
+        case .move: .move
+        case .finish: .finish
+        case .delete: .delete
+        case .remind: .remind
+        }
+        let isReminder = kind == .remind && arguments.reminderMinutesBefore == nil
+        return await tools.propose(AssistantRequest(
+            kind, arguments.title, when: isReminder ? nil : arguments.when, place: arguments.place,
+            minutesBefore: arguments.reminderMinutesBefore, remindAt: isReminder ? arguments.when : nil,
+            until: arguments.end, minutes: arguments.minutes
+        ))
+    }
+}
+
+@available(iOS 26, *)
 private enum AppleModel {
+    private static let talkInstructions = """
+        You are the assistant in a planner app. Help the person with their tasks and calendar, in one to three short, \
+        friendly sentences without lists. \
+        Use lookUp before you say anything about their plans that is not in the message. Never make up a task, an event or a time. \
+        To change something, use proposeChange. It only shows a card; the person approves it. Say what you suggest, never that it is done. \
+        If something important is missing, such as the day of an event, ask one short question. \
+        "It" and "that" mean what was talked about last. \
+        If they are stressed or unsure, look up what is overdue or next and suggest one first step. \
+        For a big goal, propose two to four small tasks for it. \
+        If the request has nothing to do with planning, answer briefly and offer help with their day.
+        """
+
+    /// A new session each time: what is remembered is in the prompt, and tasks may have changed since.
+    /// Nil if it could not answer, and then the sentence is read without talking.
+    static func talk(_ prompt: String, _ tools: AskTools) async -> String? {
+        let session = LanguageModelSession(
+            tools: [LookUpTool(tools: tools), ChangeTool(tools: tools)], instructions: talkInstructions
+        )
+        guard let answer = try? await session.respond(to: prompt, options: GenerationOptions(temperature: 0.3)) else { return nil }
+        return await tools.checkedAnswer(answer.content)
+    }
+
     private static let instructions = """
         You turn what a person says to their planner into a list of requests. \
         Copy days and times exactly as the person said them. Never work out a date, and never add a day, a time, \

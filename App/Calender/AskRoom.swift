@@ -73,7 +73,14 @@ final class AskSession {
                 requests = [reply]
             } else if let again = reader.again(text, after: messages.dropLast().last?.request, at: now) {
                 requests = [again]
+            } else if let known = AskReader.known(text, with: reader, at: now) {
+                requests = known
             } else {
+                let earlier = Array(messages.dropLast()), tools = AskTools(model, text, earlier: earlier)
+                if let said = await AskReader.talk(text, earlier: earlier, tools) {
+                    show(said, from: tools, in: message.id, model)
+                    return
+                }
                 requests = try await AskReader.read(text, with: reader, at: now)
             }
             // "Mark it as done": what was talked about last.
@@ -120,6 +127,17 @@ final class AskSession {
             if draft.isEmpty { draft = text }
             let problem = (error as? AskProblem)?.text ?? "I did not understand that. Please say it another way."
             update(message.id) { $0.answer = problem }
+        }
+    }
+
+    /// An answer in the model's words, with the cards it proposed, or else what it looked at.
+    private func show(_ text: String, from tools: AskTools, in message: UUID, _ model: AppModel) {
+        update(message) {
+            $0.answer = text
+            $0.cards = model.assistantCards(tools.proposals)
+            $0.isChoice = tools.isChoice
+            $0.sections = $0.cards.isEmpty ? tools.sections : []
+            $0.needsWorkingHours = $0.cards.isEmpty && tools.needsWorkingHours
         }
     }
 

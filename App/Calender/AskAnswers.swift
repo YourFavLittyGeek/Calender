@@ -2,7 +2,7 @@ import Foundation
 import Domain
 import Application
 
-/// What Ask answers to a question. Everything in it is read from the
+/// What Ask found for a question. Everything in it is read from the
 /// user's data by fixed rules; no model writes any of it.
 struct AskAnswer {
     struct Line: Identifiable {
