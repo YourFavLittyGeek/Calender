@@ -1045,7 +1045,8 @@ final class AppModel {
         case .edit(let id, .length(let minutes)):
             return taskRow(id.id)?.nextBlock.map { (DateInterval(start: $0.startDate, duration: TimeInterval(minutes * 60)), $0.id.uuidString) }
         case .addRepeating(_, let start, _, _):
-            guard let date = try? start.date(in: .current), let minutes = proposal.minutes else { return nil }
+            guard let minutes = proposal.minutes else { return nil }
+            let date = start.date(in: .current)
             return (DateInterval(start: date, duration: TimeInterval(minutes * 60)), nil)
         default: return nil
         }
@@ -1143,7 +1144,7 @@ final class AppModel {
             details = ["Mark as done", row?.nextBlock.map { text($0.startDate) } ?? row?.task.plannedDay?.shortText ?? row?.task.deadline.map { "Due \($0.day.shortText)" },
                        project(row?.task.projectID)?.title ?? category(row?.task.categoryID)?.name].compactMap { $0 }
         case .addRepeating(let rule, let start, let projectID, let categoryID):
-            let first = (try? start.date(in: .current)).map { "First \(text($0))" }
+            let first = "First \(text(start.date(in: .current)))"
             details = ["New repeating task", RepetitionDraft.summary(of: rule, start: start), first,
                        proposal.minutes.map { durationText(TimeInterval($0 * 60)) },
                        proposal.priority.map { "\($0)".capitalized + " priority" }, project(projectID)?.title ?? category(categoryID)?.name]
