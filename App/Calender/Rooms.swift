@@ -34,6 +34,7 @@ struct RoomFrame<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(TypeScale.roomTitle)
+                    .tracking(Look.isGlow ? -1.9 : 0)
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -49,11 +50,40 @@ struct RoomFrame<Content: View>: View {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle(title)
             .toolbar(.hidden, for: .navigationBar)
         }
     }
+}
+
+// MARK: - Keyboard
+
+/// Ends the view where the keyboard begins. If it already ends above it, nothing changes.
+private struct AboveKeyboard: ViewModifier {
+    @State private var end: CGFloat = 0
+    @State private var keyboard = CGFloat.infinity
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.bottom, max(0, end - keyboard))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { end = $0 }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                move(to: frame.minY)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                move(to: .infinity)
+            }
+    }
+
+    private func move(to top: CGFloat) {
+        withAnimation(.easeOut(duration: 0.25)) { keyboard = top }
+    }
+}
+
+extension View {
+    func aboveKeyboard() -> some View { modifier(AboveKeyboard()) }
 }
 
 // MARK: - Shared text

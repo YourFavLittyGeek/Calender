@@ -67,6 +67,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     // General
+    @AppStorage(AppSettings.designKey) private var design = DesignSetting.paper.rawValue
     @AppStorage(AppSettings.appearanceKey)
     private var appearance = AppearanceSetting.system.rawValue
     @AppStorage(AppSettings.startRoomKey)
@@ -134,7 +135,9 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            let _ = DesignSetting.use(design)
             List {
+                designs
                 general
                 todayAndCapture
                 calendarAndScheduling
@@ -146,6 +149,9 @@ struct SettingsView: View {
                 shortcuts
                 aboutAndAdvanced
             }
+            // Drawn anew in the other design; the sheet itself stays open.
+            .id(design)
+            .tint(Color.controlTint)
             .settingsPaperList()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -177,6 +183,20 @@ struct SettingsView: View {
             if projectProgress == ProjectProgressMethod.milestoneBased.rawValue {
                 projectProgress = ProjectProgressMethod.taskCount.rawValue
             }
+        }
+    }
+
+    // MARK: Design
+
+    private var designs: some View {
+        Section {
+            DesignPicker(design: $design)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+        } header: {
+            Text("Design").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+        } footer: {
+            Text("Glow has a blue light in dark and a red light in light. Your data stays the same.")
         }
     }
 
@@ -907,7 +927,9 @@ private struct AcknowledgementsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("GRDB").font(TypeScale.headline).foregroundStyle(Color.ink)
-                Text(license).font(TypeScale.subhead).foregroundStyle(Color.ink).textSelection(.enabled)
+                Text(license("GRDB-license")).font(TypeScale.subhead).foregroundStyle(Color.ink).textSelection(.enabled)
+                Text("Outfit").font(TypeScale.headline).foregroundStyle(Color.ink).padding(.top)
+                Text(license("Outfit-license")).font(TypeScale.subhead).foregroundStyle(Color.ink).textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
@@ -915,8 +937,8 @@ private struct AcknowledgementsView: View {
         .navigationTitle("Acknowledgements")
     }
 
-    private var license: String {
-        Bundle.main.url(forResource: "GRDB-license", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    private func license(_ name: String) -> String {
+        Bundle.main.url(forResource: name, withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
     }
 }
 

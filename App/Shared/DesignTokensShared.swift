@@ -36,6 +36,15 @@ import UIKit
 // - Glyph semantics: Glyph.settings / .area / .project / .tag /
 //   .rooms below; one concept, one glyph, everywhere.
 
+// MARK: - Look
+//
+// Settings → Design, as the tokens below read it. Only the app sets it, before
+// it draws; widgets, the Watch and the share sheet keep the Paper design.
+
+enum Look {
+    nonisolated(unsafe) static var isGlow = false
+}
+
 // MARK: - Theme tokens
 //
 // Two themes from the mockup: AMOLED black in the dark, warm paper in the
@@ -48,30 +57,56 @@ import UIKit
 
 extension Color {
     /// The page behind everything. True black in the dark.
-    static let page = adaptive(light: 0xF7F5F0, dark: 0x000000)
+    static var page: Color { Look.isGlow ? glowPage : plainPage }
+    private static let plainPage = adaptive(light: 0xF7F5F0, dark: 0x000000)
+    private static let glowPage = adaptive(light: 0xE4E6EB, dark: 0x15161A)
     /// The same black or white as `primary`, but fixed: on glass the system blends `primary` into what is behind.
-    static let ink = adaptive(light: 0x1A1712, dark: 0xF5F2EA)
+    static var ink: Color { Look.isGlow ? glowInk : plainInk }
+    private static let plainInk = adaptive(light: 0x1A1712, dark: 0xF5F2EA)
+    private static let glowInk = adaptive(light: 0x212228, dark: 0xF3F3F6)
     /// Warm secondary text, >=4.5:1 on page and card (plan Phase 1).
-    static let secondaryText = adaptive(light: 0x6E675C, dark: 0xA79E90)
-    static let card = adaptive(light: 0xFFFFFF, dark: 0x0E0E11)
-    static let elevated = adaptive(light: 0xFFFFFF, dark: 0x121216)
-    static let cardHover = adaptive(light: 0xF2EFE9, dark: 0x16161B)
+    static var secondaryText: Color { Look.isGlow ? glowSecondaryText : plainSecondaryText }
+    private static let plainSecondaryText = adaptive(light: 0x6E675C, dark: 0xA79E90)
+    private static let glowSecondaryText = adaptive(light: 0x5F626C, dark: 0x9A9BA3)
+    static var card: Color { Look.isGlow ? glowCard : plainCard }
+    private static let plainCard = adaptive(light: 0xFFFFFF, dark: 0x0E0E11)
+    private static let glowCard = adaptive(light: 0xF1F3F6, dark: 0x26272C)
+    static var elevated: Color { Look.isGlow ? glowElevated : plainElevated }
+    private static let plainElevated = adaptive(light: 0xFFFFFF, dark: 0x121216)
+    private static let glowElevated = adaptive(light: 0xFAFBFC, dark: 0x303136)
+    static var cardHover: Color { Look.isGlow ? glowCardHover : plainCardHover }
+    private static let plainCardHover = adaptive(light: 0xF2EFE9, dark: 0x16161B)
+    private static let glowCardHover = adaptive(light: 0xE9EBEF, dark: 0x2C2D32)
     /// Hairline borders on cards and pads.
-    static let hairline = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
-    static let hairlineStrong = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.16, darkAlpha: 0.16)
+    static var hairline: Color { Look.isGlow ? glowHairline : plainHairline }
+    private static let plainHairline = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
+    private static let glowHairline = adaptive(light: 0x5C6478, dark: 0xFFFFFF, lightAlpha: 0.16, darkAlpha: 0.09)
+    static var hairlineStrong: Color { Look.isGlow ? glowHairlineStrong : plainHairlineStrong }
+    private static let plainHairlineStrong = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.16, darkAlpha: 0.16)
+    private static let glowHairlineStrong = adaptive(light: 0x5C6478, dark: 0xFFFFFF, lightAlpha: 0.28, darkAlpha: 0.15)
     /// The quiet fill behind an unselected pill.
-    static let pill = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
+    static var pill: Color { Look.isGlow ? glowPill : plainPill }
+    private static let plainPill = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
+    private static let glowPill = adaptive(light: 0x5C6478, dark: 0x000000, lightAlpha: 0.13, darkAlpha: 0.32)
     /// Diagonal hatching for time outside working hours.
     static let hatch = adaptive(light: 0x18181B, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.05)
     /// Only for what is overdue or destructive.
     static let overdue = adaptive(light: 0xB42318, dark: 0xFF8A80)
     /// Saturday and Sunday in the calendar.
-    static let weekend = adaptive(light: 0x1D4ED8, dark: 0x7DB2FF)
+    static var weekend: Color { Look.isGlow ? glowWeekend : plainWeekend }
+    private static let plainWeekend = adaptive(light: 0x1D4ED8, dark: 0x7DB2FF)
+    private static let glowWeekend = adaptive(light: 0x212228, dark: 0xF3F3F6)
     /// Real paper for the calendar pad: lit at the top, warm at the
     /// bottom edge, never a flat cartoon fill.
-    static let paperTop = adaptive(light: 0xFFFFFF, dark: 0x1A1A20)
-    static let paperBottom = adaptive(light: 0xF3EFE6, dark: 0x0C0C10)
-    static let paperBorder = adaptive(light: 0x8A7F6A, dark: 0xFFFFFF, lightAlpha: 0.22, darkAlpha: 0.12)
+    static var paperTop: Color { Look.isGlow ? glowPaperTop : plainPaperTop }
+    private static let plainPaperTop = adaptive(light: 0xFFFFFF, dark: 0x1A1A20)
+    private static let glowPaperTop = adaptive(light: 0xFAFBFC, dark: 0x333439)
+    static var paperBottom: Color { Look.isGlow ? glowPaperBottom : plainPaperBottom }
+    private static let plainPaperBottom = adaptive(light: 0xF3EFE6, dark: 0x0C0C10)
+    private static let glowPaperBottom = adaptive(light: 0xDFE2E8, dark: 0x1A1B20)
+    static var paperBorder: Color { Look.isGlow ? glowPaperBorder : plainPaperBorder }
+    private static let plainPaperBorder = adaptive(light: 0x8A7F6A, dark: 0xFFFFFF, lightAlpha: 0.22, darkAlpha: 0.12)
+    private static let glowPaperBorder = adaptive(light: 0x5C6478, dark: 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.10)
     static let punchHole = adaptive(light: 0x35302A, dark: 0x000000)
     /// Amber for "mark of note" badges (streaks, stalled projects).
     static let amber = adaptive(light: 0x92400E, dark: 0xFBBF24)
@@ -79,7 +114,9 @@ extension Color {
     /// `.primary`: in AMOLED that made toggle tracks and prominent
     /// buttons white with a white knob/label (device feedback
     /// 2026-12-25). Ink on paper; green on black, white knob reads.
-    static let controlTint = adaptive(light: 0x1A1712, dark: 0x30D158)
+    static var controlTint: Color { Look.isGlow ? glowControlTint : plainControlTint }
+    private static let plainControlTint = adaptive(light: 0x1A1712, dark: 0x30D158)
+    private static let glowControlTint = adaptive(light: 0xB3291C, dark: 0x5F9FC6)
     /// Focus lamp, identical in the app overlay, Live Activity and
     /// widgets (was restated in four files). The room stays dark in
     /// both themes, so these are fixed, not adaptive.
@@ -116,7 +153,7 @@ extension Color {
     static let clipMid = Color(red: 0.62, green: 0.64, blue: 0.68)
     static let clipShadow = Color(red: 0.38, green: 0.39, blue: 0.43)
 
-    private static func adaptive(
+    static func adaptive(
         light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1
     ) -> Color {
         #if canImport(UIKit) && !os(watchOS)
@@ -268,6 +305,17 @@ struct RGB: Equatable {
 // SF carries everything readable.
 
 enum TypeScale {
+    /// The Glow design's one typeface, in the weights the app carries.
+    enum GlowWeight: String {
+        case extraLight = "Outfit-ExtraLight", light = "Outfit-Light", regular = "Outfit-Regular"
+        case medium = "Outfit-Medium", semibold = "Outfit-SemiBold"
+    }
+
+    /// Nil in the Paper design.
+    static func glow(_ size: CGFloat, _ style: Font.TextStyle, _ weight: GlowWeight) -> Font? {
+        Look.isGlow ? .custom(weight.rawValue, size: size, relativeTo: style) : nil
+    }
+
     /// Didot, display only. One spelling ("Didot", never the
     /// PostScript "Didot-Bold"), one relativeTo (.largeTitle), and
     /// a 28pt floor: below that Didot's hairlines vanish, so small
@@ -275,12 +323,13 @@ enum TypeScale {
     /// repetition preview and the compact island were leaks).
     /// The clamp is a guard, not a licence to pass small sizes.
     static func display(_ size: CGFloat) -> Font {
-        .custom("Didot", size: max(28, size), relativeTo: .largeTitle)
+        glow(max(28, size), .largeTitle, .extraLight)
+            ?? .custom("Didot", size: max(28, size), relativeTo: .largeTitle)
     }
     /// Bold display (date-column day numbers): same face, weight
     /// applied to the one spelling above.
     static func displayBold(_ size: CGFloat) -> Font { display(size).weight(.bold) }
-    static let roomTitle = display(34)
+    static var roomTitle: Font { display(Look.isGlow ? 42 : 34) }
     /// Mono token: stamps, months, links, timer-adjacent numerals.
     /// Fixed-size form for fixed-layout surfaces (widgets, date
     /// columns); `monoText` scales with Dynamic Type.
@@ -298,25 +347,25 @@ enum TypeScale {
     // (subhead was 14 medium; footnote medium is the nearest scaling
     // style), caption 12, caption2 11. Fixed-layout surfaces cap
     // growth with .dynamicTypeSize(...) at the call site instead.
-    static let title = Font.system(.title2, weight: .semibold)
-    static let headline = Font.system(.headline, weight: .semibold)
-    static let body = Font.system(.callout)
-    static let callout = Font.system(.subheadline)
-    static let subhead = Font.system(.footnote, weight: .medium)
-    static let caption = Font.system(.caption, weight: .medium)
-    static let micro = Font.system(.caption2, weight: .semibold)
+    static var title: Font { glow(23, .title2, .regular) ?? Font.system(.title2, weight: .semibold) }
+    static var headline: Font { glow(18, .headline, .medium) ?? Font.system(.headline, weight: .semibold) }
+    static var body: Font { glow(17, .callout, .regular) ?? Font.system(.callout) }
+    static var callout: Font { glow(16, .subheadline, .regular) ?? Font.system(.subheadline) }
+    static var subhead: Font { glow(14.5, .footnote, .regular) ?? Font.system(.footnote, weight: .medium) }
+    static var caption: Font { glow(13, .caption, .regular) ?? Font.system(.caption, weight: .medium) }
+    static var micro: Font { glow(12, .caption2, .medium) ?? Font.system(.caption2, weight: .semibold) }
     // Named weight variants, so call sites do not re-weight tokens
     // ad hoc. Remaining `.weight(...)` at a call site means state
     // (selected/unselected) or a documented glyph exception.
-    static let headlineRegular = Font.system(.headline, weight: .regular)
-    static let bodyMedium = Font.system(.callout, weight: .medium)
-    static let bodySemibold = Font.system(.callout, weight: .semibold)
-    static let calloutMedium = Font.system(.subheadline, weight: .medium)
-    static let calloutSemibold = Font.system(.subheadline, weight: .semibold)
-    static let subheadSemibold = Font.system(.footnote, weight: .semibold)
-    static let captionSemibold = Font.system(.caption, weight: .semibold)
-    static let captionBold = Font.system(.caption, weight: .bold)
-    static let microBold = Font.system(.caption2, weight: .bold)
+    static var headlineRegular: Font { glow(18, .headline, .regular) ?? Font.system(.headline, weight: .regular) }
+    static var bodyMedium: Font { glow(17, .callout, .regular) ?? Font.system(.callout, weight: .medium) }
+    static var bodySemibold: Font { glow(17, .callout, .medium) ?? Font.system(.callout, weight: .semibold) }
+    static var calloutMedium: Font { glow(16, .subheadline, .regular) ?? Font.system(.subheadline, weight: .medium) }
+    static var calloutSemibold: Font { glow(16, .subheadline, .medium) ?? Font.system(.subheadline, weight: .semibold) }
+    static var subheadSemibold: Font { glow(14.5, .footnote, .medium) ?? Font.system(.footnote, weight: .semibold) }
+    static var captionSemibold: Font { glow(13, .caption, .medium) ?? Font.system(.caption, weight: .semibold) }
+    static var captionBold: Font { glow(13, .caption, .semibold) ?? Font.system(.caption, weight: .bold) }
+    static var microBold: Font { glow(12, .caption2, .semibold) ?? Font.system(.caption2, weight: .bold) }
     /// SF Symbols: light weight everywhere (exceptions in the
     /// file header). Sized by role; the raw-size form is only for
     /// documented one-offs (hero/empty-state glyphs, tiles whose

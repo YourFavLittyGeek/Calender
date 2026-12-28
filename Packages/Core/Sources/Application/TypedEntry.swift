@@ -204,7 +204,7 @@ public struct EntryParser: Sendable {
         var repeated: [Range<String.Index>] = []
         var index = 0
         while index < words.count {
-            guard let (value, count) = value(in: words, at: index, now) else { index += 1; continue }
+            guard let (value, count) = value(in: words, at: index, now, place.day) else { index += 1; continue }
             let range = value.nameRange.map(words.withPunctuation) ?? words.range(index, count)
             // Only the first of a kind counts. The words of a second one stay in the title, and so do ignored ones. All of
             // them: without "tomorrow", the "3pm" behind it must not count alone. Tags are the exception: several
@@ -238,7 +238,7 @@ public struct EntryParser: Sendable {
         var nameRange: Range<String.Index>?
     }
 
-    private func value(in words: Words, at index: Int, _ now: Moment) -> (Found, count: Int)? {
+    private func value(in words: Words, at index: Int, _ now: Moment, _ openedOn: LocalDay?) -> (Found, count: Int)? {
         let raw = words.raw(index)
         switch raw {
         case "!": return (Found(value: .priority(.medium)), 1)
@@ -250,7 +250,7 @@ public struct EntryParser: Sendable {
         if raw.hasPrefix("@"), let (name, range) = name(in: words, at: index, categories) { return (Found(value: .category(name), nameRange: range), 1) }
         if raw.hasPrefix("+"), let (tag, range) = tag(in: words, at: index) { return (Found(value: .tag(tag), nameRange: range), 1) }
         if words[index] == "for", let (duration, count) = duration(in: words, at: index + 1) { return (Found(value: .duration(duration)), count + 1) }
-        return when(in: words, at: index, now).map { (Found(value: .when($0.0)), $0.count) }
+        return when(in: words, at: index, now, openedOn).map { (Found(value: .when($0.0)), $0.count) }
     }
 
     /// The longest of your names that stands here, or else one word.
@@ -313,7 +313,8 @@ public struct EntryParser: Sendable {
         return (result.seconds.rounded(), result.count)
     }
 
-    private func when(in words: Words, at start: Int, _ now: Moment) -> (TypedEntry.When, count: Int)? {
+    /// - Parameter openedOn: The day the entry was opened on. A time alone means that day.
+    private func when(in words: Words, at start: Int, _ now: Moment, _ openedOn: LocalDay?) -> (TypedEntry.When, count: Int)? {
         var index = start
         let isDeadline = ["by", "due", "until", "till", "deadline"].contains(words[index] ?? "")
         if isDeadline {
@@ -348,6 +349,8 @@ public struct EntryParser: Sendable {
         let day: LocalDay
         if let found = foundDay {
             day = found.0
+        } else if let openedOn, openedOn != now.today {
+            day = openedOn
         } else {
             // A time alone is the next time the clock shows it.
             let current = LocalDateTime(now.date, in: now.timeZone)

@@ -125,7 +125,7 @@ final class AppModel {
     private var backupDirectory: URL?
     private var listening: Task<Void, Never>?
     private var isAddingCaptures = false
-    private var now: Moment { Moment(Date(), in: .current) }
+    var now: Moment { Moment(Date(), in: .current) }
 
     /// Today where the user is.
     var todayDay: LocalDay { now.today }
@@ -986,8 +986,17 @@ final class AppModel {
     func assistantPlan(_ requests: [AssistantRequest]) -> AssistantPlanner.Result {
         AssistantPlanner(
             rows: openTasks, projects: projects, categories: categories, dayComesFirst: !Self.monthComesFirst,
-            firstWeekday: AppSettings.resolvedFirstWeekday
+            firstWeekday: AppSettings.resolvedFirstWeekday, events: workBlocks.filter { $0.endDate > now.date }
         ).plan(requests, at: now)
+    }
+
+    var assistantNow: Moment { now }
+
+    var assistantReader: AssistantReader {
+        AssistantReader(
+            places: projects.map(\.title) + categories.map(\.name), dayComesFirst: !Self.monthComesFirst,
+            firstWeekday: AppSettings.resolvedFirstWeekday
+        )
     }
 
     func assistantCard(_ proposal: AssistantProposal) -> AskSession.Card {
@@ -1022,13 +1031,27 @@ final class AppModel {
             )) ?? []
             return found.first.map { "That overlaps “\($0.title)”." }
         }
+        func text(_ interval: DateInterval, _ isAllDay: Bool) -> String {
+            let day = interval.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            guard isAllDay else { return "\(day), \(interval.start.rangeText(to: interval.end))" }
+            let last = LocalDay(containing: interval.end, in: .current).adding(days: -1)
+            return last == LocalDay(containing: interval.start, in: .current) ? "\(day), all day" : "\(day) – \(last.shortText)"
+        }
+        func warning(_ interval: DateInterval, besides block: UUID? = nil) -> String? {
+            guard AppSettings.conflictWarnings else { return nil }
+            let found = (try? PlanningCoordinator().evaluateConflicts(
+                for: interval, events: events, workBlocks: workBlocks.filter { $0.id != block }
+            )) ?? []
+            return found.first.map { "That overlaps “\($0.title)”." }
+        }
         let details: [String]
         var symbol = "checkmark.circle"
         var problem: String?
         var isReminder = false
         switch proposal.change {
         case .add(let when, let projectID, let categoryID, let reminder):
-            details = ["New task", when.map(text), reminder.map(text), project(projectID)?.title ?? category(categoryID)?.name]
+            details = ["New task", when.map(text), proposal.minutes.map { durationText(TimeInterval($0 * 60)) },
+                       proposal.priority.map { "\($0)".capitalized + " priority" }, reminder.map(text), project(projectID)?.title ?? category(categoryID)?.name]
                 .compactMap { $0 }
             symbol = "plus.circle"
             problem = warning(when)
@@ -1038,11 +1061,26 @@ final class AppModel {
             let old = when.meaning == .deadline
                 ? row?.task.deadline.map { "Due \($0.text)" }
                 : row?.nextBlock.map { text($0.startDate) } ?? row?.task.plannedDay?.shortText
-            details = [[old, text(when)].compactMap { $0 }.joined(separator: " → ")]
+            // The deadline shows why a planned time is where it is.
+            let due = when.meaning == .deadline ? nil : row?.task.deadline.map { "Due \($0.day.shortText)" }
+            details = [[old, text(when)].compactMap { $0 }.joined(separator: " → "), due].compactMap { $0 }
             symbol = "calendar"
             problem = warning(when, besides: id)
         case .finish:
             details = ["Mark as done"]
+        case .event(let interval, let isAllDay, let projectID):
+            details = ["New event", text(interval, isAllDay), project(projectID)?.title].compactMap { $0 }
+            symbol = "calendar.badge.plus"
+            problem = isAllDay ? nil : warning(interval)
+        case .moveEvent(let id, let interval, let isAllDay):
+            let old = workBlocks.first { $0.id == id }
+            details = [[old.map { text(DateInterval(start: $0.startDate, end: $0.endDate), $0.isAllDaySpan) }, text(interval, isAllDay)]
+                .compactMap { $0 }.joined(separator: " → ")]
+            symbol = "calendar"
+            problem = isAllDay ? nil : warning(interval, besides: id)
+        case .delete(let id):
+            details = [id.kind == .task ? "Move this task to the Trash" : "Move this event to the Trash"]
+            symbol = "trash"
         case .remind(_, let reminder):
             details = [text(reminder)]
             symbol = "bell"
@@ -1054,7 +1092,7 @@ final class AppModel {
         )
     }
 
-    private var assistantDuration: TimeInterval {
+    var assistantDuration: TimeInterval {
         let minutes = AppSettings.defaultDurationMinutes
         return TimeInterval((minutes > 0 ? minutes : 30) * 60)
     }
@@ -1063,7 +1101,9 @@ final class AppModel {
     func carryOut(_ proposal: AssistantProposal) async -> Result<UUID, AskProblem> {
         guard let store else { return .failure(AskProblem(text: "Your data is not open.")) }
         do {
-            return .success(try await PlanningActions(store).carryOut(proposal, blockDuration: assistantDuration, at: now).id)
+            return .success(try await PlanningActions(store).carryOut(
+                proposal, blockDuration: assistantDuration, keepDays: AppSettings.trashKeepDays, at: now
+            ).id)
         } catch AssistantError.hasOpenSubtasks {
             return .failure(AskProblem(text: "Complete its subtasks first."))
         } catch AssistantError.hasNoTime {

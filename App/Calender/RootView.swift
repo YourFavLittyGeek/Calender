@@ -36,6 +36,7 @@ struct RootView: View {
     @State private var taps: [Room: Int] = [:]
     @State private var askSession = AskSession()
     @State private var isTypingToAsk = false
+    @State private var isTypingInCalendar = false
     /// What the bar shows. The paged TabView flips `room` as the
     /// page crosses halfway under the finger, and the capsule follows
     /// in that same moment — no settle delay (device feedback: the
@@ -54,13 +55,15 @@ struct RootView: View {
     /// it returns on the next sync that still finds the conflict.
     @State private var presentedConflict: WriteBackConflict?
     @Namespace private var barNamespace
+    @AppStorage(AppSettings.designKey) private var designRaw = DesignSetting.paper.rawValue
 
     var body: some View {
+        let _ = DesignSetting.use(designRaw)
         switch model.state {
         case .opening:
             ProgressView("Opening your data")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.page)
+                .background(PageBackground())
         case .failed(let text):
             ContentUnavailableView {
                 Label("Your data could not be opened", systemImage: "exclamationmark.triangle")
@@ -69,9 +72,21 @@ struct RootView: View {
             } actions: {
                 Button("Try Again") { Task { await model.open() } }.buttonStyle(.bordered)
             }
-            .background(Color.page)
+            .background(PageBackground())
         case .ready:
             rooms
+        }
+    }
+
+    @ViewBuilder
+    private var calendarRoom: some View {
+        if Look.isGlow {
+            GlowCalendarRoom(
+                selectedDay: $calendarDay, home: taps[.calendar, default: 0], isTyping: $isTypingInCalendar,
+                isActive: room == .calendar
+            )
+        } else {
+            CalendarRoom(selectedDay: $calendarDay, home: taps[.calendar, default: 0])
         }
     }
 
@@ -80,7 +95,7 @@ struct RootView: View {
             TabView(selection: $room) {
                 AreasRoom(selectedCategoryID: $selectedCategoryID, home: taps[.areas, default: 0], addChoice: $areasAdd).tag(Room.areas)
                 TodayRoom(selectedCategoryID: $selectedCategoryID, isActive: room == .today, home: taps[.today, default: 0]).tag(Room.today)
-                CalendarRoom(selectedDay: $calendarDay, home: taps[.calendar, default: 0]).tag(Room.calendar)
+                calendarRoom.tag(Room.calendar)
                 AskRoom(session: askSession, isTyping: $isTypingToAsk, isActive: room == .ask).tag(Room.ask)
             }
             .environment(
@@ -88,12 +103,21 @@ struct RootView: View {
                 showsMenu || showsSettings || surface != nil
             )
             .tabViewStyle(.page(indexDisplayMode: .never))
+            // The rooms are drawn anew in the other design; an open Settings stays.
+            .id(designRaw)
             .ignoresSafeArea(.container, edges: .top)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // The keyboard takes its place while typing to Ask.
-                if !isTypingToAsk { bottomBar }
+                // Hidden behind the keyboard while typing, but its place stays: pages that
+                // change their size while they are not shown can come back empty.
+                let isTyping = isTypingToAsk || isTypingInCalendar
+                bottomBar
+                    .opacity(isTyping ? 0 : 1)
+                    .allowsHitTesting(!isTyping)
+                    .accessibilityHidden(isTyping)
             }
-            .background(Color.page.ignoresSafeArea())
+            // The room with the text field makes way for the keyboard itself (`aboveKeyboard`).
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .background(PageBackground())
 
             menuButton
 
@@ -303,19 +327,28 @@ struct RootView: View {
     /// room for a place that is only visited. Only its own 44pt
     /// target takes touches, so paging swipes pass elsewhere.
     private var menuButton: some View {
-        Button {
-            showsMenu = true
-        } label: {
-            Image(systemName: Glyph.settings)
-                .font(TypeScale.icon(.row))
-                .foregroundStyle(Color.page)
-                .frame(width: 38, height: 38)
-                .background(Color.ink, in: Circle())
-                .tokenShadow(.lifted)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
+        Group {
+            if Look.isGlow {
+                Button { showsMenu = true } label: {
+                    GlowIcon(.settings).foregroundStyle(Color.ink).frame(width: 48, height: 48)
+                }
+                .buttonStyle(GlowFlatButtonStyle(radius: 17))
+            } else {
+                Button {
+                    showsMenu = true
+                } label: {
+                    Image(systemName: Glyph.settings)
+                        .font(TypeScale.icon(.row))
+                        .foregroundStyle(Color.page)
+                        .frame(width: 38, height: 38)
+                        .background(Color.ink, in: Circle())
+                        .tokenShadow(.lifted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("Menu")
         .accessibilityIdentifier("Menu")
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -339,7 +372,60 @@ struct RootView: View {
 
     // MARK: Floating bar
 
+    @ViewBuilder
     private var bottomBar: some View {
+        if Look.isGlow { glowBar } else { paperBar }
+    }
+
+    /// Five flat buttons in the page itself; the room you are in is buried.
+    private var glowBar: some View {
+        HStack(spacing: 4) {
+            ForEach(Room.allCases) { item in
+                let isSelected = barRoom == item
+                Button { open(item) } label: {
+                    VStack(spacing: 5) {
+                        GlowIcon(item)
+                        Text(item.rawValue)
+                            .font(TypeScale.micro)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .foregroundStyle(isSelected ? Color.ink : Color.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: 70)
+                }
+                .buttonStyle(GlowFlatButtonStyle(isChosen: isSelected))
+                .accessibilityIdentifier("room-\(item.rawValue)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+            addButton.frame(maxWidth: .infinity)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(.horizontal, Spacing.l)
+        .padding(.top, Spacing.xs)
+        .background(alignment: .bottom) {
+            // Lists fade out before they reach the buttons.
+            LinearGradient(
+                stops: [.init(color: GlowColor.pageDeep.opacity(0), location: 0),
+                        .init(color: GlowColor.pageDeep, location: 0.34)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .padding(.top, -34)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
+        .appSensoryFeedback(.selection, trigger: barRoom)
+    }
+
+    private func open(_ item: Room) {
+        taps[item, default: 0] += 1
+        withAnimation(calmMotion ? .easeOut(duration: 0.15)
+                                  : .spring(response: 0.32, dampingFraction: 0.9)) {
+            room = item
+            barRoom = item
+        }
+    }
+
+    private var paperBar: some View {
         HStack(alignment: .center, spacing: Spacing.m) {
             roomBar
             addButton
@@ -356,14 +442,7 @@ struct RootView: View {
         HStack(spacing: 2) {
             ForEach(Room.allCases) { item in
                 let isSelected = barRoom == item
-                Button {
-                    taps[item, default: 0] += 1
-                    withAnimation(calmMotion ? .easeOut(duration: 0.15)
-                                              : .spring(response: 0.32, dampingFraction: 0.9)) {
-                        room = item
-                        barRoom = item
-                    }
-                } label: {
+                Button { open(item) } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.symbol)
                             .font(TypeScale.icon(.tab))
@@ -539,8 +618,8 @@ private struct MenuSheet: View {
             )
             Picker("Appearance", selection: $appearance) {
                 Text("System").tag(AppearanceSetting.system.rawValue)
-                Text("Warm Paper").tag(AppearanceSetting.warmPaper.rawValue)
-                Text("AMOLED").tag(AppearanceSetting.amoled.rawValue)
+                Text(Look.isGlow ? "Light" : "Warm Paper").tag(AppearanceSetting.warmPaper.rawValue)
+                Text(Look.isGlow ? "Dark" : "AMOLED").tag(AppearanceSetting.amoled.rawValue)
             }
             .pickerStyle(.segmented)
             .labelsHidden()

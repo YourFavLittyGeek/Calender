@@ -4,7 +4,7 @@ import Application
 
 /// The calendar, styled after the reference: a quiet centered hero
 /// number, a spiral-bound pad whose page peels up over the rings to the
-/// next month, icon tiles on days that have something on them, and the
+/// next month, dots on days that have something on them, and the
 /// selected day's list below. In month mode the pad stays in sight and only
 /// the list scrolls. Week mode keeps the hourly timeline.
 struct CalendarRoom: View {
@@ -63,7 +63,7 @@ struct CalendarRoom: View {
     @MainActor
     private final class CalendarCache {
         private var revision = -1
-        var tiles: [LocalDay: DayTile?] = [:]
+        var marks: [LocalDay: DayMarks] = [:]
         var items: [LocalDay: [DayItem]] = [:]
         var counts: [String: Int] = [:]
         var suggestions: [UUID: [DateInterval]] = [:]
@@ -943,131 +943,12 @@ struct CalendarRoom: View {
         }
     }
 
-    /// What a day's tile shows: the area with the most on that day.
-    /// One tile only, as in the reference.
-    private struct DayTile {
-        let iconName: String
-        let colorHex: String?
-        let count: Int
-    }
-
-    private func tile(on day: LocalDay) -> DayTile? {
+    private func marks(on day: LocalDay) -> DayMarks {
         let cache = cache.upTo(model.revision)
-        if let known = cache.tiles[day] { return known }
-        let tile = makeTile(on: day)
-        cache.tiles.updateValue(tile, forKey: day)
-        return tile
-    }
-
-    private func makeTile(on day: LocalDay) -> DayTile? {
-        var counts: [String: (icon: String, hex: String?, count: Int)] = [:]
-        func add(icon: String, hex: String?) {
-            let key = hex ?? icon
-            counts[key] = (icon, hex, (counts[key]?.count ?? 0) + 1)
-        }
-        for row in model.allTasks where !row.task.isCompleted
-            && (row.task.plannedDay == day || row.task.deadline?.day == day) {
-            if let category = model.category(row.task.categoryID) {
-                add(icon: category.iconName, hex: category.colorHex)
-            } else if let project = model.project(row.task.projectID) {
-                add(icon: "folder", hex: project.colorHex)
-            } else {
-                add(icon: "checkmark.circle", hex: nil)
-            }
-        }
-        for block in model.workBlocks where block.covers(day)
-            && !(model.taskRow(block.taskID)?.task.isCompleted ?? false) {
-            if let category = model.category(model.taskRow(block.taskID)?.task.categoryID) {
-                add(icon: category.iconName, hex: category.colorHex)
-            } else if let project = model.project(block.projectID) {
-                add(icon: "folder", hex: project.colorHex)
-            } else {
-                add(icon: "clock", hex: nil)
-            }
-        }
-        for occurrence in model.occurrences(on: day) where !occurrence.isCompleted {
-            if let hex = colorHex(for: occurrence) {
-                add(icon: areaIcon(for: occurrence), hex: hex)
-            } else {
-                add(icon: "repeat", hex: nil)
-            }
-        }
-        for event in model.events {
-            switch event.timing {
-            case .timed(let start, _):
-                if LocalDay(containing: start, in: .current) == day {
-                    add(icon: "calendar", hex: nil)
-                }
-            case .allDay(let first, let last):
-                if day >= first, day <= last { add(icon: "calendar", hex: nil) }
-            }
-        }
-        // Apple Calendar, read-only: shown calendars only, in their
-        // own colors. Never stored, never edited here.
-        for event in model.appleEvents(on: day) {
-            add(icon: "calendar", hex: event.colorHex)
-        }
-        guard let best = counts.values.max(by: { $0.count < $1.count }) else { return nil }
-        return DayTile(iconName: best.icon, colorHex: best.hex,
-                       count: itemCount(on: day))
-    }
-
-    private func itemCount(on day: LocalDay) -> Int {
-        items(on: day).count
-    }
-
-    private func areaIcon(for occurrence: CalendarOccurrence) -> String {
-        switch occurrence.owner.kind {
-        case .routine:
-            let routine = model.routines.first { $0.id == occurrence.owner.id }
-            return model.category(routine?.categoryID)?.iconName ?? "repeat"
-        case .task:
-            let row = model.taskRow(occurrence.owner.id)
-            return model.category(row?.task.categoryID)?.iconName ?? "checkmark.circle"
-        default:
-            return "repeat"
-        }
-    }
-
-    /// One realistic tile: muted color, top inner highlight, soft
-    /// small shadow, light icon. Used by day cells.
-    private func iconTile(iconName: String, color: Color, size: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-            .fill(color.opacity(0.88))
-            .frame(width: size, height: size)
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [Color.white.opacity(0.25), Color.white.opacity(0)],
-                        startPoint: .top, endPoint: .center
-                    ))
-            }
-            .overlay {
-                Image(systemName: iconName)
-                    .font(TypeScale.icon(size * 0.46))
-                    .foregroundStyle(.white)
-            }
-            .shadow(color: .black.opacity(0.14), radius: 2.5, y: 1.5)
-    }
-
-    private func tileView(_ tile: DayTile, day: LocalDay, size: CGFloat = 28) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            iconTile(
-                iconName: tile.iconName,
-                color: tile.colorHex.map { Color.fill(hex: $0) } ?? Color.secondaryText,
-                size: size
-            )
-            Text("\(day.day)")
-                .font(.system(size: 9, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Color.secondaryText)
-                .padding(.horizontal, 3)
-                .padding(.vertical, 0.5)
-                .background(Color.paperTop, in: Capsule())
-                .shadow(color: .black.opacity(0.10), radius: 1.5, y: 1)
-                .offset(x: 3, y: 3)
-        }
-        .frame(width: size + 6, height: size + 6)
+        if let known = cache.marks[day] { return known }
+        let marks = model.dayMarks(on: day)
+        cache.marks[day] = marks
+        return marks
     }
 
     private func numberColor(_ day: LocalDay, inMonth: Bool) -> Color {
@@ -1080,7 +961,7 @@ struct CalendarRoom: View {
     private func dayCell(_ day: LocalDay, inMonth: Bool, inWeekStrip: Bool = false) -> some View {
         let isSelected = day == selectedDay
         let isToday = day == model.todayDay
-        let dayTile = inMonth ? tile(on: day) : nil
+        let marks = inMonth ? marks(on: day) : DayMarks()
         return Button {
             select(day)
         } label: {
@@ -1094,16 +975,7 @@ struct CalendarRoom: View {
                             .fill(Color.ink.opacity(0.12))
                             .frame(width: 32, height: 32)
                     }
-                    if let dayTile {
-                        tileView(dayTile, day: day)
-                            .overlay {
-                                if isToday {
-                                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                                        .strokeBorder(Color.ink, lineWidth: 1.8)
-                                        .frame(width: 33, height: 33)
-                                }
-                            }
-                    } else if isToday {
+                    if isToday {
                         // Today: filled black circle (white on dark
                         // paper), white tabular number, soft shadow.
                         Text("\(day.day)")
@@ -1121,50 +993,28 @@ struct CalendarRoom: View {
                     }
                 }
                 .overlay {
-                    if !inWeekStrip, isSelected, !isToday {
-                        if dayTile != nil {
-                            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                                .strokeBorder(Color.overdue, lineWidth: 1.6)
-                                .frame(width: 34, height: 34)
-                        } else {
-                            Circle()
-                                .strokeBorder(Color.overdue, lineWidth: 1.6)
-                                .frame(width: 34, height: 34)
-                        }
-                    }
-                    if inWeekStrip, isSelected {
-                        if dayTile != nil {
-                            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                                .strokeBorder(
-                                    isToday ? Color.overdue : Color.ink,
-                                    lineWidth: 1.6
-                                )
-                                .frame(width: 36, height: 36)
-                        } else {
-                            Circle()
-                                .strokeBorder(
-                                    isToday ? Color.overdue : Color.ink,
-                                    lineWidth: 1.6
-                                )
-                                .frame(width: 36, height: 36)
-                        }
+                    if isSelected, inWeekStrip || !isToday {
+                        Circle()
+                            .strokeBorder(inWeekStrip && !isToday ? Color.ink : Color.overdue, lineWidth: 1.6)
+                            .frame(width: inWeekStrip ? 36 : 34, height: inWeekStrip ? 36 : 34)
                     }
                 }
                 .frame(height: 35)
-                Text(isToday ? "TODAY" : " ")
-                    .font(TypeScale.micro)
-                    .tracking(0.8)
-                    .foregroundStyle(
-                        inWeekStrip && isToday
-                            ? AnyShapeStyle(Color.overdue)
-                            : AnyShapeStyle(Color.secondaryText)
-                    )
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(minWidth: 0, maxWidth: .infinity)
-                    .frame(height: 9)
-                    .clipped()
-                    .accessibilityHidden(true)
+                // The areas with something open that day; the number stays as it is.
+                Group {
+                    if isToday, marks.count == 0 {
+                        Text("TODAY")
+                            .font(TypeScale.micro)
+                            .tracking(0.8)
+                            .foregroundStyle(inWeekStrip ? Color.overdue : Color.secondaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .accessibilityHidden(true)
+                    } else {
+                        DayDots(marks: marks)
+                    }
+                }
+                .frame(height: 9)
             }
             .frame(minWidth: 0, maxWidth: .infinity)
             .frame(height: 44)
@@ -1172,7 +1022,7 @@ struct CalendarRoom: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(dayAccessibilityLabel(day, tile: dayTile))
+        .accessibilityLabel(dayAccessibilityLabel(day, marks: marks))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         // Holding a day adds straight onto it. Letting go then also taps,
         // which only selects the same day again.
@@ -1201,11 +1051,11 @@ struct CalendarRoom: View {
         showsCapture = true
     }
 
-    private func dayAccessibilityLabel(_ day: LocalDay, tile: DayTile?) -> String {
+    private func dayAccessibilityLabel(_ day: LocalDay, marks: DayMarks) -> String {
         var parts = [shortName(day)]
         if day == model.todayDay { parts.append("today") }
-        if let tile {
-            parts.append(tile.count == 1 ? "1 task" : "\(tile.count) tasks")
+        if marks.count > 0 {
+            parts.append(marks.count == 1 ? "1 thing" : "\(marks.count) things")
         }
         return parts.joined(separator: ", ")
     }
@@ -1478,89 +1328,12 @@ struct CalendarRoom: View {
 
     // MARK: Selected day / whole month
 
-    private enum DayItem: Identifiable {
-        case task(TaskRow)
-        /// A task at its booked time: completable like any task.
-        case timedTask(TaskRow, ScheduledWorkBlock)
-        case block(ScheduledWorkBlock)
-        case event(CalendarEventSnapshot)
-        case occurrence(CalendarOccurrence)
-        case appleEvent(AppleCalendarEvent)
-
-        var id: String {
-            switch self {
-            case .task(let row): "task-\(row.id)"
-            case .timedTask(_, let block), .block(let block): "block-\(block.id)"
-            case .event(let event): "event-\(event.id)"
-            case .occurrence(let occurrence): "occurrence-\(occurrence.id)"
-            case .appleEvent(let event): "apple-\(event.id)"
-            }
-        }
-    }
-
     private func items(on day: LocalDay) -> [DayItem] {
         let cache = cache.upTo(model.revision)
         if let known = cache.items[day] { return known }
-        let items = makeItems(on: day)
+        let items = model.dayItems(on: day)
         cache.items[day] = items
         return items
-    }
-
-    private func makeItems(on day: LocalDay) -> [DayItem] {
-        var timed: [(Date, DayItem)] = []
-        var untimed: [DayItem] = []
-        // A task with a booked time this day is shown once, at that time.
-        let blockedTaskIDs = Set(
-            model.workBlocks
-                .filter { $0.covers(day) }
-                .compactMap(\.taskID)
-        )
-        for row in model.allTasks where row.task.plannedDay == day || row.task.deadline?.day == day {
-            if blockedTaskIDs.contains(row.id) { continue }
-            untimed.append(.task(row))
-        }
-        for block in model.workBlocks where block.covers(day) {
-            // A repeating task is completed by its occurrence, not here.
-            let item: DayItem = if let row = model.taskRow(block.taskID), row.task.schedule == nil {
-                .timedTask(row, block)
-            } else {
-                .block(block)
-            }
-            if block.isAllDaySpan {
-                untimed.append(item)
-            } else {
-                timed.append((
-                    max(block.startDate, day.start(in: .current)),
-                    item
-                ))
-            }
-        }
-        for event in model.events {
-            switch event.timing {
-            case .timed(let start, _):
-                if LocalDay(containing: start, in: .current) == day {
-                    timed.append((start, .event(event)))
-                }
-            case .allDay(let first, let last):
-                if day >= first, day <= last {
-                    untimed.append(.event(event))
-                }
-            }
-        }
-        for occurrence in model.occurrences(on: day) {
-            timed.append((occurrence.effectiveDate, .occurrence(occurrence)))
-        }
-        for event in model.appleEvents(on: day) {
-            if event.isAllDay {
-                untimed.append(.appleEvent(event))
-            } else {
-                timed.append((
-                    max(event.start, day.start(in: .current)),
-                    .appleEvent(event)
-                ))
-            }
-        }
-        return timed.sorted { $0.0 < $1.0 }.map(\.1) + untimed
     }
 
     private var dayListHeader: some View {
@@ -1606,84 +1379,14 @@ struct CalendarRoom: View {
                     .foregroundStyle(Color.secondaryText)
                     .padding(.vertical, 6)
             } else {
-                ForEach(items) { item in
-                    dayItemView(item)
+                // What is done goes below what is still open.
+                ForEach(items.filter { !$0.isCompleted } + items.filter(\.isCompleted)) { item in
+                    DayItemCard(item: item, day: selectedDay)
                 }
             }
         }
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: selectedDay)
-    }
-
-    @ViewBuilder
-    private func dayItemView(_ item: DayItem) -> some View {
-        switch item {
-        case .task(let row):
-            TaskCardView(row: row, listedOn: selectedDay, compact: true, swipeEnabled: true)
-        case .timedTask(let row, let block):
-            TaskCardView(row: row, block: block, listedOn: selectedDay, compact: true, swipeEnabled: true)
-        case .occurrence(let occurrence):
-            OccurrenceCardView(occurrence: occurrence)
-        case .block(let block):
-            EventBlockCard(block: block)
-        case .event(let event):
-            plainDayCard(
-                title: event.title,
-                detail: eventDetail(event),
-                symbol: "calendar",
-                colorHex: nil
-            )
-        case .appleEvent(let event):
-            plainDayCard(
-                title: event.title,
-                detail: "Apple Calendar · \(event.calendarTitle) · "
-                    + (event.isAllDay
-                        ? "All day" : event.start.rangeText(to: event.end)),
-                symbol: "calendar",
-                colorHex: event.colorHex
-            )
-        }
-    }
-
-    private func eventDetail(_ event: CalendarEventSnapshot) -> String {
-        if case .timed(let start, let end) = event.timing {
-            return start.rangeText(to: end)
-        }
-        return "All day"
-    }
-
-    private func plainDayCard(
-        title: String, detail: String, symbol: String,
-        colorHex: String?, isDone: Bool = false
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(TypeScale.icon(.row))
-                .foregroundStyle(
-                    colorHex.map(Color.text(hex:)) ?? Color.secondaryText
-                )
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(TypeScale.bodyMedium)
-                    .strikethrough(isDone)
-                    .foregroundStyle(isDone ? Color.secondaryText : Color.ink)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                Text(detail)
-                    .font(TypeScale.subhead)
-                    .foregroundStyle(Color.secondaryText)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .minimumScaleFactor(0.85)
-            }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Spacing.cardPadding)
-        .padding(.vertical, Spacing.m)
-        .cardSurface(radius: Radius.card)
-        .accessibilityElement(children: .combine)
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: items.filter(\.isCompleted).map(\.id))
     }
 
     // MARK: Unscheduled tray

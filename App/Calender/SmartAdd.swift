@@ -158,16 +158,22 @@ struct SmartAddButton: View {
             // Let go on the button after holding it: the menu stays.
             if !menu.isOpen { performFirst() }
         } label: {
-            Image(systemName: "plus")
-                .font(TypeScale.icon(22))
-                .foregroundStyle(Color.page)
-                .frame(width: 56, height: 56)
-                .background(Color.ink, in: Circle())
-                .tokenShadow(.lifted)
-                .overlay(alignment: .topTrailing) { badge.offset(x: 5, y: -5) }
-                .contentShape(Circle())
+            if Look.isGlow {
+                GlowIcon(.plus, size: 31)
+                    .foregroundStyle(Color.ink)
+                    .frame(minWidth: 60, maxWidth: .infinity, minHeight: 70, maxHeight: 70)
+            } else {
+                Image(systemName: "plus")
+                    .font(TypeScale.icon(22))
+                    .foregroundStyle(Color.page)
+                    .frame(width: 56, height: 56)
+                    .background(Color.ink, in: Circle())
+                    .tokenShadow(.lifted)
+                    .overlay(alignment: .topTrailing) { badge.offset(x: 5, y: -5) }
+                    .contentShape(Circle())
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AddButtonStyle())
         .simultaneousGesture(holdAndSlide)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { menu.button = $0 }
         .appSensoryFeedback(.impact, trigger: menu.isOpen)
@@ -235,6 +241,17 @@ struct SmartAddButton: View {
             .background(Color.page, in: Circle())
             .animation(Motion.snappy(reduceMotion: reduceMotion), value: first)
             .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Flat, and buried while pushed, in the Glow design; a filled circle in Paper.
+private struct AddButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        if Look.isGlow {
+            GlowFlatButtonStyle().makeBody(configuration: configuration)
+        } else {
+            configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
         }
     }
 }
@@ -320,10 +337,19 @@ struct AddMenuOverlay: View {
                 .lineLimit(1)
                 Image(systemName: choice.symbol)
                     .font(TypeScale.icon(20))
-                    .foregroundStyle(isChosen ? Color.page : Color.ink)
+                    .foregroundStyle(Look.isGlow
+                        ? (isChosen ? GlowColor.link : Color.ink)
+                        : (isChosen ? Color.page : Color.ink))
                     .frame(width: 48, height: 48)
-                    .background(isChosen ? Color.ink : Color.elevated, in: Circle())
-                    .overlay { Circle().strokeBorder(Color.hairlineStrong, lineWidth: 1) }
+                    .background {
+                        if Look.isGlow {
+                            GlowRaised(radius: 17, depth: .button).opacity(isChosen ? 0 : 1)
+                            GlowBuried(radius: 17).opacity(isChosen ? 1 : 0)
+                        } else {
+                            Circle().fill(isChosen ? Color.ink : Color.elevated)
+                            Circle().strokeBorder(Color.hairlineStrong, lineWidth: 1)
+                        }
+                    }
                     .scaleEffect(menu.highlighted == choice ? 1.12 : 1)
             }
             .contentShape(Rectangle())
@@ -339,8 +365,14 @@ struct AddMenuOverlay: View {
                 .font(TypeScale.icon(20))
                 .foregroundStyle(Color.ink)
                 .frame(width: 56, height: 56)
-                .background(Color.elevated, in: Circle())
-                .overlay { Circle().strokeBorder(Color.hairlineStrong, lineWidth: 1) }
+                .background {
+                    if Look.isGlow {
+                        GlowBuried(radius: 20)
+                    } else {
+                        Circle().fill(Color.elevated)
+                        Circle().strokeBorder(Color.hairlineStrong, lineWidth: 1)
+                    }
+                }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

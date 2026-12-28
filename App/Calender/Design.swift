@@ -134,14 +134,22 @@ extension View {
 struct CardSurface: ViewModifier {
     var radius: CGFloat = Radius.card
 
+    @Environment(\.isRowInCard) private var isRowInCard
+
     func body(content: Content) -> some View {
-        content
-            .background(Color.card, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.hairline, lineWidth: 1)
-            }
-            .tokenShadow(.card)
+        if isRowInCard {
+            content
+        } else if Look.isGlow {
+            content.background { GlowRaised(radius: radius, depth: .card) }
+        } else {
+            content
+                .background(Color.card, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(Color.hairline, lineWidth: 1)
+                }
+                .tokenShadow(.card)
+        }
     }
 }
 
@@ -158,9 +166,9 @@ struct SectionHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title.uppercased())
-                .font(TypeScale.micro)
-                .tracking(1.4)
+            Text(Look.isGlow ? title : title.uppercased())
+                .font(Look.isGlow ? TypeScale.subhead : TypeScale.micro)
+                .tracking(Look.isGlow ? 0 : 1.4)
                 .foregroundStyle(Color.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -243,14 +251,19 @@ struct FilterPill: View {
                     Circle().fill(dotColor).frame(width: 7, height: 7)
                 }
                 Text(title)
-                    .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                    .font(Look.isGlow ? TypeScale.subheadSemibold
+                          : .system(size: 14, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(isSelected ? Color.page : Color.ink)
+            .foregroundStyle(Look.isGlow
+                ? (isSelected ? Color.ink : Color.secondaryText)
+                : (isSelected ? Color.page : Color.ink))
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
             .background {
-                if isSelected {
+                if Look.isGlow {
+                    GlowBuried(radius: 15).opacity(isSelected ? 1 : 0)
+                } else if isSelected {
                     Capsule()
                         .fill(Color.ink)
                         .matchedGeometryEffect(id: "filter-pill-selection", in: namespace)
@@ -274,6 +287,16 @@ struct AnimatedCheckbox: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if Look.isGlow {
+            GlowCheckbox(isDone: isDone)
+                .animation(Motion.snappy(reduceMotion: reduceMotion), value: isDone)
+                .accessibilityHidden(true)
+        } else {
+            tick
+        }
+    }
+
+    private var tick: some View {
         ZStack {
             Circle()
                 .strokeBorder(isDone ? color : Color.hairlineStrong, lineWidth: 1.6)
@@ -439,7 +462,9 @@ struct PrimaryPillButtonStyle: ButtonStyle {
 struct LiveTheme: ViewModifier {
     @AppStorage(AppSettings.appearanceKey)
     private var appearanceRaw = AppearanceSetting.system.rawValue
+    @AppStorage(AppSettings.designKey) private var designRaw = DesignSetting.paper.rawValue
     func body(content: Content) -> some View {
+        let _ = DesignSetting.use(designRaw)
         content
             .preferredColorScheme(
                 (AppearanceSetting(rawValue: appearanceRaw) ?? .system).colorScheme

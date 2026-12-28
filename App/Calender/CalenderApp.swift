@@ -19,8 +19,16 @@ struct CalenderApp: App {
     /// two pin the mockup's AMOLED black or warm paper.
     @AppStorage(AppSettings.appearanceKey)
     private var appearanceRaw = AppearanceSetting.system.rawValue
+    @AppStorage(AppSettings.designKey) private var designRaw = DesignSetting.paper.rawValue
+
+    private func followDesign() {
+        AppIcon.follow(
+            DesignSetting(rawValue: designRaw) ?? .paper, AppearanceSetting(rawValue: appearanceRaw) ?? .system
+        )
+    }
 
     var body: some Scene {
+        let _ = DesignSetting.use(designRaw)
         WindowGroup {
             RootView()
                 .environment(model)
@@ -38,7 +46,12 @@ struct CalenderApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await model.returned() } }
+            if phase == .active {
+                Task { await model.returned() }
+                followDesign()
+            }
         }
+        .onChange(of: designRaw) { followDesign() }
+        .onChange(of: appearanceRaw) { followDesign() }
     }
 }

@@ -47,6 +47,8 @@ jobs:
           app="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/Calender.app"
           xcrun vtool -show-build "$app/Calender" | tee /dev/stderr | grep -q 'minos 18.0'
           test -s "$app/GRDB-license.txt"
+          test -s "$app/Outfit-license.txt"
+          test -s "$app/Outfit-ExtraLight.ttf"
       - name: Prepare the simulator
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c '
@@ -73,7 +75,8 @@ jobs:
           xcrun simctl ui "$SIMULATOR" appearance dark
           xcodebuild test-without-building -project Calender.xcodeproj -scheme Calender \
             -derivedDataPath "$RUNNER_TEMP/derived" -destination "id=$SIMULATOR" -parallel-testing-enabled NO \
-            -only-testing:CalenderUITests/CalenderUITests/testDarkModeAndLargeText -resultBundlePath "$RUNNER_TEMP/dark.xcresult"
+            -only-testing:CalenderUITests/CalenderUITests/testDarkModeAndLargeText \
+            -only-testing:CalenderUITests/CalenderUITests/testGlowDesignAndItsCalendar -resultBundlePath "$RUNNER_TEMP/dark.xcresult"
       - name: Pictures
         if: always()
         run: |

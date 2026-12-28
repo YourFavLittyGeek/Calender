@@ -6,8 +6,11 @@ import FoundationModels
 
 // MARK: - Understanding a sentence, on the iPhone
 //
-// Apple's on-device model reads what was typed and returns the user's
-// own words in named fields. It gets that sentence and nothing else: no
+// Fixed rules read everyday sentences first (AssistantReader in
+// Packages/Core); they need no model and work on every iPhone. Only what
+// they are not sure about goes to Apple's on-device model, which returns
+// the user's own words in named fields, and whatever it returns that the
+// user never said is taken out again. It gets that sentence and nothing else: no
 // tasks, no dates, no IDs. Which task and which day are meant is worked
 // out by AssistantPlanner (Packages/Core), and nothing is saved before
 // the user approves it. There is no server and no other model.
@@ -72,14 +75,17 @@ enum AskReader {
         return .needsNewerSystem
     }
 
-    static func read(_ text: String) async throws -> [AssistantRequest] {
+    static func read(_ text: String, with rules: AssistantReader, at now: Moment) async throws -> [AssistantRequest] {
         #if DEBUG
-        if isScripted { return scripted(text) }
+        if isScripted { return AssistantRequest.question(in: text).map { [$0] } ?? scripted(text) }
         #endif
+        if let requests = rules.read(text, at: now) { return requests }
         #if canImport(FoundationModels)
-        if #available(iOS 26, *) { return try await AppleModel.read(text) }
+        if #available(iOS 26, *), availability == .ready {
+            return rules.checked(try await AppleModel.read(text), against: text, at: now)
+        }
         #endif
-        throw AskProblem(text: AskAvailability.needsNewerSystem.text)
+        throw AskProblem(text: "I did not understand that. Try a short sentence, such as “Add an event lunch with Mia on Friday from 1 to 2pm” or “Move the dentist to Monday”.")
     }
 
     #if DEBUG
@@ -117,12 +123,16 @@ private struct Understood {
 @available(iOS 26, *)
 @Generable
 private struct UnderstoodItem {
-    @Guide(description: "add: a new task. move: another day or time for an existing task. finish: an existing task is done. remind: only a reminder. other: a question, or anything else")
+    @Guide(description: "add: a new task or to-do. event: a new meeting, appointment, class or anything else that happens at a time. move: another day or time for something that exists. finish: an existing task is done. delete: remove or cancel something that exists. remind: only a reminder. show: a question about what is on a day or in a week. find: a question about when one named thing is. free: a question about free time. overdue: a question about what is overdue. plan: find times for all tasks of a day or week. other: small talk and anything else")
     var kind: UnderstoodKind
-    @Guide(description: "Short title of the task, without its date, time or reminder")
+    @Guide(description: "Short title in the person's own words, without its date, time or reminder. Empty for show, free, overdue and plan")
     var task: String
-    @Guide(description: "The day and time of the task in the person's own words, such as 'tomorrow at 3pm' or 'by Friday'. Leave out if none was said")
+    @Guide(description: "The day and start time copied from the sentence, such as 'tomorrow at 3pm', 'by Friday' or 'this week'. Leave out if the person said no day and no time")
     var when: String?
+    @Guide(description: "When it ends, copied from the sentence, such as '5pm'. Leave out if none was said")
+    var end: String?
+    @Guide(description: "How many minutes it takes. Leave out if no length was said")
+    var lengthMinutes: Int?
     @Guide(description: "The project or area the person named for a new task. Leave out if none was said")
     var place: String?
     @Guide(description: "For a reminder before the task: how many minutes before. One hour is 60, one day is 1440. Leave out if none was said")
@@ -134,7 +144,7 @@ private struct UnderstoodItem {
 @available(iOS 26, *)
 @Generable
 private enum UnderstoodKind {
-    case add, move, finish, remind, other
+    case add, event, move, finish, delete, remind, show, find, free, overdue, plan, other
 }
 
 @available(iOS 26, *)
@@ -142,9 +152,14 @@ private enum AppleModel {
     private static let instructions = """
         You turn what a person says to their planner into a list of requests. \
         Copy days and times exactly as the person said them. Never work out a date, and never add a day, a time, \
-        a reminder or a task that the person did not mention. \
+        a reminder or a task that the person did not mention. If no day and no time was said, leave them out. \
+        "I should really start on my thesis" is one request: add, task "Start on thesis", and nothing else. \
+        "Put gym in my calendar on Friday from 5 to 6" is one request: event, task "Gym", when "Friday at 5", end "6". \
+        "I am not going to the dentist any more" is one request: delete, task "Dentist". \
         Example: "Call Mia tomorrow at 3 and remind me 10 minutes before. Move Cardio to Friday" is two requests: \
-        add, task "Call Mia", when "tomorrow at 3", reminderMinutesBefore 10; and move, task "Cardio", when "Friday".
+        add, task "Call Mia", when "tomorrow at 3", reminderMinutesBefore 10; and move, task "Cardio", when "Friday". \
+        "Plan the reading for Friday" is one request: add, task "Reading", when "Friday". \
+        "Am I busy on Friday?" is one request: show, when "Friday".
         """
 
     /// A new session each time, so an earlier message never leaks into this one.
@@ -157,7 +172,8 @@ private enum AppleModel {
             return answer.content.requests.map { item in
                 AssistantRequest(
                     kind(item.kind), item.task, when: item.when, place: item.place,
-                    minutesBefore: item.reminderMinutesBefore, remindAt: item.reminderTime
+                    minutesBefore: item.reminderMinutesBefore, remindAt: item.reminderTime,
+                    until: item.end, minutes: item.lengthMinutes
                 )
             }
         } catch let error as LanguageModelSession.GenerationError {
@@ -168,9 +184,16 @@ private enum AppleModel {
     private static func kind(_ kind: UnderstoodKind) -> AssistantRequest.Kind {
         switch kind {
         case .add: .add
+        case .event: .event
+        case .delete: .delete
+        case .find: .find
+        case .free: .free
         case .move: .move
         case .finish: .finish
         case .remind: .remind
+        case .show: .show
+        case .overdue: .overdue
+        case .plan: .plan
         case .other: .other
         }
     }

@@ -63,6 +63,7 @@ final class AssistantTests: XCTestCase {
         for (words, expected) in try [
             ("tomorrow at 9", at(16, 9)), ("tomorrow evening at 8", at(16, 20)), ("this afternoon at 4", at(15, 16)), ("tomorrow at 7 in the evening", at(16, 19)), ("Monday at 12", at(18, 12)), ("at 5 p.m.", at(15, 17)),
             ("3:30 PM tomorrow", at(16, 15, 30)), ("in 20 minutes", at(15, 8, 20)), ("in an hour", at(15, 9)), ("tomorrow at 15:00", at(16, 15)),
+            ("the day after tomorrow", .init(.plannedDay, day(17))), ("half past 3 tomorrow", at(16, 15, 30)), ("tonight at 8", at(15, 20)),
             ("on Friday", .init(.plannedDay, day(22))), ("by Friday", .init(.deadline, day(22))), ("January 20", .init(.plannedDay, day(20)))
         ] {
             let found = try await when(words)
@@ -71,7 +72,7 @@ final class AssistantTests: XCTestCase {
     }
 
     func testUnclearOrPastTimesAreSaidNotGuessed() async throws {
-        for words in ["the day after tomorrow", "every Friday", "soon", "today at 7am"] {
+        for words in ["every Friday", "soon", "today at 7am"] {
             let result = try await plan(.init(.add, "X", when: words))
             XCTAssertEqual(result.proposals, [], words)
             XCTAssertEqual(result.notes.count, 1, words)
@@ -161,5 +162,128 @@ final class AssistantTests: XCTestCase {
             .add(nil, projectID: project.id, categoryID: nil, nil), .add(nil, projectID: nil, categoryID: nil, nil)
         ])
         XCTAssertEqual(result.notes.count, 1)
+    }
+
+    // MARK: Questions
+
+    func testPlainQuestionsNeedNoModel() {
+        func question(_ text: String) -> AssistantRequest? { AssistantRequest.question(in: text) }
+        for text in ["How does my day look?", "Show me my day"] {
+            XCTAssertEqual(question(text), .init(.show, "", when: "my day"), text)
+        }
+        XCTAssertEqual(question("What's on tomorrow?"), .init(.show, "", when: "tomorrow"))
+        XCTAssertEqual(question("What do I have planned for this week"), .init(.show, "", when: "this week"))
+        XCTAssertEqual(question("What’s due Friday?"), .init(.show, "", when: "friday"))
+        for text in ["What is overdue?", "Overdue", "Is anything overdue?", "Show me my overdue tasks"] {
+            XCTAssertEqual(question(text), .init(.overdue, ""), text)
+        }
+        XCTAssertEqual(question("Plan my week"), .init(.plan, "", when: "week"))
+        XCTAssertEqual(question("Please plan my day."), .init(.plan, "", when: "day"))
+        XCTAssertEqual(question("Plan tomorrow"), .init(.plan, "", when: "tomorrow"))
+        // These are tasks, or need the model.
+        for text in [
+            "Plan the reading for Friday", "Show Mia the report on Friday", "Call the dentist tomorrow", "Plan the week trip", "Do the overdue tax",
+            "Finish the overdue report", "Move overdue to Friday", "What is overdue? Then add Milk", "How is the report due Friday going"
+        ] {
+            XCTAssertNil(question(text), text)
+        }
+    }
+
+    func testDaysOfAQuestion() async throws {
+        func question(_ kind: AssistantRequest.Kind, _ when: String?) async throws -> AssistantQuestion? {
+            try await plan(.init(kind, "", when: when)).questions.first
+        }
+        var found = try await question(.show, nil)
+        XCTAssertEqual(found, .show(try day(15)...day(15)))
+        found = try await question(.show, "this week")
+        XCTAssertEqual(found, .show(try day(15)...day(21)))
+        found = try await question(.show, "next week")
+        XCTAssertEqual(found, .show(try day(18)...day(24)))
+        found = try await question(.show, "monday")
+        XCTAssertEqual(found, .show(try day(18)...day(18)))
+        found = try await question(.plan, nil)
+        XCTAssertEqual(found, .plan(try day(15)...day(21)))
+        found = try await question(.plan, "tomorrow")
+        XCTAssertEqual(found, .plan(try day(16)...day(16)))
+        found = try await question(.overdue, nil)
+        XCTAssertEqual(found, .overdue)
+        let unclear = try await plan(.init(.show, "", when: "someday"))
+        XCTAssertEqual(unclear.questions, [])
+        XCTAssertEqual(unclear.notes.count, 1)
+    }
+
+    // MARK: Planning days
+
+    private func schedule(
+        _ days: ClosedRange<LocalDay>, busy: [DateInterval] = [], buffer: TimeInterval = 0, at moment: Moment? = nil
+    ) async throws -> AssistantSchedule.Result {
+        var options = TaskListOptions()
+        options.showsCompleted = false
+        let moment = moment ?? now
+        let rows = try await PlanningLists(store).tasks(options, at: moment).groups.flatMap(\.rows)
+        let blocks = try await store.page(ScheduledWorkBlock.self, .workBlocks(DateInterval(start: date(1, 0), end: date(31, 0)))).items.map(\.value)
+        return try AssistantSchedule(workingHours: WorkingHoursRule.defaultMondayToFriday, workBlocks: blocks, busy: busy, buffer: buffer)
+            .plan(rows, days, at: moment)
+    }
+
+    private func times(_ result: AssistantSchedule.Result) throws -> [String] {
+        try result.proposals.map { proposal in
+            guard case .move(_, let when) = proposal.change else { return "" }
+            let time = try XCTUnwrap(when.time)
+            return "\(proposal.title) \(when.day.day) \(time.hour):\(time.minute)"
+        }
+    }
+
+    func testPlansTheMostUrgentFirstAndKeepsPlannedDays() async throws {
+        let week = try day(15)...day(21)
+        try await add("Later") { $0.deadline = Deadline(due: .day(try! self.day(20))) }
+        try await add("Sunday") { $0.plannedDay = try! self.day(17) }
+        try await add("Monday") { $0.plannedDay = try! self.day(18); $0.estimatedDuration = 3600 }
+        try await add("Old") { $0.plannedDay = try! self.day(11) }
+        try await add("Noon") { $0.deadline = Deadline(due: .moment(try! self.date(15, 12))); $0.estimatedDuration = 7200 }
+        try await add("After") { $0.deadline = Deadline(due: .day(try! self.day(28))) }
+        try await add("Someday")
+        let result = try await schedule(week)
+        XCTAssertEqual(try times(result), ["Noon 15 9:0", "Later 15 11:0", "Old 15 11:30", "Monday 18 9:0"])
+        XCTAssertEqual(result.withoutRoom, ["Sunday"], "Sunday is no working day, and the task is not moved to another")
+        XCTAssertEqual(result.withoutDay, 1)
+        XCTAssertEqual(result.more, 0)
+    }
+
+    func testPlansAroundWhatIsThereAndWithTheGap() async throws {
+        try await add("A") { $0.plannedDay = try! self.day(15) }
+        try await add("B") { $0.plannedDay = try! self.day(15) }
+        let busy = [DateInterval(start: try date(15, 9, 20), end: try date(15, 10, 5))]
+        let result = try await schedule(try day(15)...day(15), busy: busy, buffer: 600)
+        // 10:05 and the gap is 10:15. Then 10:45 and the gap is 10:55, so 11:00.
+        XCTAssertEqual(try times(result), ["A 15 10:15", "B 15 11:0"])
+        // From the next quarter of an hour, never in the past.
+        let later = Moment(try date(15, 16, 5), in: .gmt)
+        let rest = try await schedule(try day(15)...day(15), at: later)
+        XCTAssertEqual(try times(rest), ["A 15 16:15"])
+        XCTAssertEqual(rest.withoutRoom, ["B"], "It would end after working hours")
+    }
+
+    func testApprovedTimesAreNotPlannedAgain() async throws {
+        let task = try await add("A") { $0.plannedDay = try! self.day(11); $0.estimatedDuration = 2700 }
+        try await add("B") { $0.plannedDay = try! self.day(15) }
+        let result = try await schedule(try day(15)...day(21))
+        let first = try XCTUnwrap(result.proposals.first { $0.title == "A" })
+        let entry = try await actions.carryOut(first, at: now)
+        let saved = try await blocks(task.id)
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(saved.first?.endDate.timeIntervalSince(try XCTUnwrap(saved.first).startDate), 2700)
+        let next = try await schedule(try day(15)...day(21))
+        XCTAssertEqual(next.proposals.map(\.title), ["B"])
+        try await store.undo(entry.id, at: now.date)
+        let again = try await schedule(try day(15)...day(21))
+        XCTAssertEqual(again, result)
+    }
+
+    func testPlansNoMoreThanAScreenful() async throws {
+        for index in 1...15 { try await add("T\(index)") { $0.plannedDay = try! self.day(15) } }
+        let result = try await schedule(try day(15)...day(15))
+        XCTAssertEqual(result.proposals.count, AssistantSchedule.maximum)
+        XCTAssertEqual(result.more, 3)
     }
 }

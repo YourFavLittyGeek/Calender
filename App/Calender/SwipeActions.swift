@@ -392,6 +392,7 @@ struct TodaySwipeCard<Content: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.seenSwipeHintKey) private var seenSwipeHint = false
+    @Environment(\.isRowInCard) private var isRowInCard
     private let preferences = SwipePreferences()
 
     /// Where the card is drawn, horizontally.
@@ -417,6 +418,12 @@ struct TodaySwipeCard<Content: View>: View {
             content
                 // 1:1 with the finger: offset is set directly during
                 // the drag, with no animation on it, so there is no lag.
+                // A row without its own surface gets one while it moves over the action.
+                .background {
+                    if isRowInCard, offset != 0 {
+                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Color.card)
+                    }
+                }
                 .offset(x: offset)
                 .scaleEffect(isDragging && !reduceMotion && !AppSettings.reduceAnimation ? 1.01 : 1)
                 // tokenShadow(.lifted) values, only while dragging.

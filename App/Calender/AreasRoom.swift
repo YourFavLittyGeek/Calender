@@ -467,8 +467,9 @@ private struct WheelCard: View {
                 Text(page.name)
                     .font(.system(size: 20, weight: .semibold))
                     .tracking(-0.4)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
+                    // One long word gets smaller instead of breaking in two.
+                    .lineLimit(page.name.contains(" ") ? 2 : 1)
+                    .minimumScaleFactor(0.6)
                     .multilineTextAlignment(.leading)
                 Image(systemName: page.iconName)
                     .font(TypeScale.icon(20))
