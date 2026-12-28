@@ -23,7 +23,7 @@ struct ImportDataScreen: View {
     @State private var isWorking = false
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 Button {
                     showsPicker = true
@@ -184,7 +184,7 @@ struct DeleteAllDataScreen: View {
     }
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 Label(
                     "This deletes everything Calender holds on this iPhone: tasks, areas, projects, routines, work blocks, focus sessions, Trash, the change history, and every backup. There is no undo and no copy left here to restore from.",

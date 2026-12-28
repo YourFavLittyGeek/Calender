@@ -22,7 +22,7 @@ struct WorkingHoursEditor: View {
     ]
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 ForEach($drafts) { $draft in
                     VStack(alignment: .leading, spacing: 8) {
@@ -236,7 +236,7 @@ private struct EditAreaScreen: View {
     }
 
     var body: some View {
-        Form {
+        PageForm {
             Section("Name") {
                 TextField("Area name", text: $name)
             }
@@ -301,7 +301,7 @@ struct ManageProjectsScreen: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 if model.projects.isEmpty {
                     Text("No projects yet. Create one from the Areas room.")
@@ -309,7 +309,7 @@ struct ManageProjectsScreen: View {
                         .foregroundStyle(Color.secondaryText)
                 }
                 ForEach(model.projects) { project in
-                    NavigationLink {
+                    RowLink {
                         EditProjectScreen(project: project)
                     } label: {
                         HStack(spacing: 10) {
@@ -360,18 +360,18 @@ private struct EditProjectScreen: View {
     }
 
     var body: some View {
-        Form {
+        PageForm {
             Section("Name") {
                 TextField("Project name", text: $title)
             }
             Section {
-                Picker("Area", selection: $categoryID) {
+                RowPicker("Area", selection: $categoryID) {
                     Text("No area").tag(UUID?.none)
                     ForEach(model.categories) { category in
                         Text(category.name).font(TypeScale.body).foregroundStyle(Color.ink).tag(UUID?.some(category.id))
                     }
                 }
-                Picker("Progress", selection: $progressMethod) {
+                RowPicker("Progress", selection: $progressMethod) {
                     ForEach(
                         [ProjectProgressMethod.taskCount, .manual],
                         id: \.self
@@ -453,7 +453,7 @@ struct BackupRestoreScreen: View {
     @State private var isWorking = false
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 LabeledContent {
                     Text(model.newestBackup?.text ?? "None yet")

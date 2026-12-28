@@ -21,8 +21,12 @@ struct EmptyStateView: View {
                 .font(TypeScale.icon(30))
                 .foregroundStyle(Color.secondaryText)
                 .frame(width: 76, height: 76)
-                .overlay {
-                    Circle().strokeBorder(Color.hairlineStrong, lineWidth: 1)
+                .background {
+                    if Look.isGlow {
+                        GlowSunken(radius: 26)
+                    } else {
+                        Circle().strokeBorder(Color.hairlineStrong, lineWidth: 1)
+                    }
                 }
                 .accessibilityHidden(true)
             Text(headline)
@@ -35,15 +39,8 @@ struct EmptyStateView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
             if let actionTitle, let action {
-                Button(action: action) {
-                    Text(actionTitle)
-                        .font(TypeScale.bodySemibold)
-                        .foregroundStyle(Color.page)
-                        .padding(.horizontal, Spacing.xl)
-                        .frame(minHeight: 44)
-                        .background(Color.ink, in: Capsule())
-                }
-                .buttonStyle(.plain)
+                Button(actionTitle, action: action)
+                    .buttonStyle(PrimaryPillButtonStyle())
                 .padding(.top, 2)
             }
         }
@@ -131,7 +128,7 @@ struct SurfaceSheet: View {
         NavigationStack {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.page.ignoresSafeArea())
+                .background(PageBackground())
                 .navigationTitle(surface.rawValue)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -933,7 +930,7 @@ struct WelcomeSheet: View {
             }
             .padding(Spacing.xxl)
         }
-        .background(Color.page.ignoresSafeArea())
+        .background(PageBackground())
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $showsWorkingHours) {
             NavigationStack {

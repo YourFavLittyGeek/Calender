@@ -51,10 +51,11 @@ enum Tuning {
     /// Areas wheel (flow mockup): equal linear pitch, so the strip
     /// each neighbour exposes is the same on both sides of the front
     /// card. Drag is 1:1 — one pitch of finger travel is one page.
-    static let wheelPitch: CGFloat = 88
-    static let wheelCardWidth: CGFloat = 116
-    static let wheelCardHeight: CGFloat = 148
-    static let wheelHeight: CGFloat = 192
+    /// The cards of the Glow design are larger and stand further apart.
+    static var wheelPitch: CGFloat { Look.isGlow ? 114 : 88 }
+    static var wheelCardWidth: CGFloat { Look.isGlow ? 140 : 116 }
+    static var wheelCardHeight: CGFloat { Look.isGlow ? 172 : 148 }
+    static var wheelHeight: CGFloat { Look.isGlow ? 222 : 192 }
     /// Side pages turn away around the vertical axis, this many
     /// degrees per page from the front.
     static let wheelTurnDegrees: Double = 26
@@ -181,6 +182,7 @@ struct SectionHeader: View {
                     .monospacedDigit()
             }
         }
+        .padding(.horizontal, Look.isGlow ? 6 : 0)
         .accessibilityElement(children: .combine)
     }
 }
@@ -247,7 +249,7 @@ struct FilterPill: View {
             withAnimation(Motion.snappy(reduceMotion: reduceMotion)) { action() }
         } label: {
             HStack(spacing: 6) {
-                if let dotColor {
+                if let dotColor, !Look.isGlow {
                     Circle().fill(dotColor).frame(width: 7, height: 7)
                 }
                 Text(title)
@@ -443,6 +445,22 @@ struct TagPill: View {
 struct PrimaryPillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
+        if Look.isGlow {
+            configuration.label
+                .font(TypeScale.bodySemibold)
+                .foregroundStyle(GlowColor.link)
+                .padding(.horizontal, Spacing.xl)
+                .frame(minHeight: 46)
+                .background { GlowBuried(radius: 17).opacity(configuration.isPressed ? 1 : 0) }
+                .opacity(isEnabled ? 1 : 0.4)
+                .contentShape(Rectangle())
+                .animation(.easeOut(duration: 0.18), value: configuration.isPressed)
+        } else {
+            pill(configuration)
+        }
+    }
+
+    private func pill(_ configuration: Configuration) -> some View {
         configuration.label
             .font(TypeScale.bodySemibold)
             .foregroundStyle(Color.page)
@@ -469,7 +487,7 @@ struct LiveTheme: ViewModifier {
             .preferredColorScheme(
                 (AppearanceSetting(rawValue: appearanceRaw) ?? .system).colorScheme
             )
-            .presentationBackground(Color.page)
+            .presentationBackground { PageBackground() }
     }
 }
 

@@ -562,7 +562,7 @@ struct RepetitionEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 if existingRuleIsCustom {
                     Section {
                         Label(
@@ -685,13 +685,13 @@ struct RepetitionEditorSheet: View {
             TextField("Title", text: $title)
                 .accessibilityIdentifier("routine-title")
             TextField("Notes", text: $notes, axis: .vertical)
-            Picker("Area", selection: $categoryID) {
+            RowPicker("Area", selection: $categoryID) {
                 Text("No area").tag(UUID?.none)
                 ForEach(model.categories) { category in
                     Text(category.name).tag(UUID?.some(category.id))
                 }
             }
-            Picker("Time it takes", selection: $durationMinutes) {
+            RowPicker("Time it takes", selection: $durationMinutes) {
                 Text("Not set").tag(0)
                 Text("15 min").tag(15)
                 Text("30 min").tag(30)
@@ -798,6 +798,7 @@ struct RepetitionEditorSheet: View {
         return Button {
             apply(preset)
         } label: {
+            if Look.isGlow { glowPreset(preset, isChosen: chosen) } else {
             Text(preset.title.uppercased())
                 .font(TypeScale.mono(12, weight: .semibold))
                 .tracking(1.2)
@@ -819,11 +820,23 @@ struct RepetitionEditorSheet: View {
                 }
                 .rotationEffect(.degrees(chosen && !reduceMotion ? -2 : 0))
                 .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(preset.title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityIdentifier("repetition-preset-\(preset.rawValue)")
+    }
+
+    private func glowPreset(_ preset: Preset, isChosen: Bool) -> some View {
+        Text(preset.title)
+            .font(isChosen ? TypeScale.calloutSemibold : TypeScale.callout)
+            .foregroundStyle(isChosen ? Color.ink : Color.secondaryText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background { GlowBuried(radius: 16).opacity(isChosen ? 1 : 0) }
+            .contentShape(Rectangle())
     }
 
     // MARK: B · Week ribbon
@@ -836,12 +849,14 @@ struct RepetitionEditorSheet: View {
     private var ribbonSection: some View {
         Section {
             ZStack(alignment: .topLeading) {
-                BookmarkRibbon()
-                    .fill(areaColor)
-                    .frame(width: 22, height: 52)
-                    .shadow(color: areaColor.opacity(0.35), radius: 4, y: 3)
-                    .offset(x: 6, y: -16)
-                    .accessibilityHidden(true)
+                if !Look.isGlow {
+                    BookmarkRibbon()
+                        .fill(areaColor)
+                        .frame(width: 22, height: 52)
+                        .shadow(color: areaColor.opacity(0.35), radius: 4, y: 3)
+                        .offset(x: 6, y: -16)
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     dayCircles
                     everyStepper
@@ -863,6 +878,7 @@ struct RepetitionEditorSheet: View {
                 Button {
                     toggle(weekday)
                 } label: {
+                    if Look.isGlow { glowDay(weekday, isChosen: chosen) } else {
                     Text(String(RepetitionDraft.weekdayName(weekday).prefix(1)))
                         .font(TypeScale.subheadSemibold)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -876,6 +892,7 @@ struct RepetitionEditorSheet: View {
                         )
                         .offset(y: chosen && !reduceMotion ? -3 : 0)
                         .contentShape(Circle())
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(RepetitionDraft.weekdayName(weekday))
@@ -883,6 +900,15 @@ struct RepetitionEditorSheet: View {
             }
         }
         .animation(Motion.snappy(reduceMotion: reduceMotion), value: draft.weekdays)
+    }
+
+    private func glowDay(_ weekday: Weekday, isChosen: Bool) -> some View {
+        Text(String(RepetitionDraft.weekdayName(weekday).prefix(1)))
+            .font(TypeScale.subheadSemibold)
+            .foregroundStyle(isChosen ? GlowColor.link : Color.secondaryText)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background { GlowBuried(radius: 15).opacity(isChosen ? 1 : 0) }
+            .contentShape(Rectangle())
     }
 
     /// Days shown lit: the chosen set, or the start day for a
@@ -943,7 +969,7 @@ struct RepetitionEditorSheet: View {
             Image(systemName: symbol)
                 .font(TypeScale.icon(16))
                 .frame(width: 44, height: 44)
-                .background(Color.pill, in: Circle())
+                .background(Look.isGlow ? Color.clear : Color.pill, in: Circle())
                 .foregroundStyle(Color.ink)
                 .contentShape(Circle())
         }
@@ -966,14 +992,14 @@ struct RepetitionEditorSheet: View {
                 HStack(spacing: Spacing.s) {
                     ForEach(days, id: \.self) { day in
                         VStack(spacing: 1) {
-                            Text(RepetitionDraft.weekdayName(day.weekday).uppercased())
+                            Text(Look.isGlow ? RepetitionDraft.weekdayName(day.weekday) : RepetitionDraft.weekdayName(day.weekday).uppercased())
                                 .font(TypeScale.micro)
-                                .tracking(1.4)
-                                .foregroundStyle(Color.overdue)
+                                .tracking(Look.isGlow ? 0 : 1.4)
+                                .foregroundStyle(Look.isGlow ? Color.secondaryText : Color.overdue)
                             Text("\(day.day)")
                                 // At the 28pt Didot floor (was 24,
                                 // below it); tiles have the room.
-                                .font(TypeScale.displayBold(28))
+                                .font(Look.isGlow ? TypeScale.display(28) : TypeScale.displayBold(28))
                                 .monospacedDigit()
                                 .foregroundStyle(Color.ink)
                             Text(Self.monthAbbreviation(day.month))
@@ -983,9 +1009,13 @@ struct RepetitionEditorSheet: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Spacing.s)
-                        .background(Color.pill,
-                                    in: RoundedRectangle(cornerRadius: Radius.tile,
-                                                         style: .continuous))
+                        .background {
+                            if Look.isGlow {
+                                GlowSunken(radius: 14)
+                            } else {
+                                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous).fill(Color.pill)
+                            }
+                        }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(day.text)
                     }
@@ -1023,20 +1053,20 @@ struct RepetitionEditorSheet: View {
 
     private var monthlySection: some View {
         Section("Which day") {
-            Picker("Day", selection: $draft.monthlyMode) {
+            RowPicker("Day", selection: $draft.monthlyMode) {
                 ForEach(RepetitionDraft.MonthlyMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
             }
             if draft.monthlyMode == .position {
-                Picker("Which", selection: $draft.ordinal) {
+                RowPicker("Which", selection: $draft.ordinal) {
                     Text("First").tag(WeekdayOrdinal.first)
                     Text("Second").tag(WeekdayOrdinal.second)
                     Text("Third").tag(WeekdayOrdinal.third)
                     Text("Fourth").tag(WeekdayOrdinal.fourth)
                     Text("Last").tag(WeekdayOrdinal.last)
                 }
-                Picker("Weekday", selection: $draft.monthlyWeekday) {
+                RowPicker("Weekday", selection: $draft.monthlyWeekday) {
                     ForEach(Weekday.allCases, id: \.self) { weekday in
                         Text(RepetitionDraft.weekdayName(weekday)).tag(weekday)
                     }
@@ -1062,13 +1092,19 @@ struct RepetitionEditorSheet: View {
 
     private var endSection: some View {
         Section("Ends") {
-            Picker("Ends", selection: $draft.endMode) {
-                Text("Never").tag(RepetitionDraft.EndMode.never)
-                Text("Date").tag(RepetitionDraft.EndMode.onDate)
-                Text("After").tag(RepetitionDraft.EndMode.afterCount)
+            if Look.isGlow {
+                GlowSegments(
+                    options: [("Never", .never), ("Date", .onDate), ("After", .afterCount)], selection: $draft.endMode
+                )
+            } else {
+                Picker("Ends", selection: $draft.endMode) {
+                    Text("Never").tag(RepetitionDraft.EndMode.never)
+                    Text("Date").tag(RepetitionDraft.EndMode.onDate)
+                    Text("After").tag(RepetitionDraft.EndMode.afterCount)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("repetition-ends")
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("repetition-ends")
             if draft.endMode == .onDate {
                 DatePicker(
                     "Last day", selection: $draft.endDate,
@@ -1161,7 +1197,7 @@ struct RepetitionEditorSheet: View {
             Image(systemName: symbol)
                 .font(TypeScale.icon(20))
                 .frame(width: 52, height: 52)
-                .background(Color.pill, in: Circle())
+                .background(Look.isGlow ? Color.clear : Color.pill, in: Circle())
                 .foregroundStyle(tint)
                 .contentShape(Circle())
         }

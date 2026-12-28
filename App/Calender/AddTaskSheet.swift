@@ -64,7 +64,11 @@ struct AddTaskSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
-                    slip(entry: entry, warnings: warnings)
+                    if Look.isGlow {
+                        glowCapture(entry: entry, warnings: warnings)
+                    } else {
+                        slip(entry: entry, warnings: warnings)
+                    }
 
                     // Pick the date with a tap — typing "tomorrow"
                     // still works and wins over these chips.
@@ -112,8 +116,8 @@ struct AddTaskSheet: View {
                 .padding(Spacing.xl)
                 .padding(.bottom, Spacing.m)
             }
-            .background(Color.page.ignoresSafeArea())
-            .navigationTitle("Add Task")
+            .background(PageBackground())
+            .navigationTitle(Look.isGlow ? "Quick task" : "Add Task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -126,6 +130,12 @@ struct AddTaskSheet: View {
                     Button {
                         save(entry)
                     } label: {
+                        if Look.isGlow {
+                            Text("Save")
+                                .font(TypeScale.bodySemibold)
+                                .foregroundStyle(GlowColor.link)
+                                .opacity(canSave ? 1 : 0.4)
+                        } else {
                         Text("Save")
                             .font(TypeScale.subheadSemibold)
                             .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
@@ -136,6 +146,7 @@ struct AddTaskSheet: View {
                                 in: Capsule()
                             )
                             .opacity(canSave ? 1 : 0.35)
+                        }
                     }
                     .disabled(!canSave)
                 }
@@ -180,7 +191,7 @@ struct AddTaskSheet: View {
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(Color.pill, in: Capsule())
+                .background(Look.isGlow ? Color.clear : Color.pill, in: Capsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -204,6 +215,93 @@ struct AddTaskSheet: View {
             }
             Spacer(minLength: 0)
         }
+    }
+
+    // MARK: In the Glow design
+
+    /// What is typed is sunken; what it means is a card of rows below it.
+    private func glowCapture(entry: TypedEntry, warnings: [String]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.l) {
+            TextField("Call Mia tomorrow at 3pm", text: $text, axis: .vertical)
+                .font(TypeScale.headlineRegular)
+                .foregroundStyle(Color.ink)
+                .focused($isFocused)
+                .submitLabel(.done)
+                .onSubmit { save(entry) }
+                .accessibilityIdentifier("task-text")
+                .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
+                .background { GlowSunken(radius: 24) }
+            ForEach(warnings, id: \.self) { warning in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(TypeScale.icon(15))
+                        .accessibilityHidden(true)
+                    Text(warning).font(TypeScale.subhead)
+                }
+                .foregroundStyle(Color.overdue)
+                .padding(.horizontal, 6)
+            }
+            if !displayTitle(entry).isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: "Will be saved as")
+                    glowFacts(entry)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: warnings)
+        .animation(Motion.smooth(reduceMotion: reduceMotion), value: entry.parts.count)
+    }
+
+    private func glowFacts(_ entry: TypedEntry) -> some View {
+        GlowGroup {
+            glowFact("Task", displayTitle(entry))
+            ForEach(Array(entry.parts.enumerated()), id: \.offset) { _, part in
+                glowFact(receiptLabel(for: part), style(for: part).text, isWarning: style(for: part).isWarning, words: words(of: part, in: entry))
+            }
+            if let minutes = defaultDurationMinutes(entry) {
+                glowFact("Duration", "\(minutes) min, default")
+            }
+            if let repetition {
+                glowFact("Repeats", repetition.summary)
+            }
+        }
+    }
+
+    private func words(of part: TypedEntry.Part, in entry: TypedEntry) -> String? {
+        part.range.map { String(entry.text[$0]) }
+    }
+
+    /// With the words it came from, it can be taken back into the title.
+    private func glowFact(_ name: String, _ value: String, isWarning: Bool = false, words: String? = nil) -> some View {
+        HStack(spacing: Spacing.s) {
+            Text(name)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.ink)
+                .fixedSize()
+            Text(value)
+                .font(TypeScale.callout)
+                .monospacedDigit()
+                .foregroundStyle(isWarning ? Color.overdue : Color.secondaryText)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            if let words {
+                Button {
+                    withAnimation(Motion.snappy(reduceMotion: reduceMotion)) { ignored.append(words) }
+                } label: {
+                    GlowIcon(.close, size: 18)
+                        .foregroundStyle(Color.secondaryText)
+                        .frame(width: 40, height: 44)
+                }
+                .buttonStyle(GlowFlatButtonStyle(radius: 14))
+                .padding(.trailing, -10)
+                .accessibilityLabel("Remove \(value), keep its words in the title")
+            }
+        }
+        .frame(minHeight: 50)
     }
 
     // MARK: The slip
@@ -588,16 +686,18 @@ struct AddTaskSheet: View {
             isFocused = true
         } label: {
             Text(token)
-                .font(TypeScale.mono(14, weight: .medium))
+                .font(Look.isGlow ? TypeScale.callout : TypeScale.mono(14, weight: .medium))
                 .foregroundStyle(color)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 38)
-                .background(Color.pill, in: Capsule())
+                .background(Look.isGlow ? Color.clear : Color.pill, in: Capsule())
                 .overlay {
-                    Capsule().strokeBorder(
-                        color.opacity(0.45),
-                        style: StrokeStyle(lineWidth: 1, dash: [4, 3])
-                    )
+                    if !Look.isGlow {
+                        Capsule().strokeBorder(
+                            color.opacity(0.45),
+                            style: StrokeStyle(lineWidth: 1, dash: [4, 3])
+                        )
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -701,13 +801,19 @@ struct DayChoiceChips: View {
                         .font(TypeScale.icon(14))
                 }
                 Text(title)
-                    .font(TypeScale.subhead.weight(selected ? .semibold : .medium))
+                    .font(Look.isGlow ? TypeScale.subheadSemibold : TypeScale.subhead.weight(selected ? .semibold : .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(selected ? Color.page : Color.ink)
+            .foregroundStyle(Look.isGlow ? (selected ? Color.ink : Color.secondaryText) : selected ? Color.page : Color.ink)
             .padding(.horizontal, 13)
             .frame(minHeight: 38)
-            .background(selected ? Color.ink : Color.pill, in: Capsule())
+            .background {
+                if Look.isGlow {
+                    GlowBuried(radius: 15).opacity(selected ? 1 : 0)
+                } else {
+                    Capsule().fill(selected ? Color.ink : Color.pill)
+                }
+            }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

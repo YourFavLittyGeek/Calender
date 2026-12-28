@@ -79,93 +79,11 @@ struct TaskEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("Title", text: $title)
-                    .font(TypeScale.title)
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("editor-title")
-
-                ledgerRow(
-                    icon: Glyph.area, label: "Area",
-                    value: model.category(categoryID)?.name ?? "None",
-                    identifier: "editor-area",
-                    next: { cycleArea(1) }, previous: { cycleArea(-1) }
-                ) { picker = .area }
-                ledgerRow(
-                    icon: Glyph.project, label: "Project",
-                    value: model.project(projectID)?.title ?? "None",
-                    identifier: "editor-project",
-                    next: { cycleProject(1) }, previous: { cycleProject(-1) }
-                ) { if canChangeProject() { picker = .project } }
-                ledgerRow(
-                    icon: "calendar", label: "Planned",
-                    value: plannedDay?.shortText ?? "None",
-                    identifier: "editor-planned",
-                    next: { stepPlanned(1) }, previous: { stepPlanned(-1) }
-                ) { picker = .planned }
-                ledgerRow(
-                    icon: "flag", label: "Deadline",
-                    value: deadline?.text ?? "None",
-                    identifier: "editor-deadline",
-                    next: { stepDeadline(1) }, previous: { stepDeadline(-1) }
-                ) { picker = .deadline }
-                ledgerRow(
-                    icon: "clock", label: "Estimate",
-                    value: estimate.map(durationText) ?? "None",
-                    identifier: "editor-estimate",
-                    next: { cycleEstimate(1) }, previous: { cycleEstimate(-1) }
-                ) { picker = .estimate }
-                ledgerRow(
-                    icon: "exclamationmark", label: "Priority",
-                    value: priority.label,
-                    identifier: "editor-priority",
-                    next: { cyclePriority(1) }, previous: { cyclePriority(-1) }
-                ) { picker = .priority }
-                repeatRow
-                tagsRow
-
-                ZStack(alignment: .topLeading) {
-                    if notes.isEmpty {
-                        Text("Notes")
-                            .font(TypeScale.body)
-                            .foregroundStyle(Color.secondaryText)
-                            .padding(.top, 8)
-                            .padding(.leading, 5)
-                            .allowsHitTesting(false)
-                    }
-                    TextEditor(text: $notes)
-                        .font(TypeScale.body)
-                        .foregroundStyle(Color.ink)
-                        .scrollContentBackground(.hidden)
-                        .accessibilityIdentifier("editor-notes")
-                }
-                .frame(height: 54)
-                .padding(.horizontal, 7)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                        .strokeBorder(Color.hairline, lineWidth: 1)
-                }
-
-                subtaskSection
-
-                if let problem {
-                    Text(problem)
-                        .font(TypeScale.caption)
-                        .foregroundStyle(Color.overdue)
-                        .lineLimit(2)
-                }
-                Text("Swipe a row to change it · tap for the picker")
-                    .font(TypeScale.caption)
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(maxWidth: .infinity)
-                    .multilineTextAlignment(.center)
+            Group {
+                if Look.isGlow { glowContent } else { ledger }
             }
-            .padding(.horizontal, Spacing.screenInset)
-            .padding(.vertical, Spacing.m)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle("Edit Task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -208,6 +126,191 @@ struct TaskEditorSheet: View {
         .feedbackHost()
     }
 
+    // MARK: The page
+
+    private var ledger: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Title", text: $title)
+                .font(TypeScale.title)
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+                .accessibilityIdentifier("editor-title")
+
+            fieldRows
+            notesField
+
+            subtaskSection
+
+            if let problem {
+                Text(problem)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.overdue)
+                    .lineLimit(2)
+            }
+            Text("Swipe a row to change it · tap for the picker")
+                .font(TypeScale.caption)
+                .foregroundStyle(Color.secondaryText)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, Spacing.screenInset)
+        .padding(.vertical, Spacing.m)
+    }
+
+    /// The same in the Glow design: one card of rows, and it scrolls.
+    private var glowContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                TextField("Title", text: $title)
+                    .font(TypeScale.display(38))
+                    .tracking(-1.4)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .accessibilityIdentifier("editor-title")
+                GlowGroup { fieldRows }
+                notesField
+                glowSubtasks
+                if let problem {
+                    Text(problem)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Color.overdue)
+                        .padding(.horizontal, 6)
+                }
+                Text("Swipe a row to change it, or tap it to choose")
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, Spacing.screenInset)
+            .padding(.top, Spacing.s)
+            .padding(.bottom, 40)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var glowSubtasks: some View {
+        let rows = model.subtasks(of: task.id)
+        let done = rows.count { $0.task.isCompleted }
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Subtasks", detail: rows.isEmpty ? nil : "\(done) of \(rows.count)")
+            GlowGroup {
+                ForEach(rows) { subtaskRow($0) }
+                HStack(spacing: Spacing.s) {
+                    TextField("Add subtask", text: $newSubtask)
+                        .font(TypeScale.body)
+                        .foregroundStyle(Color.ink)
+                        .submitLabel(.done)
+                        .onSubmit { addSubtask() }
+                        .accessibilityIdentifier("editor-add-subtask")
+                    Button { addSubtask() } label: {
+                        GlowIcon(.plus, size: 21)
+                            .foregroundStyle(GlowColor.link)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(GlowFlatButtonStyle(radius: 15))
+                    .accessibilityLabel("Add subtask")
+                }
+                .frame(minHeight: 54)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var fieldRows: some View {
+        ledgerRow(
+            icon: Glyph.area, label: "Area",
+            value: model.category(categoryID)?.name ?? "None",
+            identifier: "editor-area",
+            next: { cycleArea(1) }, previous: { cycleArea(-1) }
+        ) { picker = .area }
+        ledgerRow(
+            icon: Glyph.project, label: "Project",
+            value: model.project(projectID)?.title ?? "None",
+            identifier: "editor-project",
+            next: { cycleProject(1) }, previous: { cycleProject(-1) }
+        ) { if canChangeProject() { picker = .project } }
+        ledgerRow(
+            icon: "calendar", label: "Planned",
+            value: plannedDay?.shortText ?? "None",
+            identifier: "editor-planned",
+            next: { stepPlanned(1) }, previous: { stepPlanned(-1) }
+        ) { picker = .planned }
+        ledgerRow(
+            icon: "flag", label: "Deadline",
+            value: deadline?.text ?? "None",
+            identifier: "editor-deadline",
+            next: { stepDeadline(1) }, previous: { stepDeadline(-1) }
+        ) { picker = .deadline }
+        ledgerRow(
+            icon: "clock", label: "Estimate",
+            value: estimate.map(durationText) ?? "None",
+            identifier: "editor-estimate",
+            next: { cycleEstimate(1) }, previous: { cycleEstimate(-1) }
+        ) { picker = .estimate }
+        ledgerRow(
+            icon: "exclamationmark", label: "Priority",
+            value: priority.label,
+            identifier: "editor-priority",
+            next: { cyclePriority(1) }, previous: { cyclePriority(-1) }
+        ) { picker = .priority }
+        repeatRow
+        tagsRow
+    }
+
+    private var notesField: some View {
+        ZStack(alignment: .topLeading) {
+            if notes.isEmpty {
+                Text("Notes")
+                    .font(TypeScale.body)
+                    .foregroundStyle(Color.secondaryText)
+                    .padding(.top, 8)
+                    .padding(.leading, 5)
+                    .allowsHitTesting(false)
+            }
+            TextEditor(text: $notes)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.ink)
+                .scrollContentBackground(.hidden)
+                .accessibilityIdentifier("editor-notes")
+        }
+        .frame(height: Look.isGlow ? 92 : 54)
+        .padding(.horizontal, Look.isGlow ? 13 : 7)
+        .padding(.vertical, Look.isGlow ? 6 : 0)
+        .fieldSurface(radius: Radius.tile, glow: 22)
+        .overlay {
+            if !Look.isGlow {
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                    .strokeBorder(Color.hairline, lineWidth: 1)
+            }
+        }
+    }
+
+    /// Icon and name at the start of a row.
+    @ViewBuilder
+    private func rowName(_ name: String, icon: String) -> some View {
+        Image(systemName: icon)
+            .font(TypeScale.icon(.row))
+            .foregroundStyle(Color.secondaryText)
+            .frame(width: Look.isGlow ? 26 : 20)
+            .accessibilityHidden(true)
+        if Look.isGlow {
+            Text(name)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.ink)
+                .fixedSize()
+        } else {
+            Text(name.uppercased())
+                .font(TypeScale.micro)
+                .tracking(1.2)
+                .foregroundStyle(Color.secondaryText)
+                .frame(width: 82, alignment: .leading)
+                .lineLimit(1)
+        }
+    }
+
     // MARK: Ledger rows
 
     private func ledgerRow(
@@ -229,32 +332,17 @@ struct TaskEditorSheet: View {
             spokenLabel: "\(label), \(value)", identifier: identifier
         ) {
             HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(TypeScale.icon(.row))
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
-                Text(label.uppercased())
-                    .font(TypeScale.micro)
-                    .tracking(1.2)
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(width: 82, alignment: .leading)
-                    .lineLimit(1)
+                rowName(label, icon: icon)
                 Spacer(minLength: 0)
                 Text(value)
-                    .font(TypeScale.calloutSemibold)
-                    .foregroundStyle(Color.ink)
+                    .font(Look.isGlow ? TypeScale.callout : TypeScale.calloutSemibold)
+                    .foregroundStyle(Look.isGlow ? Color.secondaryText : Color.ink)
                     .monospacedDigit()
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                    .strokeBorder(Color.hairline, lineWidth: 1)
-            }
+            .frame(minHeight: Look.isGlow ? 50 : 44)
+            .ledgerSurface()
         }
     }
 
@@ -265,20 +353,11 @@ struct TaskEditorSheet: View {
             if !live.isCompleted { showsRepetition = true }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "repeat")
-                    .font(TypeScale.icon(.row))
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
-                Text("REPEAT")
-                    .font(TypeScale.micro)
-                    .tracking(1.2)
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(width: 82, alignment: .leading)
+                rowName("Repeat", icon: "repeat")
                 Spacer(minLength: 0)
                 Text(live.schedule == nil ? "Never" : "Repeating")
-                    .font(TypeScale.calloutSemibold)
-                    .foregroundStyle(live.isCompleted ? Color.secondaryText : Color.ink)
+                    .font(Look.isGlow ? TypeScale.callout : TypeScale.calloutSemibold)
+                    .foregroundStyle(live.isCompleted || Look.isGlow ? Color.secondaryText : Color.ink)
                     .lineLimit(1)
                 if !live.isCompleted {
                     Image(systemName: "chevron.right")
@@ -287,13 +366,8 @@ struct TaskEditorSheet: View {
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                    .strokeBorder(Color.hairline, lineWidth: 1)
-            }
+            .frame(minHeight: Look.isGlow ? 50 : 44)
+            .ledgerSurface()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -310,20 +384,11 @@ struct TaskEditorSheet: View {
     /// what is shown is exactly what will be parsed on save.
     private var tagsRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: Glyph.tag)
-                .font(TypeScale.icon(.row))
-                .foregroundStyle(Color.secondaryText)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            Text("TAGS")
-                .font(TypeScale.micro)
-                .tracking(1.2)
-                .foregroundStyle(Color.secondaryText)
-                .frame(width: 82, alignment: .leading)
-                .lineLimit(1)
+            rowName("Tags", icon: Glyph.tag)
             TextField("+errands +home", text: $tagsText)
-                .font(TypeScale.calloutSemibold)
-                .foregroundStyle(Color.ink)
+                .font(Look.isGlow ? TypeScale.callout : TypeScale.calloutSemibold)
+                .foregroundStyle(parsedTags == nil && Look.isGlow ? Color.overdue : Color.ink)
+                .multilineTextAlignment(Look.isGlow ? .trailing : .leading)
                 .lineLimit(1)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -331,13 +396,8 @@ struct TaskEditorSheet: View {
                 .accessibilityIdentifier("editor-tags")
                 .accessibilityLabel("Tags, separated by spaces, each starting with plus")
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 44)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                .strokeBorder(parsedTags == nil ? Color.overdue : Color.hairline, lineWidth: 1)
-        }
+        .frame(minHeight: Look.isGlow ? 50 : 44)
+        .ledgerSurface(edge: parsedTags == nil ? Color.overdue : Color.hairline)
     }
 
     // MARK: Subtasks
@@ -425,11 +485,15 @@ struct TaskEditorSheet: View {
             identifier: "editor-subtask"
         ) {
             HStack(spacing: 10) {
-                Circle()
-                    .strokeBorder(done ? Color.clear : Color.secondaryText, lineWidth: 1.4)
-                    .background(Circle().fill(done ? Color.green : Color.clear))
-                    .frame(width: 12, height: 12)
-                    .accessibilityHidden(true)
+                if Look.isGlow {
+                    GlowCheckbox(isDone: done)
+                } else {
+                    Circle()
+                        .strokeBorder(done ? Color.clear : Color.secondaryText, lineWidth: 1.4)
+                        .background(Circle().fill(done ? Color.green : Color.clear))
+                        .frame(width: 12, height: 12)
+                        .accessibilityHidden(true)
+                }
                 Text(row.task.title)
                     .font(TypeScale.callout)
                     .strikethrough(done)
@@ -444,13 +508,8 @@ struct TaskEditorSheet: View {
                         .monospacedDigit()
                 }
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                    .strokeBorder(Color.hairline, lineWidth: 1)
-            }
+            .frame(minHeight: Look.isGlow ? 50 : 44)
+            .ledgerSurface()
         }
     }
 
@@ -612,7 +671,7 @@ struct TaskEditorSheet: View {
                     ) { priority = $0 }
                 }
             }
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle(kind.rawValue.capitalized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -629,7 +688,7 @@ struct TaskEditorSheet: View {
         ScrollView {
             VStack(spacing: 0) {
                 ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                    if index > 0 { Divider().padding(.leading, 16) }
+                    if index > 0 { Divider().padding(.leading, Look.isGlow ? 0 : 16) }
                     Button {
                         choose(option.1)
                         picker = nil
@@ -647,7 +706,7 @@ struct TaskEditorSheet: View {
                                     .accessibilityHidden(true)
                             }
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Look.isGlow ? 4 : 16)
                         .frame(minHeight: 48)
                         .contentShape(Rectangle())
                     }
@@ -701,6 +760,7 @@ struct TaskEditorSheet: View {
             ))
             .font(TypeScale.body)
             .frame(minHeight: 44)
+            .glowSwitch()
             DatePicker(
                 "Deadline",
                 selection: Binding(
@@ -788,6 +848,9 @@ struct HistorySheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 10) {
+                if Look.isGlow {
+                    GlowSegments(options: Filter.allCases.map { ($0.rawValue, $0) }, selection: $filter)
+                } else {
                 HStack(spacing: 6) {
                     ForEach(Filter.allCases) { item in
                         Button {
@@ -810,6 +873,7 @@ struct HistorySheet: View {
                     }
                     Spacer(minLength: 0)
                 }
+                }
 
                 if let problem {
                     Text(problem)
@@ -829,8 +893,9 @@ struct HistorySheet: View {
                     .frame(maxHeight: .infinity)
                 } else {
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
+                        LazyVStack(alignment: .leading, spacing: Look.isGlow ? 24 : 14) {
                             ForEach(sections, id: \.day) { section in
+                                if Look.isGlow { glowDay(section.day, section.entries) } else {
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                                         // 22pt is below the Didot floor:
@@ -851,13 +916,14 @@ struct HistorySheet: View {
                                         historyRow(entry)
                                     }
                                 }
+                                }
                             }
                         }
                         .padding(.bottom, 8)
                     }
                 }
 
-                Text("Swipe a row either way to undo it · swipe again to redo")
+                Text(Look.isGlow ? "Swipe or tap a row to undo it, and again to redo it" : "Swipe a row either way to undo it · swipe again to redo")
                     .font(TypeScale.caption)
                     .foregroundStyle(Color.secondaryText)
                     .frame(maxWidth: .infinity)
@@ -866,7 +932,7 @@ struct HistorySheet: View {
             .padding(.horizontal, Spacing.screenInset)
             .padding(.vertical, Spacing.m)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -878,6 +944,16 @@ struct HistorySheet: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .task { await reload() }
         .feedbackHost(showsUndo: false)
+    }
+
+    private func glowDay(_ day: LocalDay, _ entries: [HistoryEntry]) -> some View {
+        let date = day.start(in: .current)
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+            GlowGroup {
+                ForEach(entries) { historyRow($0) }
+            }
+        }
     }
 
     private func reload() async {
@@ -927,6 +1003,13 @@ struct HistorySheet: View {
             identifier: "history-row"
         ) {
             HStack(spacing: 10) {
+                if Look.isGlow {
+                    Image(systemName: presentation.symbol)
+                        .font(TypeScale.icon(18))
+                        .foregroundStyle(Color.secondaryText)
+                        .frame(width: 26)
+                        .accessibilityHidden(true)
+                } else {
                 Image(systemName: presentation.symbol)
                     .font(TypeScale.icon(.badge))
                     .foregroundStyle(presentation.tint)
@@ -934,6 +1017,7 @@ struct HistorySheet: View {
                     .background(presentation.tint.opacity(0.14),
                                 in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(presentation.title)
                         .font(TypeScale.calloutMedium)
@@ -950,7 +1034,14 @@ struct HistorySheet: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if action.undone {
+                if Look.isGlow {
+                    // Lit only where it can still be done.
+                    if action.available {
+                        Text(action.verb)
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(GlowColor.link)
+                    }
+                } else if action.undone {
                     Text("UNDONE")
                         .font(TypeScale.micro)
                         .tracking(0.8)
@@ -965,15 +1056,11 @@ struct HistorySheet: View {
                     .font(TypeScale.caption)
                     .foregroundStyle(Color.secondaryText)
                     .monospacedDigit()
+                    .lineLimit(1)
                     .frame(width: 64, alignment: .trailing)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 48)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                    .strokeBorder(Color.hairline, lineWidth: 1)
-            }
+            .frame(minHeight: Look.isGlow ? 56 : 48)
+            .ledgerSurface()
             .opacity(busy.contains(entry.id) ? 0.55 : 1)
         }
     }

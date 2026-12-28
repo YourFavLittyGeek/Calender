@@ -416,6 +416,41 @@ struct AskRoom: View {
             Text("Your words stay on this iPhone.")
                 .font(TypeScale.subhead)
                 .foregroundStyle(Color.secondaryText)
+            if Look.isGlow { glowExamples } else { paperExamples }
+            if availability != .ready { unavailable }
+        }
+    }
+
+    private var glowExamples: some View {
+        GlowGroup {
+            ForEach(Self.examples, id: \.self) { example in
+                Button {
+                    session.draft = example
+                    isFocused = true
+                } label: {
+                    HStack(spacing: Spacing.m) {
+                        Text(example)
+                            .font(TypeScale.body)
+                            .foregroundStyle(Color.ink)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.right")
+                            .font(TypeScale.icon(12))
+                            .foregroundStyle(Color.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.vertical, Spacing.s)
+                    .frame(minHeight: 54)
+                }
+                .buttonStyle(GlowRowButtonStyle())
+                .accessibilityHint("Puts this in the text field")
+            }
+        }
+        .padding(.top, Spacing.s)
+    }
+
+    private var paperExamples: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
             ForEach(Self.examples, id: \.self) { example in
                 Button {
                     session.draft = example
@@ -434,7 +469,6 @@ struct AskRoom: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Puts this in the text field")
             }
-            if availability != .ready { unavailable }
         }
     }
 
@@ -454,12 +488,7 @@ struct AskRoom: View {
 
     private func messageView(_ message: AskSession.Message) -> some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
-            Text(message.question)
-                .font(TypeScale.body)
-                .foregroundStyle(Color.page)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Color.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            question(message.question)
                 .padding(.leading, 48)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             if let answer = message.answer {
@@ -481,11 +510,16 @@ struct AskRoom: View {
             ForEach(message.sections) { section in
                 sectionView(section)
             }
-            ForEach(message.cards) { card in
-                cardView(card, in: message.id)
-            }
             let waiting = message.cards.count { $0.state == .waiting }
-            if waiting > 1, !message.isChoice {
+            let canApproveAll = waiting > 1 && !message.isChoice
+            if Look.isGlow {
+                if !message.cards.isEmpty { glowCards(message, approveAll: canApproveAll ? waiting : nil) }
+            } else {
+                ForEach(message.cards) { card in
+                    cardView(card, in: message.id)
+                }
+            }
+            if canApproveAll, !Look.isGlow {
                 Button("Approve all \(waiting)") {
                     Task { await session.approveAll(in: message.id, model) }
                 }
@@ -494,6 +528,54 @@ struct AskRoom: View {
                 .accessibilityIdentifier("ask-approve-all")
             }
         }
+    }
+
+    /// What you said: sunken in Glow, like everything that is written.
+    @ViewBuilder
+    private func question(_ text: String) -> some View {
+        if Look.isGlow {
+            Text(text)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 13)
+                .background { GlowSunken(radius: 24) }
+        } else {
+            Text(text)
+                .font(TypeScale.body)
+                .foregroundStyle(Color.page)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+    }
+
+    /// All changes of an answer in one card.
+    private func glowCards(_ message: AskSession.Message, approveAll count: Int?) -> some View {
+        GlowGroup {
+            ForEach(message.cards) { card in
+                cardContent(card, in: message.id)
+                    .padding(.vertical, 9)
+                    .opacity(isOut(card) ? 0.55 : 1)
+                    .animation(Motion.smooth(reduceMotion: reduceMotion), value: card.state)
+            }
+            if let count {
+                Button {
+                    Task { await session.approveAll(in: message.id, model) }
+                } label: {
+                    Text("Approve all \(count)")
+                        .font(TypeScale.bodySemibold)
+                        .foregroundStyle(GlowColor.link)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                }
+                .buttonStyle(GlowRowButtonStyle())
+                .accessibilityIdentifier("ask-approve-all")
+            }
+        }
+    }
+
+    private func isOut(_ card: AskSession.Card) -> Bool {
+        card.state == .dismissed || card.state == .undone
     }
 
     @ViewBuilder
@@ -536,13 +618,35 @@ struct AskRoom: View {
                     .monospacedDigit()
             }
         }
-        .frame(minHeight: line.target == nil ? nil : 32)
+        .frame(minHeight: Look.isGlow ? 48 : line.target == nil ? nil : 32)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(line.isDone ? "Done" : "")
     }
 
+    @ViewBuilder
     private func sectionView(_ section: AskAnswer.Section) -> some View {
+        if Look.isGlow { glowSection(section) } else { paperSection(section) }
+    }
+
+    private func glowSection(_ section: AskAnswer.Section) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let title = section.title {
+                SectionHeader(title: title).accessibilityAddTraits(.isHeader)
+            }
+            GlowGroup {
+                ForEach(section.lines) { lineView($0) }
+                if section.more > 0 {
+                    Text("and \(section.more) more")
+                        .font(TypeScale.subhead)
+                        .foregroundStyle(Color.secondaryText)
+                        .frame(minHeight: 48)
+                }
+            }
+        }
+    }
+
+    private func paperSection(_ section: AskAnswer.Section) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             if let title = section.title {
                 Text(title)
@@ -565,14 +669,24 @@ struct AskRoom: View {
     }
 
     private func cardView(_ card: AskSession.Card, in message: UUID) -> some View {
+        cardContent(card, in: message)
+            .padding(Spacing.m)
+            .cardSurface()
+            .opacity(isOut(card) ? 0.55 : 1)
+            .animation(Motion.smooth(reduceMotion: reduceMotion), value: card.state)
+    }
+
+    private func cardContent(_ card: AskSession.Card, in message: UUID) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             HStack(spacing: Spacing.m) {
-                Image(systemName: card.symbol)
-                    .font(TypeScale.icon(.row))
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 34, height: 34)
-                    .background(Color.pill, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-                    .accessibilityHidden(true)
+                if !Look.isGlow {
+                    Image(systemName: card.symbol)
+                        .font(TypeScale.icon(.row))
+                        .foregroundStyle(Color.ink)
+                        .frame(width: 34, height: 34)
+                        .background(Color.pill, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.title)
                         .font(TypeScale.bodyMedium)
@@ -601,10 +715,6 @@ struct AskRoom: View {
                 .frame(minHeight: 44)
             }
         }
-        .padding(Spacing.m)
-        .cardSurface()
-        .opacity(card.state == .dismissed || card.state == .undone ? 0.55 : 1)
-        .animation(Motion.smooth(reduceMotion: reduceMotion), value: card.state)
     }
 
     private func freeTimes(_ card: AskSession.Card, in message: UUID) -> some View {
@@ -615,14 +725,7 @@ struct AskRoom: View {
             ForEach(card.times, id: \.self) { time in
                 let text = time.formatted(date: .omitted, time: .shortened)
                 Button(text) { session.use(time, for: card, in: message, model) }
-                    .font(TypeScale.subheadSemibold)
-                    .foregroundStyle(Color.ink)
-                    .padding(.horizontal, Spacing.m)
-                    .frame(minHeight: 32)
-                    .background(Color.pill, in: Capsule())
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(.plain)
+                    .buttonStyle(FreeTimeButtonStyle())
                     .accessibilityLabel("Use \(text) for \(card.title)")
             }
         }
@@ -651,7 +754,7 @@ struct AskRoom: View {
         case .saved:
             Button("Undo") { Task { await session.undo(card, in: message, model) } }
                 .font(TypeScale.calloutSemibold)
-                .foregroundStyle(Color.ink)
+                .foregroundStyle(Look.isGlow ? GlowColor.link : Color.ink)
                 .frame(minWidth: 52, minHeight: 44)
                 .contentShape(Rectangle())
                 .buttonStyle(.plain)
@@ -663,7 +766,23 @@ struct AskRoom: View {
         }
     }
 
+    @ViewBuilder
     private func circle(_ symbol: String, _ label: String, isPrimary: Bool, action: @escaping () -> Void) -> some View {
+        if Look.isGlow {
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: isPrimary ? .regular : .light))
+                    .foregroundStyle(isPrimary ? GlowColor.link : Color.secondaryText)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(GlowFlatButtonStyle(radius: 15))
+            .accessibilityLabel(label)
+        } else {
+            paperCircle(symbol, label, isPrimary: isPrimary, action: action)
+        }
+    }
+
+    private func paperCircle(_ symbol: String, _ label: String, isPrimary: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(TypeScale.captionBold)
@@ -690,13 +809,7 @@ struct AskRoom: View {
                 isFocused = false
                 Task { await session.send(model) }
             } label: {
-                Image(systemName: "arrow.up")
-                    .font(TypeScale.calloutSemibold)
-                    .foregroundStyle(Color.page)
-                    .frame(width: 34, height: 34)
-                    .background(Color.ink.opacity(canSend ? 1 : 0.35), in: Circle())
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
+                sendIcon
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
@@ -704,16 +817,79 @@ struct AskRoom: View {
             .accessibilityIdentifier("ask-send")
         }
         .padding(.leading, Spacing.l)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(Color.hairlineStrong, lineWidth: 1)
-        }
+        .padding(.vertical, Look.isGlow ? 4 : 0)
+        .background { fieldSurface }
         .padding(.horizontal, Spacing.l)
         .padding(.vertical, Spacing.s)
-        .background(Color.page)
+        .background { fieldBackdrop }
+    }
+
+    @ViewBuilder
+    private var sendIcon: some View {
+        if Look.isGlow {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 19, weight: .light))
+                .foregroundStyle(canSend ? GlowColor.link : Color.secondaryText)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        } else {
+            Image(systemName: "arrow.up")
+                .font(TypeScale.calloutSemibold)
+                .foregroundStyle(Color.page)
+                .frame(width: 34, height: 34)
+                .background(Color.ink.opacity(canSend ? 1 : 0.35), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+    }
+
+    @ViewBuilder
+    private var fieldSurface: some View {
+        if Look.isGlow {
+            GlowSunken(radius: 24)
+        } else {
+            let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+            shape.fill(Color.card)
+            shape.strokeBorder(Color.hairlineStrong, lineWidth: 1)
+        }
+    }
+
+    /// The conversation fades out before it reaches the field.
+    @ViewBuilder
+    private var fieldBackdrop: some View {
+        if Look.isGlow {
+            LinearGradient(
+                stops: [.init(color: GlowColor.pageDeep.opacity(0), location: 0), .init(color: GlowColor.pageDeep, location: 0.4)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .padding(.top, -24)
+            .allowsHitTesting(false)
+        } else {
+            Color.page.ignoresSafeArea()
+        }
     }
 
     private var canSend: Bool {
         !session.isReading && !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// A free time to use instead of one that overlaps.
+private struct FreeTimeButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(TypeScale.subheadSemibold)
+            .foregroundStyle(Look.isGlow ? GlowColor.link : Color.ink)
+            .padding(.horizontal, Spacing.m)
+            .frame(minHeight: 32)
+            .background {
+                if Look.isGlow {
+                    GlowBuried(radius: 13).opacity(configuration.isPressed ? 1 : 0)
+                } else {
+                    Capsule().fill(Color.pill)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
