@@ -75,7 +75,7 @@ struct CalendarRoom: View {
         func upTo(_ current: Int) -> CalendarCache {
             if revision != current {
                 revision = current
-                tiles = [:]
+                marks = [:]
                 items = [:]
                 counts = [:]
                 suggestions = [:]

@@ -470,7 +470,7 @@ public struct AssistantPlanner: Sendable {
         func new(_ date: Date) -> Date {
             guard let days else { return date + TimeInterval(minutes * 60) }
             let local = LocalDateTime(date, in: now.timeZone)
-            return (try? local.on(local.day.adding(days: days)).date(in: now.timeZone)) ?? date + TimeInterval(minutes * 60)
+            return local.on(local.day.adding(days: days)).date(in: now.timeZone)
         }
         switch thing {
         case .event(let block):
@@ -513,7 +513,7 @@ public struct AssistantPlanner: Sendable {
             ? now.today : max(first?.day ?? now.today, now.today)
         func start(_ day: LocalDay) throws -> LocalDateTime { try LocalDateTime(day: day, hour: clock.hour, minute: clock.minute) }
         var date = try start(repetition.firstDay(from: from))
-        if try date.date(in: now.timeZone) <= now.date { date = try start(repetition.firstDay(from: date.day.adding(days: 1))) }
+        if date.date(in: now.timeZone) <= now.date { date = try start(repetition.firstDay(from: date.day.adding(days: 1))) }
         if [.monthly, .quarterly, .yearly].contains(rule.frequency), rule.monthlyPosition == nil, rule.anchorDayOfMonth == nil {
             rule.anchorDayOfMonth = date.day.day
         }
