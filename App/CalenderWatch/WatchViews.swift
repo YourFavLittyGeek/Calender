@@ -26,6 +26,8 @@ import WatchKit
 
 enum WatchPage: Hashable {
     case next, desk, shelf
+    /// Only in the Glow design, while Focus runs.
+    case focus
 }
 
 struct WatchRootView: View {
@@ -33,24 +35,41 @@ struct WatchRootView: View {
     @State private var page: WatchPage = .next
     @State private var capturing = false
 
+    private var isGlow: Bool { store.snapshot?.isGlow == true }
+    private var showsFocus: Bool {
+        isGlow && store.isFresh && store.snapshot?.focus.isActive == true
+    }
+
     var body: some View {
         TabView(selection: $page) {
-            NextPage(capturing: $capturing)
-                .tag(WatchPage.next)
-            DeskPage()
-                .tag(WatchPage.desk)
-            ShelfPage()
-                .tag(WatchPage.shelf)
+            if isGlow {
+                if showsFocus {
+                    GlowFocusPage().tag(WatchPage.focus)
+                }
+                GlowNextPage(capturing: $capturing, page: $page).tag(WatchPage.next)
+                GlowDeskPage().tag(WatchPage.desk)
+                GlowShelfPage().tag(WatchPage.shelf)
+            } else {
+                NextPage(capturing: $capturing)
+                    .tag(WatchPage.next)
+                DeskPage()
+                    .tag(WatchPage.desk)
+                ShelfPage()
+                    .tag(WatchPage.shelf)
+            }
+        }
+        .onChange(of: showsFocus, initial: true) { _, shows in
+            if shows { page = .focus } else if page == .focus { page = .next }
         }
         .tabViewStyle(.verticalPage)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .sheet(isPresented: $capturing) {
-            CaptureSheet()
+            if isGlow { GlowCaptureSheet() } else { CaptureSheet() }
         }
         .onOpenURL { url in
             switch url.host {
             case "desk": page = .desk
-            case "focus": page = .next
+            case "focus": page = showsFocus ? .focus : .next
             case "capture":
                 page = .next
                 capturing = true
@@ -307,7 +326,10 @@ struct SwipeTaskCard: View {
     @Environment(WatchStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: WatchItem
+    /// Glow says in words what letting go would do.
+    var letGo: Binding<String?> = .constant(nil)
 
+    private var isGlow: Bool { store.snapshot?.isGlow == true }
     @State private var offset: CGFloat = 0
     @State private var axisIsHorizontal: Bool?
     @State private var crossed = false
@@ -316,8 +338,8 @@ struct SwipeTaskCard: View {
     private static let threshold: CGFloat = 44
 
     private var action: (symbol: String, tint: Color)? {
-        if offset > 0 { return ("checkmark", .watchGreen) }
-        if offset < 0 { return ("sunrise", .watchIndigo) }
+        if offset > 0 { return ("checkmark", isGlow ? GlowColor.link : .watchGreen) }
+        if offset < 0 { return ("sunrise", isGlow ? GlowColor.link : .watchIndigo) }
         return nil
     }
 
@@ -325,8 +347,7 @@ struct SwipeTaskCard: View {
         ZStack {
             if let action {
                 let progress = min(1, abs(offset) / Self.threshold)
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(action.tint.opacity(0.05 + 0.11 * progress))
+                hollow(action.tint, progress)
                     .overlay(
                         alignment: offset > 0 ? .leading : .trailing
                     ) {
@@ -380,7 +401,46 @@ struct SwipeTaskCard: View {
         return text
     }
 
+    @ViewBuilder
+    private func hollow(_ tint: Color, _ progress: CGFloat) -> some View {
+        if isGlow {
+            GlowSunken(radius: 24)
+        } else {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(tint.opacity(0.05 + 0.11 * progress))
+        }
+    }
+
+    @ViewBuilder
     private var card: some View {
+        if isGlow { glowCard } else { paperCard }
+    }
+
+    private var glowCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(Color(watchHex: item.colorHex))
+                    .frame(width: 9, height: 9)
+                Text([item.timeText, areaName].compactMap { $0 }.joined(separator: ", "))
+                    .font(.outfit(13, relativeTo: .caption2))
+                    .foregroundStyle(item.isOverdue ? Color.overdue : GlowColor.quiet)
+                    .lineLimit(1)
+            }
+            Text(item.title ?? "Task")
+                .font(.outfit(20, relativeTo: .title3))
+                .foregroundStyle(GlowColor.ink)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+        .background { GlowRaised(radius: 24, depth: .flat) }
+    }
+
+    private var paperCard: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Circle()
@@ -436,11 +496,15 @@ struct SwipeTaskCard: View {
                     WKInterfaceDevice.current().play(.click)
                 }
                 crossed = nowCrossed
+                let words = !nowCrossed ? nil
+                    : value.translation.width > 0 ? "Let go to complete" : "Let go for tomorrow"
+                if letGo.wrappedValue != words { letGo.wrappedValue = words }
             }
             .onEnded { value in
                 defer {
                     axisIsHorizontal = nil
                     crossed = false
+                    letGo.wrappedValue = nil
                 }
                 let translation = value.translation.width
                 let projected = translation

@@ -12,8 +12,8 @@ print(max(found, key=lambda r: [int(n) for n in r["version"].split(".")])["ident
 echo "runtime $runtime"
 for look in before after; do
   src="$work/$look"; app="$src/Picture.app"; mkdir -p "$app"
-  for file in App/CalenderWatch/WatchStore.swift App/CalenderWatch/WatchViews.swift App/Shared/WatchShared.swift App/Shared/DesignTokensShared.swift; do
-    if [ $look = before ]; then git cat-file -e "$before:$file" || continue; git show "$before:$file" > "$src/$(basename "$file")"; else cp "$file" "$src/"; fi
+  for file in App/CalenderWatch/WatchStore.swift App/CalenderWatch/WatchViews.swift App/Shared/WatchShared.swift App/Shared/DesignTokensShared.swift App/Shared/GlowShared.swift App/CalenderWatch/GlowWatch.swift; do
+    if [ $look = before ]; then git cat-file -e "$before:$file" || continue; git show "$before:$file" > "$src/$(basename "$file")"; elif [ -f "$file" ]; then cp "$file" "$src/"; fi
   done
   cp Tools/WatchPictures/PictureApp.swift "$src/"
   xcrun --sdk watchsimulator swiftc -swift-version 6 -parse-as-library -sdk "$sdk" \

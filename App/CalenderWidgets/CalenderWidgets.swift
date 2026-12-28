@@ -301,8 +301,13 @@ struct TodayWidget: Widget {
             kind: "CalenderTodayWidget",
             provider: CalenderWidgetProvider()
         ) { entry in
-            TodayWidgetView(entry: entry)
-                .containerBackground(for: .widget) { PaperBackground() }
+            if entry.isGlow {
+                GlowTodayWidget(entry: entry)
+                    .containerBackground(for: .widget) { GlowWidgetBackground() }
+            } else {
+                TodayWidgetView(entry: entry)
+                    .containerBackground(for: .widget) { PaperBackground() }
+            }
         }
         .configurationDisplayName("Today")
         .description("Next task beside today's date column, progress ring below the date. Check completes, sunrise schedules tomorrow.")
@@ -578,8 +583,13 @@ struct DateWidget: Widget {
             kind: "CalenderDateWidget",
             provider: LiveDateProvider()
         ) { entry in
-            DateWidgetView(entry: entry)
-                .containerBackground(for: .widget) { PaperBackground() }
+            if entry.isGlow {
+                GlowDateWidget(entry: entry)
+                    .containerBackground(for: .widget) { GlowWidgetBackground() }
+            } else {
+                DateWidgetView(entry: entry)
+                    .containerBackground(for: .widget) { PaperBackground() }
+            }
         }
         .configurationDisplayName("Live Date")
         .description("Today's weekday, day and month on the spiral-clipped desk page, with the progress ring. The date updates at midnight; tap to open Today.")
@@ -635,8 +645,13 @@ struct ShelfWidget: Widget {
             kind: "CalenderShelfWidget",
             provider: CalenderWidgetProvider()
         ) { entry in
-            ShelfWidgetView(entry: entry)
-                .containerBackground(for: .widget) { PaperBackground() }
+            if entry.isGlow {
+                GlowAreasWidget(entry: entry)
+                    .containerBackground(for: .widget) { GlowWidgetBackground() }
+            } else {
+                ShelfWidgetView(entry: entry)
+                    .containerBackground(for: .widget) { PaperBackground() }
+            }
         }
         .configurationDisplayName("Areas Shelf")
         .description("Your areas as book spines. Tap a spine to open Areas filtered to it.")
@@ -776,8 +791,13 @@ struct PadWidget: Widget {
             kind: "CalenderPadWidget",
             provider: CalenderWidgetProvider()
         ) { entry in
-            PadWidgetView(entry: entry)
-                .containerBackground(for: .widget) { PaperBackground() }
+            if entry.isGlow {
+                GlowCalendarWidget(entry: entry)
+                    .containerBackground(for: .widget) { GlowWidgetBackground() }
+            } else {
+                PadWidgetView(entry: entry)
+                    .containerBackground(for: .widget) { PaperBackground() }
+            }
         }
         .configurationDisplayName("Calendar Pad")
         .description("This month's spiral pad with icon-tile days, plus what's coming up.")
@@ -981,16 +1001,21 @@ struct FocusWidget: Widget {
             kind: "CalenderFocusWidget",
             provider: CalenderWidgetProvider()
         ) { entry in
-            FocusWidgetView(entry: entry)
-                .containerBackground(for: .widget) {
-                    ZStack {
-                        Color.lampRoom
-                        RadialGradient(
-                            colors: [Color.lamp.opacity(0.32), .clear],
-                            center: .top, startRadius: 0, endRadius: 150
-                        )
+            if entry.isGlow {
+                GlowFocusWidget(entry: entry)
+                    .containerBackground(for: .widget) { GlowWidgetBackground() }
+            } else {
+                FocusWidgetView(entry: entry)
+                    .containerBackground(for: .widget) {
+                        ZStack {
+                            Color.lampRoom
+                            RadialGradient(
+                                colors: [Color.lamp.opacity(0.32), .clear],
+                                center: .top, startRadius: 0, endRadius: 150
+                            )
+                        }
                     }
-                }
+            }
         }
         .configurationDisplayName("Focus")
         .description("The desk lamp: start Focus on your next task, or pause the running session.")
@@ -1147,10 +1172,13 @@ struct LockWidget: Widget {
             kind: "CalenderLockWidget",
             provider: CalenderWidgetProvider()
         ) { entry in
-            LockWidgetView(entry: entry)
-                .containerBackground(for: .widget) {
-                    AccessoryWidgetBackground()
-                }
+            if entry.isGlow {
+                GlowLockWidget(entry: entry)
+                    .containerBackground(for: .widget) { AccessoryWidgetBackground() }
+            } else {
+                LockWidgetView(entry: entry)
+                    .containerBackground(for: .widget) { AccessoryWidgetBackground() }
+            }
         }
         .configurationDisplayName("Today on Lock Screen")
         .description("Progress ring, next task, and how much is left today.")

@@ -116,8 +116,18 @@ final class WidgetSnapshotWriter {
             monthName: today.start(in: .current)
                 .formatted(.dateTime.month(.wide)),
             year: today.year,
-            focus: focusState(from: model, items: items, hideTitles: hideTitles)
+            focus: focusState(from: model, items: items, hideTitles: hideTitles),
+            isGlow: AppSettings.design == .glow,
+            doneTitles: hideTitles ? [] : doneTitles(from: model)
         )
+    }
+
+    private static func doneTitles(from model: AppModel) -> [String] {
+        let done = model.today?.done ?? []
+        let newest = done.sorted {
+            ($0.task.completedAt ?? .distantPast) > ($1.task.completedAt ?? .distantPast)
+        }
+        return newest.prefix(3).map(\.task.title)
     }
 
     /// AreasRoom's spine count: open tasks in the area, directly or

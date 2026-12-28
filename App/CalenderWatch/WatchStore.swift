@@ -148,6 +148,46 @@ final class WatchStore: NSObject {
         )
     }
 
+    /// Longer by the Settings step, shown at once.
+    func extendFocus() {
+        guard isFresh, var snapshot, snapshot.focus.isActive
+        else { return }
+        let seconds = TimeInterval((snapshot.focus.extendMinutes ?? 5) * 60)
+        if let planned = snapshot.focus.plannedDuration {
+            snapshot.focus.plannedDuration = planned + seconds
+        }
+        if snapshot.focus.isPaused {
+            snapshot.focus.pausedRemaining += seconds
+        } else if let end = snapshot.focus.endDate {
+            snapshot.focus.endDate = end.addingTimeInterval(seconds)
+        }
+        snapshot.generatedAt = Date()
+        self.snapshot = snapshot
+        persistOptimistic()
+        report(
+            reachable: send(WatchCommand(kind: .focusExtend)),
+            sent: "Extended"
+        )
+    }
+
+    /// The phone finishes the session, and the task too if Settings
+    /// says so; its next snapshot brings what follows.
+    func finishFocus() {
+        guard isFresh, var snapshot, snapshot.focus.isActive
+        else { return }
+        snapshot.focus.isActive = false
+        snapshot.focus.isPaused = false
+        snapshot.focus.endDate = nil
+        snapshot.focus.pausedRemaining = 0
+        snapshot.generatedAt = Date()
+        self.snapshot = snapshot
+        persistOptimistic()
+        report(
+            reachable: send(WatchCommand(kind: .focusFinish)),
+            sent: "Focus finished"
+        )
+    }
+
     /// Dictated capture: understood by the phone's quick-capture
     /// parser (@Area, #Project, dates) when it drains.
     func capture(_ text: String) {

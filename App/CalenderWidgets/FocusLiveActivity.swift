@@ -25,9 +25,15 @@ struct FocusLiveActivity: Widget {
         ActivityConfiguration(for: FocusActivityAttributes.self) { context in
             // Lock Screen, and StandBy (which draws this same card,
             // larger — `activityFamily` says how much room there is).
-            FocusLockScreenCard(context: context)
-                .activityBackgroundTint(Color.lampRoom)
-                .activitySystemActionForegroundColor(Color.lamp)
+            if FocusLook.isGlow {
+                GlowFocusLockCard(context: context)
+                    .activityBackgroundTint(GlowColor.raisedDeep)
+                    .activitySystemActionForegroundColor(GlowColor.link)
+            } else {
+                FocusLockScreenCard(context: context)
+                    .activityBackgroundTint(Color.lampRoom)
+                    .activitySystemActionForegroundColor(Color.lamp)
+            }
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -43,13 +49,18 @@ struct FocusLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
                         Text(context.attributes.taskTitle)
-                            .font(.system(.subheadline, weight: .semibold))
-                            .foregroundStyle(Color.warmWhite)
+                            .font(FocusLook.isGlow
+                                ? .outfit(16, relativeTo: .subheadline)
+                                : .system(.subheadline, weight: .semibold))
+                            .foregroundStyle(FocusLook.ink)
                             .lineLimit(1)
                         if let area = context.attributes.areaName {
                             Text(area)
-                                .font(.system(.caption, weight: .medium))
-                                .foregroundStyle(Color.lamp.opacity(0.85))
+                                .font(FocusLook.isGlow
+                                    ? .outfit(12.5, relativeTo: .caption)
+                                    : .system(.caption, weight: .medium))
+                                .foregroundStyle(FocusLook.isGlow
+                                    ? Color.white.opacity(0.6) : Color.lamp.opacity(0.85))
                                 .lineLimit(1)
                         }
                     }
@@ -67,9 +78,19 @@ struct FocusLiveActivity: Widget {
                     .padding(.top, 6)
                 }
             } compactLeading: {
-                LampDot(context: context, size: 10)
+                if FocusLook.isGlow {
+                    Image(systemName: context.state.isPaused ? "pause" : "clock")
+                        .font(TypeScale.icon(14))
+                        .foregroundStyle(FocusLook.light)
+                } else {
+                    LampDot(context: context, size: 10)
+                }
             } compactTrailing: {
-                if context.state.isPaused {
+                if context.state.isPaused, FocusLook.isGlow {
+                    Text(FocusTimerText.timeText(context.state.pausedRemaining))
+                        .font(.outfit(15, .medium))
+                        .foregroundStyle(FocusLook.light)
+                } else if context.state.isPaused {
                     Image(systemName: "pause")
                         .font(TypeScale.icon(11))
                         .foregroundStyle(Color.lamp)
@@ -85,12 +106,22 @@ struct FocusLiveActivity: Widget {
                     LampDot(context: context, size: 7)
                 }
             }
-            .keylineTint((context.attributes.areaColorHex.map { Color.fill(hex: $0) } ?? Color.lamp))
+            .keylineTint(FocusLook.isGlow ? FocusLook.light
+                : (context.attributes.areaColorHex.map { Color.fill(hex: $0) } ?? Color.lamp))
         }
     }
 }
 
 // MARK: - Pieces
+
+/// Settings → Design as the app last wrote it. The Dynamic Island is black
+/// whatever the iPhone's appearance, so its light is always the blue one.
+private enum FocusLook {
+    static var isGlow: Bool { WidgetSharedStore.snapshot?.isGlow == true }
+    static let light = Color(red: 0xA9 / 255, green: 0xD8 / 255, blue: 0xF7 / 255)
+    static var lamp: Color { isGlow ? light : .lamp }
+    static var ink: Color { isGlow ? .white : .warmWhite }
+}
 
 /// The lamp: a warm glowing dot, ringed faintly in the area colour,
 /// dimmed while paused.
@@ -101,11 +132,11 @@ private struct LampDot: View {
     var body: some View {
         Circle()
             .fill(context.state.isPaused
-                ? Color.white.opacity(0.45) : Color.lamp)
+                ? Color.white.opacity(0.45) : FocusLook.lamp)
             .frame(width: size, height: size)
             .overlay {
                 Circle().strokeBorder(
-                    (context.attributes.areaColorHex.map { Color.fill(hex: $0) } ?? Color.lamp)
+                    (context.attributes.areaColorHex.map { Color.fill(hex: $0) } ?? FocusLook.lamp)
                         .opacity(0.55),
                     lineWidth: 1.5
                 )
@@ -113,7 +144,7 @@ private struct LampDot: View {
             }
             .shadow(
                 color: context.state.isPaused
-                    ? Color.clear : Color.lamp.opacity(0.55),
+                    ? Color.clear : FocusLook.lamp.opacity(0.55),
                 radius: 5
             )
             .accessibilityLabel(context.state.isPaused ? "Focus paused" : "Focusing")
@@ -143,12 +174,16 @@ private struct FocusTimerText: View {
         }
         // Didot at display sizes; the compact island (15pt) is
         // below the 28pt floor, so it takes mono SF instead.
-        .font(size >= 28 ? TypeScale.display(size)
-              : TypeScale.mono(size, weight: .medium))
+        .font(font)
         .monospacedDigit()
-        .foregroundStyle(Color.warmWhite)
+        .foregroundStyle(size < 28 && FocusLook.isGlow ? FocusLook.light : FocusLook.ink)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
+    }
+
+    private var font: Font {
+        if FocusLook.isGlow { return .outfit(size, size >= 28 ? .extraLight : .medium) }
+        return size >= 28 ? TypeScale.display(size) : TypeScale.mono(size, weight: .medium)
     }
 
     static func timeText(_ seconds: TimeInterval) -> String {
@@ -178,7 +213,7 @@ private struct FocusProgressBar: View {
             }
         }
         .progressViewStyle(.linear)
-        .tint(Color.lamp)
+        .tint(FocusLook.lamp)
     }
 
     private var pausedFraction: Double {
@@ -213,7 +248,7 @@ private struct FocusProgressRing: View {
             }
         }
         .progressViewStyle(.circular)
-        .tint(Color.lamp)
+        .tint(FocusLook.lamp)
         .scaleEffect(0.62)
     }
 }
@@ -261,18 +296,15 @@ private struct FocusButtons: View {
         Button(intent: intent) {
             Image(systemName: symbol)
                 .font(TypeScale.icon(diameter * 0.42))
-                .foregroundStyle(Color.warmWhite)
+                .foregroundStyle(FocusLook.ink)
                 .frame(width: diameter, height: diameter)
-                .background(
-                    prominent
-                        ? Color.lamp.opacity(0.30) : Color.white.opacity(0.08),
-                    in: Circle()
-                )
-                .overlay {
-                    Circle().strokeBorder(
-                        Color.white.opacity(prominent ? 0.45 : 0.18),
-                        lineWidth: 1
-                    )
+                .background {
+                    // Flat in Glow.
+                    if !FocusLook.isGlow {
+                        Circle()
+                            .fill(prominent ? Color.lamp.opacity(0.30) : Color.white.opacity(0.08))
+                            .strokeBorder(Color.white.opacity(prominent ? 0.45 : 0.18), lineWidth: 1)
+                    }
                 }
                 .contentShape(Circle())
         }
@@ -348,5 +380,88 @@ private struct FocusLockScreenCard: View {
             return "\(state) · \(area)"
         }
         return state
+    }
+}
+
+/// The same card in the Glow design: raised, with a sunken ring and flat buttons.
+private struct GlowFocusLockCard: View {
+    let context: ActivityViewContext<FocusActivityAttributes>
+    @Environment(\.activityFamily) private var family
+
+    /// StandBy is read across the room.
+    private var scale: CGFloat { family == .medium ? 1.35 : 1 }
+
+    var body: some View {
+        VStack(spacing: 6 * scale) {
+            HStack(spacing: 14) {
+                GlowTimerRing(
+                    end: context.state.endDate, isPaused: context.state.isPaused,
+                    remaining: context.state.pausedRemaining, planned: context.state.plannedDuration,
+                    lineWidth: 4.5
+                )
+                .frame(width: 66 * scale, height: 66 * scale)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(context.attributes.taskTitle)
+                        .font(.outfit(16 * scale))
+                        .foregroundStyle(GlowColor.ink)
+                    Text(detail)
+                        .font(.outfit(12.5 * scale))
+                        .foregroundStyle(GlowColor.quiet)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                time
+            }
+            HStack(spacing: 0) {
+                Button(intent: ToggleFocusPauseIntent()) {
+                    key(context.state.isPaused ? "Resume" : "Pause", context.state.isPaused ? "play" : "pause")
+                }
+                Button(intent: ExtendFocusIntent()) { key("\(context.state.extendMinutes) min", "plus") }
+                    .accessibilityLabel("Extend \(context.state.extendMinutes) minutes")
+                Button(intent: FinishFocusIntent()) { key("Finish", "checkmark") }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+        .background {
+            LinearGradient(
+                colors: [GlowColor.raisedLit, GlowColor.raisedDeep], startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        }
+    }
+
+    private var time: some View {
+        Group {
+            if let end = context.state.endDate, !context.state.isPaused {
+                Text(timerInterval: min(Date(), end)...end, countsDown: true)
+            } else {
+                Text(FocusTimerText.timeText(context.state.pausedRemaining))
+            }
+        }
+        .font(.outfit(44 * scale, .extraLight))
+        .monospacedDigit()
+        .foregroundStyle(GlowColor.ink)
+        .multilineTextAlignment(.trailing)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(width: 128 * scale, alignment: .trailing)
+    }
+
+    private var detail: String {
+        if context.state.isPaused { return "Paused" }
+        return "\(Int((context.state.plannedDuration / 60).rounded())) min planned"
+    }
+
+    private func key(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbol).font(TypeScale.icon(16 * scale))
+            Text(title).font(.outfit(14.5 * scale))
+        }
+        .foregroundStyle(GlowColor.ink)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
