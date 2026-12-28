@@ -14,6 +14,18 @@ struct SettingsIconBadge: View {
     var tint: Color = Color.secondaryText
 
     var body: some View {
+        if Look.isGlow {
+            Image(systemName: systemImage)
+                .font(TypeScale.icon(18))
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 30)
+                .accessibilityHidden(true)
+        } else {
+            badge
+        }
+    }
+
+    private var badge: some View {
         Image(systemName: systemImage)
             .font(TypeScale.icon(.badge))
             .foregroundStyle(tint)
@@ -35,7 +47,7 @@ struct SettingsRowLabel: View {
 
     var body: some View {
         HStack(spacing: Spacing.m) {
-            SettingsIconBadge(systemImage: systemImage, tint: tint)
+            SettingsIconBadge(systemImage: systemImage, tint: Look.isGlow ? Color.secondaryText : tint)
             Text(title)
                 .font(TypeScale.body)
                 .foregroundStyle(Color.ink)
@@ -50,7 +62,7 @@ extension View {
         self
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color.page)
+            .background(PageBackground())
             .listRowBackground(Color.card)
             .listRowSeparatorTint(Color.hairline)
             .listRowInsets(EdgeInsets(top: 6, leading: Spacing.l, bottom: 6, trailing: Spacing.l))
@@ -136,8 +148,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             let _ = DesignSetting.use(design)
-            List {
-                designs
+            PageList(top: AnyView(glowDesigns)) {
+                if !Look.isGlow { designs }
                 general
                 todayAndCapture
                 calendarAndScheduling
@@ -188,15 +200,28 @@ struct SettingsView: View {
 
     // MARK: Design
 
+    private static let designNote = "Glow has a blue light in dark and a red light in light. Your data stays the same."
+
+    private var glowDesigns: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Design")
+            DesignPicker(design: $design)
+            Text(Self.designNote)
+                .font(TypeScale.caption)
+                .foregroundStyle(Color.secondaryText)
+                .padding(.horizontal, 6)
+        }
+    }
+
     private var designs: some View {
         Section {
             DesignPicker(design: $design)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
         } header: {
-            Text("Design").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Design")
         } footer: {
-            Text("Glow has a blue light in dark and a red light in light. Your data stays the same.")
+            Text(Self.designNote)
         }
     }
 
@@ -204,21 +229,21 @@ struct SettingsView: View {
 
     private var general: some View {
         Section {
-            Picker(selection: $appearance) {
+            RowPicker(selection: $appearance) {
                 ForEach(AppearanceSetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
             } label: {
                 SettingsRowLabel(title: "Appearance", systemImage: "circle.lefthalf.filled", tint: .indigo)
             }
-            Picker(selection: $startRoom) {
+            RowPicker(selection: $startRoom) {
                 ForEach(StartRoomSetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
             } label: {
                 SettingsRowLabel(title: "Start room", systemImage: Glyph.rooms, tint: .blue)
             }
-            Picker(selection: $cardDensity) {
+            RowPicker(selection: $cardDensity) {
                 ForEach(CardDensitySetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
@@ -228,7 +253,7 @@ struct SettingsView: View {
             Toggle(isOn: $haptics) { SettingsRowLabel(title: "Haptics", systemImage: "waveform", tint: .pink) }
             Toggle(isOn: $reduceAnimation) { SettingsRowLabel(title: "Reduce animation", systemImage: "tortoise", tint: .green) }
         } header: {
-            Text("General").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "General")
         } footer: {
             Text("Appearance and card density apply at once. The start room applies on next launch. Reduce animation calms the app's own springs and page flips, on top of iOS Reduce Motion. Time and date formats, language, Dynamic Type, VoiceOver, Reduce Motion and Increase Contrast follow iOS, so they are not settings here.")
         }
@@ -238,23 +263,23 @@ struct SettingsView: View {
 
     private var todayAndCapture: some View {
         Section {
-            NavigationLink { SwipeSettingsView() } label: {
+            RowLink { SwipeSettingsView() } label: {
                 SettingsRowLabel(title: "Swipe Actions", systemImage: "hand.draw", tint: .orange)
             }
-            Picker(selection: $completedExpanded) {
+            RowPicker(selection: $completedExpanded) {
                 Text("Collapsed").tag(false)
                 Text("Expanded").tag(true)
             } label: {
                 SettingsRowLabel(title: "Completed section", systemImage: "checkmark.circle", tint: .green)
             }
-            Picker(selection: $comingUpDays) {
+            RowPicker(selection: $comingUpDays) {
                 Text("3 days").tag(3)
                 Text("7 days").tag(7)
                 Text("14 days").tag(14)
             } label: {
                 SettingsRowLabel(title: "Coming up window", systemImage: "calendar.badge.clock", tint: .blue)
             }
-            Picker(selection: $autoArchiveDays) {
+            RowPicker(selection: $autoArchiveDays) {
                 Text("Never").tag(0)
                 Text("After 1 day").tag(1)
                 Text("After 7 days").tag(7)
@@ -262,7 +287,7 @@ struct SettingsView: View {
             } label: {
                 SettingsRowLabel(title: "Auto-archive completed", systemImage: "archivebox", tint: .brown)
             }
-            Picker(selection: $defaultAreaID) {
+            RowPicker(selection: $defaultAreaID) {
                 Text("None").tag("")
                 ForEach(model.categories) { category in
                     Text(category.name).tag(category.id.uuidString)
@@ -270,7 +295,7 @@ struct SettingsView: View {
             } label: {
                 SettingsRowLabel(title: "Default area for new tasks", systemImage: Glyph.area, tint: .purple)
             }
-            Picker(selection: $defaultDuration) {
+            RowPicker(selection: $defaultDuration) {
                 Text("None").tag(0)
                 Text("15 min").tag(15)
                 Text("30 min").tag(30)
@@ -281,7 +306,7 @@ struct SettingsView: View {
             }
             Toggle(isOn: $conflictWarnings) { SettingsRowLabel(title: "Conflict warnings in quick capture", systemImage: "exclamationmark.triangle", tint: .orange) }
         } header: {
-            Text("Today & Capture").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Today & Capture")
         } footer: {
             Text("The completed section setting applies next time Today opens. Auto-archive runs when the app opens and when you return to it. The default duration and area appear as pills in quick capture; typing a duration or an @Area overrides them. Conflict warnings cover overlaps and times outside working hours; unknown #Project and @Area names always warn, because they change what gets saved. Deleting always goes to Trash with Undo — there is no confirmation setting.")
         }
@@ -291,38 +316,38 @@ struct SettingsView: View {
 
     private var calendarAndScheduling: some View {
         Section {
-            NavigationLink { WorkingHoursEditor() } label: {
+            RowLink { WorkingHoursEditor() } label: {
                 SettingsRowLabel(title: "Working Hours", systemImage: "briefcase", tint: .brown)
             }
-            Picker(selection: $firstWeekday) {
+            RowPicker(selection: $firstWeekday) {
                 ForEach(FirstWeekdaySetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
             } label: {
                 SettingsRowLabel(title: "First day of week", systemImage: "calendar", tint: .red)
             }
-            Picker(selection: $calendarMode) {
+            RowPicker(selection: $calendarMode) {
                 ForEach(CalendarModeSetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
             } label: {
                 SettingsRowLabel(title: "Default calendar mode", systemImage: "calendar.day.timeline.left", tint: .indigo)
             }
-            Picker(selection: $timelineHours) {
+            RowPicker(selection: $timelineHours) {
                 ForEach(TimelineHoursSetting.allCases) { setting in
                     Text(setting.title).tag(setting.rawValue)
                 }
             } label: {
                 SettingsRowLabel(title: "Timeline hours", systemImage: "clock.badge", tint: .purple)
             }
-            Picker(selection: $suggestionsShown) {
+            RowPicker(selection: $suggestionsShown) {
                 Text("1").tag(1)
                 Text("3").tag(3)
                 Text("5").tag(5)
             } label: {
                 SettingsRowLabel(title: "Slot suggestions shown", systemImage: "sparkles", tint: .purple)
             }
-            Picker(selection: $bufferMinutes) {
+            RowPicker(selection: $bufferMinutes) {
                 Text("None").tag(0)
                 Text("5 min").tag(5)
                 Text("10 min").tag(10)
@@ -331,7 +356,7 @@ struct SettingsView: View {
                 SettingsRowLabel(title: "Buffer between blocks", systemImage: "arrow.left.and.right", tint: .teal)
             }
         } header: {
-            Text("Calendar & Scheduling").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Calendar & Scheduling")
         } footer: {
             Text("The default mode applies next time the app opens. A buffer hides suggested slots that would sit closer than that to an existing block or event.")
         }
@@ -439,7 +464,7 @@ struct SettingsView: View {
                         SettingsRowLabel(title: "Evening time", systemImage: "clock", tint: .indigo)
                     }
                 }
-                Picker(selection: $deadlineLead) {
+                RowPicker(selection: $deadlineLead) {
                     Text("Off").tag(-1)
                     Text("At deadline").tag(0)
                     Text("15 min before").tag(15)
@@ -452,14 +477,14 @@ struct SettingsView: View {
                 Toggle(isOn: $routineReminders) {
                     SettingsRowLabel(title: "Routine reminders", systemImage: "repeat", tint: .green)
                 }
-                Picker(selection: $badgeMode) {
+                RowPicker(selection: $badgeMode) {
                     ForEach(BadgeModeSetting.allCases) { mode in
                         Text(mode.title).tag(mode.rawValue)
                     }
                 } label: {
                     SettingsRowLabel(title: "Badge", systemImage: "app.badge", tint: .blue)
                 }
-                Picker(selection: $notificationSound) {
+                RowPicker(selection: $notificationSound) {
                     ForEach(NotificationSoundSetting.allCases) { sound in
                         Text(sound.title).tag(sound.rawValue)
                     }
@@ -475,7 +500,7 @@ struct SettingsView: View {
             }
             .disabled(!notificationsEnabled)
         } header: {
-            Text("Notifications").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Notifications")
         } footer: {
             Text("Sent by this iPhone only — no account, no server. Turning Notifications on first shows a preview slip, then iOS asks. Deadline and routine reminders carry Complete, Tomorrow, Focus, Snooze and Skip as iOS text buttons, running the same commands as swipe. All-day deadlines remind at the morning time. Routine reminders include repeating tasks. Quiet hours follow your Working Hours: a routine reminder before work waits until work starts, one after work (or on a non-working day) is dropped; morning, evening and deadline reminders keep their chosen times, and with no Working Hours set quiet hours do nothing. Hide task titles keeps titles out of banners, widgets and the Live Activity. The badge also needs badges allowed in iOS Settings.")
         }
@@ -493,7 +518,7 @@ struct SettingsView: View {
 
     private var focus: some View {
         Section {
-            Picker(selection: $focusDefault) {
+            RowPicker(selection: $focusDefault) {
                 Text("Estimate, else 25 min").tag(0)
                 Text("15 min").tag(15)
                 Text("25 min").tag(25)
@@ -502,7 +527,7 @@ struct SettingsView: View {
             } label: {
                 SettingsRowLabel(title: "Default focus length", systemImage: "timer", tint: .pink)
             }
-            Picker(selection: $focusExtend) {
+            RowPicker(selection: $focusExtend) {
                 Text("5 min").tag(5)
                 Text("10 min").tag(10)
                 Text("15 min").tag(15)
@@ -511,7 +536,7 @@ struct SettingsView: View {
             }
             Toggle(isOn: $focusCompleteOnFinish) { SettingsRowLabel(title: "Complete task when focus finishes", systemImage: "checkmark.circle", tint: .teal) }
             Toggle(isOn: $focusLiveActivity) { SettingsRowLabel(title: "Live Activity", systemImage: "rectangle.on.rectangle", tint: .indigo) }
-            Picker(selection: $focusEndSound) {
+            RowPicker(selection: $focusEndSound) {
                 ForEach(FocusEndSoundSetting.allCases) { sound in
                     Text(sound.title).tag(sound.rawValue)
                 }
@@ -520,7 +545,7 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings-focus-end-sound")
         } header: {
-            Text("Focus").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Focus")
         } footer: {
             Text("Live Activity puts the focus lamp on the Lock Screen, in the Dynamic Island and in StandBy, with icon-only pause/play, extend and finish buttons. iOS can also turn Live Activities off for Calender in its own Settings; then Focus simply stays in the app. A button tapped while Calender is closed takes effect on the Lock Screen at once and is recorded at the tap time when the app next opens. The end-of-focus sound is a quiet chime when the planned time is done, while the app is in front; it respects the silent switch, and finishing early does not play it.")
         }
@@ -537,13 +562,13 @@ struct SettingsView: View {
 
     private var areasAndProjects: some View {
         Section {
-            NavigationLink { ManageAreasScreen() } label: {
+            RowLink { ManageAreasScreen() } label: {
                 SettingsRowLabel(title: "Manage Areas", systemImage: Glyph.area, tint: .purple)
             }
-            NavigationLink { ManageProjectsScreen() } label: {
+            RowLink { ManageProjectsScreen() } label: {
                 SettingsRowLabel(title: "Manage Projects", systemImage: Glyph.project, tint: .blue)
             }
-            Picker(selection: $projectProgress) {
+            RowPicker(selection: $projectProgress) {
                 ForEach(
                     [ProjectProgressMethod.taskCount, .manual],
                     id: \.self
@@ -554,7 +579,7 @@ struct SettingsView: View {
                 SettingsRowLabel(title: "New project progress", systemImage: "chart.bar", tint: .teal)
             }
         } header: {
-            Text("Areas & Projects").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Areas & Projects")
         } footer: {
             Text("New projects count progress this way; each project can be changed in Manage Projects.")
         }
@@ -569,7 +594,7 @@ struct SettingsView: View {
             } label: {
                 SettingsRowLabel(title: "Newest backup", systemImage: "clock.arrow.circlepath", tint: .blue)
             }
-            NavigationLink { BackupRestoreScreen() } label: {
+            RowLink { BackupRestoreScreen() } label: {
                 SettingsRowLabel(title: "Backups and Restore", systemImage: "arrow.counterclockwise.circle", tint: .blue)
             }
             // The file holds everything and is not encrypted, so it is
@@ -587,14 +612,14 @@ struct SettingsView: View {
                 )
             }
             .disabled(isExporting)
-            NavigationLink { ImportDataScreen() } label: {
+            RowLink { ImportDataScreen() } label: {
                 SettingsRowLabel(
                     title: "Import Data",
                     systemImage: "square.and.arrow.down", tint: .green
                 )
             }
             .accessibilityIdentifier("settings-import-data")
-            Picker(selection: $trashKeepDays) {
+            RowPicker(selection: $trashKeepDays) {
                 Text("7 days").tag(7)
                 Text("30 days").tag(30)
                 Text("90 days").tag(90)
@@ -610,7 +635,7 @@ struct SettingsView: View {
             } label: {
                 SettingsRowLabel(title: "Storage used", systemImage: "internaldrive", tint: .indigo)
             }
-            NavigationLink { DeleteAllDataScreen() } label: {
+            RowLink { DeleteAllDataScreen() } label: {
                 SettingsRowLabel(
                     title: "Delete All Data",
                     systemImage: "trash", tint: .red
@@ -618,7 +643,7 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings-delete-all-data")
         } header: {
-            Text("Data & Backup").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Data & Backup")
         } footer: {
             Text("Backups are made once a day when you use the app and live on this iPhone only. Export contains every record, including archived and deleted ones, but not history. Import merges an export back in — it never overwrites, and a conflicting record refuses the whole import. Delete All Data removes the database, history and every backup, after a typed confirmation. A shorter Trash time applies to new deletions; it never brings an existing removal forward.")
         }
@@ -628,7 +653,7 @@ struct SettingsView: View {
 
     private var appleCalendar: some View {
         Section {
-            NavigationLink { AppleCalendarSettingsScreen() } label: {
+            RowLink { AppleCalendarSettingsScreen() } label: {
                 SettingsRowLabel(
                     title: "Apple Calendar",
                     systemImage: "calendar", tint: .red
@@ -667,7 +692,7 @@ struct SettingsView: View {
                 )
             }
         } header: {
-            Text("Apple Calendar").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Apple Calendar")
         } footer: {
             Text("Events from the iPhone calendars you choose appear in the Calendar room, read fresh each time and never copied into Calender's data. Write-back mirrors your blocks and deadlines into one dedicated Calender calendar — never your existing calendars. Permission is asked only in Apple Calendar settings, never on launch. Calender is local-first — no account, no sign-in, no cloud sync.")
         }
@@ -746,7 +771,7 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings-watch")
         } header: {
-            Text("Shortcuts").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "Shortcuts")
         } footer: {
             Text("Say a phrase to Siri, or use the same actions in the Shortcuts app. Add Task understands quick-capture text (@Area, #Project, dates); Complete and Schedule act on today's next task, the one the widget shows first, and Undo is in History. What's Left respects Hide task titles. Control Center tiles tap to run — add Capture, Today and Focus from Control Center's edit mode. Sharing text or a link to Calender queues it as a task, link in the notes, created when Calender next opens. On Apple Watch, swipe the next task right to complete or left for tomorrow, dictate a capture, and tap the ring, Focus or Capture complications to open the matching page.")
         }
@@ -769,10 +794,10 @@ struct SettingsView: View {
             } label: {
                 SettingsRowLabel(title: "Version", systemImage: "info.circle", tint: Color.secondaryText)
             }
-            NavigationLink { SpeedTestView() } label: {
+            RowLink { SpeedTestView() } label: {
                 SettingsRowLabel(title: "Speed Test", systemImage: "gauge", tint: .orange)
             }
-            NavigationLink { AcknowledgementsView() } label: {
+            RowLink { AcknowledgementsView() } label: {
                 SettingsRowLabel(title: "Acknowledgements", systemImage: "doc.text", tint: .brown)
             }
             ShareLink(item: model.diagnosticsText) { SettingsRowLabel(title: "Export Diagnostics", systemImage: "wrench.and.screwdriver", tint: .indigo) }
@@ -798,7 +823,7 @@ struct SettingsView: View {
                 SettingsRowLabel(title: "Reset All Settings", systemImage: "arrow.counterclockwise.circle", tint: .red)
             }
         } header: {
-            Text("About & Advanced").font(TypeScale.micro).tracking(0.8).textCase(.uppercase).foregroundStyle(Color.secondaryText)
+            SettingsHeader(title: "About & Advanced")
         } footer: {
             Text("Diagnostics contain counts and versions only, never task titles. Resetting settings returns every preference, swipe actions included, to its default; your data and backups are untouched.")
         }
@@ -863,7 +888,7 @@ private struct SpeedTestView: View {
     @State private var problem: String?
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 Button { run() } label: {
                     SettingsRowLabel(
@@ -957,7 +982,7 @@ struct SwipeSettingsView: View {
     private var rightLong = SwipeSettings.defaultRightLong.rawValue
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 Text("Swipe a card in Today and let go: a short swipe does one thing, a longer swipe does another. Nothing is revealed to tap, and letting go early does nothing.")
                     .font(TypeScale.subhead)
@@ -1041,6 +1066,7 @@ struct SwipeSettingsView: View {
                 }
             }
             .labelsHidden()
+            .glowMenu()
             .tint(kind == .none ? Color.secondaryText : kind.tint)
             Spacer(minLength: 0)
         }

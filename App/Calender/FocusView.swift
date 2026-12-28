@@ -23,6 +23,7 @@ struct FocusOverlay: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.reduceAnimationKey) private var reduceAnimation = false
+    @Environment(\.colorScheme) private var scheme
     let session: FocusSession
     let minimize: () -> Void
 
@@ -48,6 +49,9 @@ struct FocusOverlay: View {
             let progress = session.plannedDuration > 0
                 ? min(1, focused / session.plannedDuration) : 0
 
+            if Look.isGlow {
+                glowRoom(remaining: remaining, focused: focused, progress: progress)
+            } else {
             VStack(spacing: Spacing.section) {
                 HStack {
                     Button {
@@ -139,8 +143,10 @@ struct FocusOverlay: View {
             .padding(.vertical, Spacing.xl)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { roomBackground }
+            }
         }
-        .environment(\.colorScheme, .dark)
+        // The lamp is always in a dark room; the Glow design follows the app.
+        .environment(\.colorScheme, Look.isGlow ? scheme : .dark)
         .transition(.opacity.combined(with: .move(edge: .bottom)))
         .task(id: soundWatchID) {
             // End-of-focus sound: watch the planned end arrive.
@@ -161,6 +167,124 @@ struct FocusOverlay: View {
             }
         }
     }
+
+    // MARK: In the Glow design
+
+    /// The glow becomes the ring; the buttons are the ones of the bar.
+    private func glowRoom(remaining: TimeInterval, focused: TimeInterval, progress: Double) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button(action: minimize) {
+                    Image(systemName: "chevron.down")
+                        .font(TypeScale.icon(20))
+                        .foregroundStyle(Color.ink)
+                        .frame(width: 48, height: 48)
+                }
+                .buttonStyle(GlowFlatButtonStyle(radius: 17))
+                .accessibilityLabel("Minimize focus")
+                Spacer()
+                Text(session.isPaused ? "Paused" : "Focusing")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+                    .padding(.trailing, 6)
+            }
+            Spacer(minLength: Spacing.l)
+            glowDial(remaining: remaining, progress: progress)
+            VStack(spacing: 6) {
+                Text(taskTitle)
+                    .font(TypeScale.display(38))
+                    .tracking(-1.4)
+                    .foregroundStyle(Color.ink)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                Text("\(durationText(session.plannedDuration)) planned, \(durationText(focused)) focused")
+                    .font(TypeScale.subhead)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.secondaryText)
+            }
+            .padding(.top, 44)
+            Spacer(minLength: Spacing.l)
+            glowKeys
+        }
+        .padding(.horizontal, Spacing.xxl)
+        .padding(.vertical, Spacing.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { PageBackground() }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private func glowDial(remaining: TimeInterval, progress: Double) -> some View {
+        let light = LinearGradient(colors: [GlowColor.litTop, GlowColor.litBottom], startPoint: .top, endPoint: .bottom)
+        return ZStack {
+            GlowRaised(radius: 160).frame(width: 320, height: 320)
+            GlowSunken(radius: 141).frame(width: 282, height: 282)
+            Circle()
+                .trim(from: 0, to: max(0.001, min(1, progress)))
+                .stroke(light, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: GlowColor.halo, radius: 8)
+                .frame(width: 262, height: 262)
+                .opacity(session.isPaused ? 0.45 : 1)
+                .animation(Motion.number(reduceMotion: reduceMotion), value: progress)
+                .accessibilityHidden(true)
+            VStack(spacing: 2) {
+                Text(timeText(remaining))
+                    .font(.custom(TypeScale.GlowWeight.extraLight.rawValue, fixedSize: 76))
+                    .tracking(-3)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(width: 214)
+                    .contentTransition(.numericText(value: remaining))
+                Text(remaining > 0 ? "remaining" : "planned time done")
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(timeText(remaining)) remaining")
+    }
+
+    private var glowKeys: some View {
+        let step = AppSettings.focusExtendMinutes
+        return HStack(spacing: 0) {
+            if session.isPaused {
+                glowKey("Resume", "play", spoken: "Resume focus") { await model.focus(.resume) }
+            } else {
+                glowKey("Pause", "pause", spoken: "Pause focus") { await model.focus(.pause) }
+            }
+            glowKey("\(step) min", "plus", spoken: "Extend \(step) minutes") {
+                await model.focus(.extend(TimeInterval(step * 60)))
+            }
+            glowKey("Finish", "checkmark", spoken: "Finish focus") { await model.focus(.finish) }
+        }
+        .padding(7)
+        .frame(maxWidth: 320)
+        .background { GlowRaised(radius: 32, depth: .card) }
+    }
+
+    private func glowKey(
+        _ title: String, _ symbol: String, spoken: String, action: @escaping () async -> Void
+    ) -> some View {
+        Button {
+            Task { await action() }
+        } label: {
+            VStack(spacing: 7) {
+                Image(systemName: symbol)
+                    .font(TypeScale.icon(21))
+                    .frame(height: 24)
+                Text(title).font(TypeScale.caption).lineLimit(1)
+            }
+            .foregroundStyle(Color.ink)
+            .frame(maxWidth: .infinity, minHeight: 70)
+        }
+        .buttonStyle(GlowFlatButtonStyle(radius: 25))
+        .accessibilityLabel(spoken)
+    }
+
+    // MARK: The lamp
 
     /// The dark room: warm near-black, vignetted at the edges so the
     /// lamp's pool of light is the only bright thing in it.
@@ -322,10 +446,37 @@ struct FocusPill: View {
             + "-\(session.runningSince?.timeIntervalSinceReferenceDate ?? 0)"
     }
     @State private var pulsing = false
+    @Environment(\.colorScheme) private var scheme
 
+    /// Raised, with a lit dot.
+    private var glowLabel: some View {
+        HStack(spacing: 11) {
+            Circle()
+                .fill(session.isPaused ? Color.secondaryText : GlowColor.litBottom)
+                .frame(width: 8, height: 8)
+                .shadow(color: session.isPaused ? Color.clear : GlowColor.halo, radius: 5)
+                .opacity(pulsing && !session.isPaused ? 0.55 : 1)
+            Text(model.taskRow(session.taskID)?.task.title ?? "Focus")
+                .font(TypeScale.callout)
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(timeText(session.remaining(at: context.date)))
+                    .font(TypeScale.bodySemibold)
+                    .monospacedDigit()
+                    .foregroundStyle(GlowColor.link)
+                    .contentTransition(.numericText(value: session.remaining(at: context.date)))
+            }
+        }
+        .padding(.horizontal, 18)
+        .frame(minHeight: 48)
+        .background { GlowRaised(radius: 18, depth: .button) }
+        .contentShape(Rectangle())
+    }
 
     var body: some View {
         Button(action: expand) {
+            if Look.isGlow { glowLabel } else {
             HStack(spacing: 10) {
                 Circle()
                     .fill(session.isPaused ? Color.white.opacity(0.45) : Color.lamp)
@@ -363,9 +514,10 @@ struct FocusPill: View {
             .shadow(color: Color.lamp.opacity(0.22), radius: 14, x: 0, y: 6)
             .shadow(color: .black.opacity(0.30), radius: 10, x: 0, y: 4)
             .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            }
         }
         .buttonStyle(.plain)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, Look.isGlow ? scheme : .dark)
         .accessibilityLabel("Focus session running. Tap to open.")
         .task(id: soundWatchID) {
             while !Task.isCancelled {

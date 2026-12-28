@@ -196,7 +196,7 @@ struct AppleCalendarSettingsScreen: View {
     }
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 switch manager.authorization {
                 case .fullAccess:

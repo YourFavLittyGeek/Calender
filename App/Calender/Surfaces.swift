@@ -128,7 +128,7 @@ struct SurfaceSheet: View {
         NavigationStack {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.page.ignoresSafeArea())
+                .background(PageBackground())
                 .navigationTitle(surface.rawValue)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -930,7 +930,7 @@ struct WelcomeSheet: View {
             }
             .padding(Spacing.xxl)
         }
-        .background(Color.page.ignoresSafeArea())
+        .background(PageBackground())
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $showsWorkingHours) {
             NavigationStack {

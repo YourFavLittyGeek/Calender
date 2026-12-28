@@ -49,7 +49,11 @@ struct AddItemSheet: View {
     }
 
     /// Reminders/Calendar red, for values, the check and pickers.
-    private static let red = Color(red: 1, green: 0.23, blue: 0.19)
+    private static let paperRed = Color(red: 1, green: 0.23, blue: 0.19)
+    /// The Glow design lights them instead.
+    private static var red: Color { Look.isGlow ? GlowColor.link : paperRed }
+    private static var problemRed: Color { Look.isGlow ? Color.overdue : paperRed }
+    private static var text: Font { Look.isGlow ? TypeScale.body : .system(size: 17) }
 
     @State private var kind: Kind
     @State private var title = ""
@@ -166,11 +170,15 @@ struct AddItemSheet: View {
                 notesField
                 projectGroup
                 if kind == .task {
-                    Text("Date & Time")
-                        .font(.system(size: 20, weight: .semibold))
-                        .tracking(-0.4)
-                        .padding(.top, 10)
-                        .padding(.horizontal, 4)
+                    if Look.isGlow {
+                        SectionHeader(title: "Date and time").padding(.top, 8)
+                    } else {
+                        Text("Date & Time")
+                            .font(.system(size: 20, weight: .semibold))
+                            .tracking(-0.4)
+                            .padding(.top, 10)
+                            .padding(.horizontal, 4)
+                    }
                     taskWhenGroup
                 } else {
                     eventWhenGroup
@@ -180,7 +188,7 @@ struct AddItemSheet: View {
                 if let saveProblem {
                     Label(saveProblem, systemImage: "exclamationmark.triangle")
                         .font(TypeScale.subhead)
-                        .foregroundStyle(Self.red)
+                        .foregroundStyle(Self.problemRed)
                         .padding(.horizontal, 4)
                 }
             }
@@ -189,7 +197,7 @@ struct AddItemSheet: View {
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
-        .background(Color.page.ignoresSafeArea())
+        .background(PageBackground())
         .liveTheme()
         .onAppear { titleFocused = true }
         .onChange(of: kind) { _, newKind in
@@ -234,30 +242,34 @@ struct AddItemSheet: View {
                     .font(TypeScale.icon(20))
                     .foregroundStyle(Color.ink)
                     .frame(width: 48, height: 48)
-                    .background(Color.pill, in: Circle())
+                    .background(Look.isGlow ? Color.clear : Color.pill, in: Circle())
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("add-item-close")
 
-            Picker("Kind", selection: $kind) {
-                ForEach(Kind.allCases, id: \.self) { kind in
-                    Text(kind.rawValue).tag(kind)
+            if Look.isGlow {
+                GlowSegments(options: Kind.allCases.map { ($0.rawValue, $0) }, selection: $kind)
+            } else {
+                Picker("Kind", selection: $kind) {
+                    ForEach(Kind.allCases, id: \.self) { kind in
+                        Text(kind.rawValue).tag(kind)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(height: 48)
+                .accessibilityIdentifier("add-item-kind")
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(height: 48)
-            .accessibilityIdentifier("add-item-kind")
 
             Button { save() } label: {
                 Image(systemName: "checkmark")
                     .font(TypeScale.icon(20))
-                    .foregroundStyle(canSave ? Color.white : Color.secondaryText)
+                    .foregroundStyle(canSave ? (Look.isGlow ? GlowColor.link : Color.white) : Color.secondaryText)
                     .frame(width: 48, height: 48)
                     .background(
-                        canSave ? Self.red : Color.pill, in: Circle()
+                        Look.isGlow ? Color.clear : canSave ? Self.red : Color.pill, in: Circle()
                     )
                     .contentShape(Circle())
             }
@@ -278,17 +290,14 @@ struct AddItemSheet: View {
             kind == .task ? "Title or Describe Task" : "Title or Describe Event",
             text: $title
         )
-        .font(.system(size: 17))
+        .font(Self.text)
         .foregroundStyle(Color.ink)
         .focused($titleFocused)
         .submitLabel(.done)
         .onSubmit { if canSave { save() } }
         .padding(.horizontal, 20)
         .frame(minHeight: 58)
-        .background(
-            Color.card,
-            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-        )
+        .fieldSurface(radius: 26)
         .accessibilityIdentifier("add-item-title")
     }
 
@@ -296,28 +305,22 @@ struct AddItemSheet: View {
     private var notesField: some View {
         if kind == .task {
             TextField("Notes", text: $notes, axis: .vertical)
-                .font(.system(size: 17))
+                .font(Self.text)
                 .foregroundStyle(Color.ink)
                 .lineLimit(1...4)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 17)
-                .background(
-                    Color.card,
-                    in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-                )
+                .fieldSurface(radius: 26)
         } else {
             // A work block has nowhere to keep notes; say so on
             // the field instead of accepting and dropping them.
             Text("Notes — not stored for events yet")
-                .font(.system(size: 17))
+                .font(Self.text)
                 .foregroundStyle(Color.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 17)
-                .background(
-                    Color.card,
-                    in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-                )
+                .fieldSurface(radius: 26)
                 .accessibilityLabel(
                     "Notes are not stored for events yet"
                 )
@@ -338,7 +341,7 @@ struct AddItemSheet: View {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(TypeScale.icon(12))
                     }
-                    .font(.system(size: 17))
+                    .font(Self.text)
                     .foregroundStyle(Color.secondaryText)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -390,7 +393,7 @@ struct AddItemSheet: View {
                     )
                     .frame(width: 9, height: 9)
                 Text(project?.title ?? "No project")
-                    .font(.system(size: 17))
+                    .font(Self.text)
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -419,7 +422,7 @@ struct AddItemSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             row(icon: Glyph.tag, label: "Tags") {
                 TextField("+ tag", text: $tagText)
-                    .font(.system(size: 17))
+                    .font(Self.text)
                     .foregroundStyle(Color.ink)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 92)
@@ -477,7 +480,7 @@ struct AddItemSheet: View {
             if let tagProblem {
                 Text(tagProblem)
                     .font(TypeScale.caption)
-                    .foregroundStyle(Self.red)
+                    .foregroundStyle(Self.problemRed)
                     .padding(.leading, 40)
             }
         }
@@ -583,7 +586,7 @@ struct AddItemSheet: View {
             if !eventRangeIsValid {
                 Text("Ends must be after Starts.")
                     .font(TypeScale.caption)
-                    .foregroundStyle(Self.red)
+                    .foregroundStyle(Self.problemRed)
                     .padding(.bottom, 10)
             }
         }
@@ -595,7 +598,7 @@ struct AddItemSheet: View {
     ) -> some View {
         HStack(spacing: 10) {
             Text(label)
-                .font(.system(size: 17))
+                .font(Self.text)
                 .foregroundStyle(Color.ink)
             Spacer(minLength: 8)
             pill(
@@ -620,13 +623,19 @@ struct AddItemSheet: View {
     ) -> some View {
         Button(action: action) {
             Text(text)
-                .font(.system(size: 17))
+                .font(Self.text)
                 .monospacedDigit()
                 .foregroundStyle(isOn ? Self.red : Color.ink)
                 .lineLimit(1)
                 .padding(.horizontal, 15)
                 .frame(minHeight: 38)
-                .background(Color.pill, in: Capsule())
+                .background {
+                    if Look.isGlow {
+                        GlowBuried(radius: 14).opacity(isOn ? 1 : 0)
+                    } else {
+                        Capsule().fill(Color.pill)
+                    }
+                }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -648,7 +657,7 @@ struct AddItemSheet: View {
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(TypeScale.icon(12))
                         }
-                        .font(.system(size: 17))
+                        .font(Self.text)
                         .foregroundStyle(Color.secondaryText)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -691,16 +700,20 @@ struct AddItemSheet: View {
         VStack(spacing: 0) { content() }
             .padding(.horizontal, 18)
             .padding(.vertical, 3)
-            .background(
-                Color.card,
-                in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-            )
+            .glowBareSwitches()
+            .background {
+                if Look.isGlow {
+                    GlowRaised(radius: 30, depth: .card)
+                } else {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.card)
+                }
+            }
     }
 
     private var divider: some View {
         Rectangle()
             .fill(Color.hairline)
-            .frame(height: 0.5)
+            .frame(height: Look.isGlow ? 1 : 0.5)
     }
 
     /// Icon, label (with an optional red value under it), control.
@@ -717,11 +730,11 @@ struct AddItemSheet: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
-                    .font(.system(size: 17))
+                    .font(Self.text)
                     .foregroundStyle(Color.ink)
                 if let value {
                     Text(value)
-                        .font(.system(size: 15))
+                        .font(Look.isGlow ? TypeScale.subhead : .system(size: 15))
                         .foregroundStyle(Self.red)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)

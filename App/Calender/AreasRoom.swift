@@ -1758,7 +1758,7 @@ struct DependenciesSheet: View {
                 }
                 .padding(Spacing.screenInset)
             }
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle("Dependencies")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1828,7 +1828,16 @@ struct DependenciesSheet: View {
     private var linkedList: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             SectionHeader(title: "Linked", detail: "\(links.count)")
-            ForEach(links) { dependency in
+            if Look.isGlow {
+                GlowGroup { linkRows }
+            } else {
+                linkRows
+            }
+        }
+    }
+
+    private var linkRows: some View {
+        ForEach(links) { dependency in
                 HStack(spacing: Spacing.s) {
                     Text("\(title(of: dependency.taskID)) waits for \(title(of: dependency.dependsOnTaskID))")
                         .font(TypeScale.callout)
@@ -1846,9 +1855,8 @@ struct DependenciesSheet: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove link from \(title(of: dependency.taskID))")
                 }
-                .padding(.leading, Spacing.cardPadding)
+                .padding(.leading, Look.isGlow ? 0 : Spacing.cardPadding)
                 .cardSurface()
-            }
         }
     }
 
@@ -1890,7 +1898,7 @@ struct ColorChoiceRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Look.isGlow ? 0 : 10) {
             ForEach(choices, id: \.hex) { choice in
                 Button {
                     selectedHex = choice.hex
@@ -1905,7 +1913,7 @@ struct ColorChoiceRow: View {
                                 .foregroundStyle(Color.onFill(hex: choice.hex))
                         }
                     }
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: Look.isGlow ? 34 : 44, maxWidth: Look.isGlow ? .infinity : nil, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1936,14 +1944,14 @@ struct NewProjectSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     TextField("Project name", text: $title)
                         .focused($isFocused)
                         .accessibilityIdentifier("project-title")
                 }
                 Section("Area") {
-                    Picker("Area", selection: $categoryID) {
+                    RowPicker("Area", selection: $categoryID) {
                         Text("No area").tag(UUID?.none)
                         ForEach(model.categories) { category in
                             Text(category.name).tag(UUID?.some(category.id))
@@ -1956,7 +1964,7 @@ struct NewProjectSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle("New Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2015,7 +2023,7 @@ struct NewAreaSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     TextField("Area name", text: $name)
                         .focused($isFocused)
@@ -2027,25 +2035,12 @@ struct NewAreaSheet: View {
                     ColorChoiceRow(selectedHex: $colorHex)
                 }
                 Section("Icon") {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Look.isGlow ? 0 : 8) {
                         ForEach(icons, id: \.self) { icon in
                             Button {
                                 iconName = icon
                             } label: {
-                                Image(systemName: icon)
-                                    .font(TypeScale.icon(.row))
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .background(
-                                        Color.pill,
-                                        in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                                    )
-                                    .overlay {
-                                        if iconName == icon {
-                                            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                                                .strokeBorder(Color.ink, lineWidth: 1.5)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
+                                iconChoice(icon)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(icon)
@@ -2055,7 +2050,7 @@ struct NewAreaSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle("New Area")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2092,6 +2087,31 @@ struct NewAreaSheet: View {
             )
             isSaving = false
             if saved { dismiss() }
+        }
+    }
+
+    @ViewBuilder
+    private func iconChoice(_ icon: String) -> some View {
+        let isChosen = iconName == icon
+        if Look.isGlow {
+            Image(systemName: icon)
+                .font(TypeScale.icon(.row))
+                .foregroundStyle(isChosen ? Color.text(hex: colorHex) : Color.secondaryText)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background { GlowBuried(radius: 14).opacity(isChosen ? 1 : 0) }
+                .contentShape(Rectangle())
+        } else {
+            Image(systemName: icon)
+                .font(TypeScale.icon(.row))
+                .frame(minWidth: 44, minHeight: 44)
+                .background(Color.pill, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+                .overlay {
+                    if isChosen {
+                        RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                            .strokeBorder(Color.ink, lineWidth: 1.5)
+                    }
+                }
+                .contentShape(Rectangle())
         }
     }
 }

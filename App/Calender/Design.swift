@@ -487,7 +487,7 @@ struct LiveTheme: ViewModifier {
             .preferredColorScheme(
                 (AppearanceSetting(rawValue: appearanceRaw) ?? .system).colorScheme
             )
-            .presentationBackground(Color.page)
+            .presentationBackground { PageBackground() }
     }
 }
 

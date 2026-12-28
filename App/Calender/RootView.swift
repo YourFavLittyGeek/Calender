@@ -598,7 +598,7 @@ private struct MenuSheet: View {
                 }
                 .padding(Spacing.xxl)
             }
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .liveTheme()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -616,6 +616,16 @@ private struct MenuSheet: View {
                 title: "Appearance",
                 systemImage: "circle.lefthalf.filled", tint: .indigo
             )
+            if Look.isGlow {
+                GlowSegments(
+                    options: [
+                        ("System", AppearanceSetting.system.rawValue),
+                        ("Light", AppearanceSetting.warmPaper.rawValue),
+                        ("Dark", AppearanceSetting.amoled.rawValue)
+                    ],
+                    selection: $appearance
+                )
+            } else {
             Picker("Appearance", selection: $appearance) {
                 Text("System").tag(AppearanceSetting.system.rawValue)
                 Text(Look.isGlow ? "Light" : "Warm Paper").tag(AppearanceSetting.warmPaper.rawValue)
@@ -624,6 +634,7 @@ private struct MenuSheet: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .accessibilityIdentifier("menu-appearance")
+            }
         }
         .padding(.vertical, 14)
     }

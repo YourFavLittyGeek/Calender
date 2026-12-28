@@ -878,7 +878,7 @@ struct RecurrenceSheet: View {
                     }
 
                     SectionHeader(title: "Only this occurrence")
-                    VStack(spacing: 10) {
+                    options(spacing: 10) {
                         if occurrence.isCompleted {
                             option(
                                 "Undo completion", symbol: "arrow.uturn.backward",
@@ -911,6 +911,7 @@ struct RecurrenceSheet: View {
                     }
 
                     SectionHeader(title: "All future occurrences")
+                    options(spacing: Spacing.l) {
                     option(
                         "Edit repetition…", symbol: "repeat",
                         detail: "Change how often it repeats, which days, and when it ends. Earlier days keep the schedule they had."
@@ -925,11 +926,12 @@ struct RecurrenceSheet: View {
                     ) {
                         await run(success: "The series now runs one day later.") { await model.moveFutureOccurrencesOneDayLater(occurrence) }
                     }
+                    }
                 }
                 .padding(Spacing.screenInset)
                 .animation(Motion.smooth(reduceMotion: reduceMotion), value: message)
             }
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle("Repetition")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -961,6 +963,15 @@ struct RecurrenceSheet: View {
         }
     }
 
+    @ViewBuilder
+    private func options<Options: View>(spacing: CGFloat, @ViewBuilder _ options: () -> Options) -> some View {
+        if Look.isGlow {
+            GlowGroup(content: options)
+        } else {
+            VStack(spacing: spacing, content: options)
+        }
+    }
+
     private func option(
         _ title: String, symbol: String, detail: String,
         action: @escaping () async -> Void
@@ -983,7 +994,8 @@ struct RecurrenceSheet: View {
                     ProgressView()
                 }
             }
-            .padding(14)
+            .padding(.vertical, 14)
+            .padding(.horizontal, Look.isGlow ? 0 : 14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -1050,7 +1062,7 @@ struct RescheduleSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(Spacing.screenInset)
-            .background(Color.page.ignoresSafeArea())
+            .background(PageBackground())
             .navigationTitle("Reschedule")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -322,14 +322,7 @@ struct DesignPicker: View {
                         .foregroundStyle(Color.ink)
                     }
                     .padding(11)
-                    .background {
-                        RoundedRectangle(cornerRadius: 23, style: .continuous)
-                            .fill(Color.elevated)
-                            .strokeBorder(
-                                isChosen ? (Look.isGlow ? GlowColor.litBottom : Color.ink) : Color.hairlineStrong,
-                                lineWidth: isChosen ? 2 : 1
-                            )
-                    }
+                    .background { cardShape(isChosen: isChosen) }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -341,6 +334,18 @@ struct DesignPicker: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .appSensoryFeedback(.selection, trigger: design)
+    }
+
+    /// In Glow the chosen one is buried, like every button.
+    @ViewBuilder
+    private func cardShape(isChosen: Bool) -> some View {
+        if Look.isGlow {
+            GlowBuried(radius: 23).opacity(isChosen ? 1 : 0)
+        } else {
+            RoundedRectangle(cornerRadius: 23, style: .continuous)
+                .fill(Color.elevated)
+                .strokeBorder(isChosen ? Color.ink : Color.hairlineStrong, lineWidth: isChosen ? 2 : 1)
+        }
     }
 
     /// Fixed colors: each preview shows its own design, whichever is in use.
