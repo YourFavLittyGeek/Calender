@@ -131,7 +131,10 @@ struct GlowCalendarRoom: View {
                 .padding(.top, Size.inset)
                 .frame(height: height + Size.foot, alignment: .top)
                 .mask(alignment: .top) {
-                    Rectangle().frame(height: isShut ? height + Size.foot : height + Size.inset)
+                    Rectangle()
+                        .frame(height: isShut ? height + Size.foot : height + Size.inset)
+                        // The light of the first and last weekday reaches beyond the columns.
+                        .padding(.horizontal, -8)
                 }
             weekdayNames.offset(y: height + (isShut ? 4 : 11))
             handle.frame(maxHeight: .infinity, alignment: .bottom)

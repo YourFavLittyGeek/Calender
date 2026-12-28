@@ -151,6 +151,7 @@ struct SettingsView: View {
             }
             // Drawn anew in the other design; the sheet itself stays open.
             .id(design)
+            .tint(Color.controlTint)
             .settingsPaperList()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

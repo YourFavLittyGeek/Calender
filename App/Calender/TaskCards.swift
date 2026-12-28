@@ -249,7 +249,7 @@ struct TaskCardView: View {
                 }
             }
         }
-        .padding(.leading, isRowInCard ? 0 : preferences.cardDensity.cardHorizontalPadding)
+        .padding(.leading, isRowInCard ? -10 : preferences.cardDensity.cardHorizontalPadding)
         .padding(.trailing, isRowInCard ? 0 : Spacing.l)
         .cardSurface()
         .contentShape(Rectangle())
@@ -647,7 +647,8 @@ struct OccurrenceCardView: View {
             .foregroundStyle(Color.secondaryText)
             .accessibilityLabel("Repetition options for \(occurrence.title)")
         }
-        .padding(.horizontal, isRowInCard ? 0 : preferences.cardDensity.cardHorizontalPadding)
+        // Its checkbox, centered in 44 points, then starts where the card's text does.
+        .padding(.horizontal, isRowInCard ? -10 : preferences.cardDensity.cardHorizontalPadding)
         .cardSurface()
         .sheet(isPresented: $showsRecurrence) {
             RecurrenceSheet(occurrence: occurrence)
