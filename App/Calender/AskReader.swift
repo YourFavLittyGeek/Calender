@@ -85,7 +85,7 @@ enum AskReader {
             return rules.checked(try await AppleModel.read(text), against: text, at: now)
         }
         #endif
-        throw AskProblem(text: "I did not understand that. Try a short sentence, such as “Add an event lunch with Mia on Friday from 1 to 2pm” or “Move the dentist to Monday”.")
+        throw AskProblem(text: "I did not understand that. Try a short sentence, such as “Add an event lunch with Mia on Friday from 1 to 2pm” or “Move the dentist to Monday”. Say “help” to see what I can do.")
     }
 
     #if DEBUG
@@ -123,11 +123,11 @@ private struct Understood {
 @available(iOS 26, *)
 @Generable
 private struct UnderstoodItem {
-    @Guide(description: "add: a new task or to-do. event: a new meeting, appointment, class or anything else that happens at a time. move: another day or time for something that exists. finish: an existing task is done. delete: remove or cancel something that exists. remind: only a reminder. show: a question about what is on a day or in a week. find: a question about when one named thing is. free: a question about free time. overdue: a question about what is overdue. plan: find times for all tasks of a day or week. other: small talk and anything else")
+    @Guide(description: "add: a new task or to-do. event: a new meeting, appointment, class or anything else that happens at a time. move: another day or time for something that exists. finish: an existing task is done. delete: remove or cancel something that exists. remind: only a reminder. show: a question about what is on a day or in a week. find: a question about when one named thing is. free: a question about free time. overdue: a question about what is overdue. plan: find times for all tasks of a day or week. summary: sum up a day, week or month. done: a question about what was finished. conflicts: a question about what overlaps. next: what to do or start now. about: how one project or area is going. other: small talk and anything else")
     var kind: UnderstoodKind
-    @Guide(description: "Short title in the person's own words, without its date, time or reminder. Empty for show, free, overdue and plan")
+    @Guide(description: "Short title in the person's own words, without its date, time or reminder. For about, the name of the project or area. Empty for show, free, overdue, plan, summary, done, conflicts and next")
     var task: String
-    @Guide(description: "The day and start time copied from the sentence, such as 'tomorrow at 3pm', 'by Friday' or 'this week'. Leave out if the person said no day and no time")
+    @Guide(description: "The day and start time copied from the sentence, such as 'tomorrow at 3pm', 'by Friday', 'this week' or 'every Monday at 6pm'. Leave out if the person said no day and no time")
     var when: String?
     @Guide(description: "When it ends, copied from the sentence, such as '5pm'. Leave out if none was said")
     var end: String?
@@ -144,7 +144,7 @@ private struct UnderstoodItem {
 @available(iOS 26, *)
 @Generable
 private enum UnderstoodKind {
-    case add, event, move, finish, delete, remind, show, find, free, overdue, plan, other
+    case add, event, move, finish, delete, remind, show, find, free, overdue, plan, summary, done, conflicts, next, about, other
 }
 
 @available(iOS 26, *)
@@ -159,7 +159,10 @@ private enum AppleModel {
         Example: "Call Mia tomorrow at 3 and remind me 10 minutes before. Move Cardio to Friday" is two requests: \
         add, task "Call Mia", when "tomorrow at 3", reminderMinutesBefore 10; and move, task "Cardio", when "Friday". \
         "Plan the reading for Friday" is one request: add, task "Reading", when "Friday". \
-        "Am I busy on Friday?" is one request: show, when "Friday".
+        "Am I busy on Friday?" is one request: show, when "Friday". \
+        "I want to go running each Monday at 7" is one request: add, task "Go running", when "every Monday at 7". \
+        "Did I get much done last week?" is one request: done, when "last week". \
+        "I have no idea where to begin" is one request: next.
         """
 
     /// A new session each time, so an earlier message never leaks into this one.
@@ -194,6 +197,11 @@ private enum AppleModel {
         case .show: .show
         case .overdue: .overdue
         case .plan: .plan
+        case .summary: .summary
+        case .done: .done
+        case .conflicts: .conflicts
+        case .next: .next
+        case .about: .about
         case .other: .other
         }
     }

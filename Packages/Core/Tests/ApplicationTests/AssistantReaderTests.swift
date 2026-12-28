@@ -40,10 +40,13 @@ final class AssistantReaderTests: XCTestCase {
             }
             return "add \(proposal.title) \(text(when))" + (proposal.minutes.map { " \($0)min" } ?? "") + (proposal.priority.map { " \($0)" } ?? "") + extra
         case .move(_, let when): return "move \(proposal.title) \(text(when))"
+        case .addRepeating(let rule, let start, _, _): return "add \(proposal.title) \(rule.frequency) from \(start.day.day) \(start.hour):00"
         case .finish: return "finish \(proposal.title)"
         case .delete: return "delete \(proposal.title)"
         case .remind(_, .at(let date)): return "remind \(proposal.title) \(clock(date))"
         case .remind(_, .before(let minutes)): return "remind \(proposal.title) -\(minutes)"
+        case .remindOfEvent(_, let minutes): return "remind event \(proposal.title) -\(minutes)"
+        case .edit(_, let edit): return "edit \(proposal.title) \(edit)"
         }
     }
 
@@ -88,7 +91,7 @@ final class AssistantReaderTests: XCTestCase {
             ("Remind me to drink water in 20 minutes", ["add Drink water 15 remind 8:20"]),
             ("remind me tomorrow at 5 to call mom", ["add Call mom 16 remind 17:00"])
         ] { XCTAssertEqual(said(text), expected, text) }
-        XCTAssertEqual(said("add water plants every Friday"), ["note: I cannot set up repeating things yet. Use the + button and choose Repeat."])
+        XCTAssertEqual(said("add water plants every Friday"), ["add Water plants selectedWeekdays from 15 9:00"])
         let place = reader.read("Add draft tomorrow to the Website relaunch project", at: now)?.first
         XCTAssertEqual([place?.task, place?.place], ["Draft", "Website relaunch"])
     }

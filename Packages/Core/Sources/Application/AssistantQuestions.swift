@@ -4,14 +4,34 @@ import SchedulingEngine
 
 /// Something to look up. The answer comes from the user's data by fixed rules, so a model can never invent a task.
 public enum AssistantQuestion: Equatable, Sendable {
-    case show(ClosedRange<LocalDay>)
+    case show(ClosedRange<LocalDay>, AssistantRequest.Part? = nil)
     case overdue
     /// Suggest times for the tasks of these days.
     case plan(ClosedRange<LocalDay>)
     /// Free time in the working hours, of at least this length.
-    case free(ClosedRange<LocalDay>, minutes: Int)
-    /// Tasks and events with these words, folded as in `isFound`.
-    case find(String)
+    case free(ClosedRange<LocalDay>, minutes: Int, AssistantRequest.Part? = nil)
+    /// Whether nothing is at that time.
+    case isFree(DateInterval)
+    /// A free time for something new.
+    case slot(String, ClosedRange<LocalDay>, minutes: Int?, AssistantRequest.Part?)
+    /// The next events.
+    case upcoming
+    /// How much of each day is taken.
+    case load(ClosedRange<LocalDay>)
+    /// Tasks and events with these words, folded as in `isFound`. With days, only what is on them.
+    case find(String, on: ClosedRange<LocalDay>? = nil)
+    /// What was done, what is coming, and what needs attention.
+    case summary(ClosedRange<LocalDay>)
+    /// What was completed.
+    case done(ClosedRange<LocalDay>)
+    /// What is at the same time.
+    case conflicts(ClosedRange<LocalDay>)
+    /// What to do now.
+    case next
+    /// How a project or an area is going.
+    case about(String)
+    /// Open tasks of one sort.
+    case list(AssistantFilter)
 
     /// Whether a title has all the words that were looked for.
     public static func isFound(_ words: String, in title: String) -> Bool {
@@ -20,11 +40,50 @@ public enum AssistantQuestion: Equatable, Sendable {
     }
 }
 
+/// Which open tasks to list. Every condition that is set must hold.
+public struct AssistantFilter: Equatable, Sendable {
+    public var priority: Priority?
+    /// The name of a project or an area.
+    public var place: String?
+    public var tag: String?
+    /// Those without a planned day, a time or a deadline.
+    public var isWithoutDay = false
+    /// Those that wait for another task.
+    public var isWaiting = false
+    /// Those with a deadline in these days.
+    public var due: ClosedRange<LocalDay>?
+    /// The words for `due`.
+    public var dueWords: String?
+
+    public init() {}
+}
+
 extension AssistantRequest {
     /// The plain questions, such as "How does my day look?". They need no model. Nil if it is anything else.
     public static func question(in text: String) -> AssistantRequest? {
         let words = text.lowercased().replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
             .split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        func has(_ pattern: String) -> [String]? { AssistantReader.matches(pattern, words) }
+        let period = "(today|yesterday|tomorrow|(?:this|last|next|my|the) (?:week|month|day)|week|month|day|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+        let small = "(?: on| in| for| of| from| so far| already)*"
+        if let found = has("^(?:what|which|how many|how much)(?: tasks| things| work)? (?:did|have) i (?:already )?(?:do|done|finish|finished|complete|completed|get done|got done|gotten done|accomplish|accomplished|achieve|achieved)\(small)(?: \(period))?(?: so far)?$")
+            ?? has("^(?:(?:show|list|see)(?: me)? )?(?:what is |whats )?(?:all )?(?:my |the )?(?:completed|finished|done)(?: tasks| things)?\(small)(?: \(period))?$") {
+            return AssistantRequest(.done, "", when: found[1].isEmpty ? "this week" : found[1])
+        }
+        if let found = has("^(?:please )?(?:(?:can you )?(?:give|show|tell|send) me )?(?:an? |my |the )*(?:quick |short )?(?:(daily|weekly|monthly|morning|evening|weeks|days) )?(?:summary|summari[sz]e|recap|review|overview|brief|briefing|report|sum up)\(small)(?: \(period))?$")
+            ?? has("^(catch me up|brief me|sum it up)\(small)(?: \(period))?$")
+            ?? has("^how (was|did)(?: my)? \(period)(?: go|been)?$") {
+            var days = found[2]
+            if days.isEmpty { days = found[1].hasPrefix("week") ? "this week" : found[1].hasPrefix("month") ? "this month" : "today" }
+            return AssistantRequest(.summary, "", when: days)
+        }
+        if has("^(?:any|are|is|do|does|show|check|find|what|whats|have|am|look|list|tell|conflicts?|overlaps?|clash(?:es)?)\\b.*") != nil,
+           let found = has("^[a-z ]*\\b(?:conflicts?|conflicting|clash(?:es)?|clashing|overlaps?|overlapping|double booked)\\b\(small)(?: (?:events|things|appointments|meetings))?\(small)(?: \(period))?$") {
+            return AssistantRequest(.conflicts, "", when: found[1].isEmpty ? "this week" : found[1])
+        }
+        if has("^(?:so )?(?:what (?:should|can|do|must) i (?:do|work on|start with|start|focus on|tackle)|what (?:is|are|comes) (?:the |my )*(?:most important|important|next|first|priorities|top priorities)|whats (?:the |my )*(?:most important|important|next|first)|whats next|what next|what now|where (?:should|do) i start|help me (?:focus|start|decide|choose)|what are my (?:top )?priorities)(?: now| next| first| today| thing| task| tasks| things| right| up| to do| on)*$") != nil {
+            return AssistantRequest(.next, "")
+        }
         let days = "today|tomorrow|this week|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
         if words.range(of: #"^((what|which|whats|show|is|do i|am i|are|anything)\b[a-z ]*\b)?overdue( tasks?)?$"#, options: .regularExpression) != nil {
             return AssistantRequest(.overdue, "")
@@ -36,10 +95,27 @@ extension AssistantRequest {
         let start = "^(how does|how is|hows|how looks|what does|what is|whats|what do i have|what have i got|do i have anything|show me|show)"
         let end = #"(my day|my week|\#(days))( look| look like| looking| looking like)?$"#
         // What stands between them must say nothing else, as "the report" would.
-        guard words.range(of: start + #"( (on|for|planned|scheduled|due|coming up|happening|up|there|to do))* "# + end, options: .regularExpression) != nil,
+        guard words.range(of: start + #"( (on|for|planned|scheduled|coming up|happening|up|there|to do))* "# + end, options: .regularExpression) != nil,
               let range = words.range(of: end, options: .regularExpression) else { return nil }
         let when = words[range].replacingOccurrences(of: " look.*$", with: "", options: .regularExpression)
         return AssistantRequest(.show, "", when: when)
+    }
+}
+
+extension AssistantProposal {
+    /// A new task at a time that was free.
+    public static func task(_ title: String, at start: Date, minutes: Int, in timeZone: TimeZone) -> AssistantProposal? {
+        let local = LocalDateTime(start, in: timeZone)
+        guard let when = TypedEntry.When(.scheduled, local.day, .init(hour: local.hour, minute: local.minute)) else { return nil }
+        return AssistantProposal(title: title, change: .add(when, projectID: nil, categoryID: nil, nil), minutes: minutes)
+    }
+
+    /// The same for one that is there already.
+    public static func time(for task: TaskItem, at start: Date, in timeZone: TimeZone) -> AssistantProposal? {
+        let local = LocalDateTime(start, in: timeZone)
+        return TypedEntry.When(.scheduled, local.day, .init(hour: local.hour, minute: local.minute)).map {
+            AssistantProposal(title: task.title, change: .move(task.id, $0))
+        }
     }
 }
 

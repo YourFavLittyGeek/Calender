@@ -15,14 +15,16 @@ final class AskSession {
         }
 
         let id = UUID()
-        let proposal: AssistantProposal
+        var proposal: AssistantProposal
         /// What it came from, for a correction such as "make it 4pm".
         var request: AssistantRequest?
         /// What the card says, as it was when it was proposed.
-        let title: String
-        let detail: String
+        var title: String
+        var detail: String
         let symbol: String
-        let warning: String?
+        var warning: String?
+        /// Free times near it, if something is in its way.
+        var times: [Date] = []
         let isReminder: Bool
         var state = State.waiting
     }
@@ -35,8 +37,12 @@ final class AskSession {
         var sections: [AskAnswer.Section] = []
         var cards: [Card] = []
         var needsWorkingHours = false
+        /// Only one of the cards is meant.
+        var isChoice = false
         /// What was asked back about, such as an event without a day.
         var pending: AssistantRequest?
+        /// For "and tomorrow?".
+        var request: AssistantRequest?
     }
 
     var draft = ""
@@ -52,18 +58,33 @@ final class AskSession {
         defer { isReading = false }
         let message = Message(question: text)
         messages.append(message)
+        if let reply = AssistantReply(text), let answer = await answer(to: reply, model) {
+            update(message.id) { $0.answer = answer }
+            return
+        }
         do {
             let now = model.assistantNow
             let last = lastCard, reader = model.assistantReader
-            let reply = reader.followUp(
-                text, pending: messages.dropLast().last?.pending, last: last.flatMap { Self.last($0.card, model) }, at: now
-            )
-            let requests: [AssistantRequest]
-            if let reply { requests = [reply] } else { requests = try await AskReader.read(text, with: reader, at: now) }
+            let pending = messages.dropLast().last?.pending
+            let reply = reader.followUp(text, pending: pending, last: last.flatMap { Self.last($0.card, model) }, at: now)
+                ?? foundFollowUp(text, reader, now)
+            var requests: [AssistantRequest]
+            if let reply {
+                requests = [reply]
+            } else if let again = reader.again(text, after: messages.dropLast().last?.request, at: now) {
+                requests = [again]
+            } else {
+                requests = try await AskReader.read(text, with: reader, at: now)
+            }
+            // "Mark it as done": what was talked about last.
+            if let name = last?.card.title ?? foundTitle {
+                for index in requests.indices where ["it", "that", "this", "that one", "this one"].contains(requests[index].task.lowercased()) {
+                    requests[index].task = name
+                }
+            }
             let result = model.assistantPlan(requests)
             // The corrected card takes the place of the old one.
-            if let reply, reply.kind == .delete || !result.proposals.isEmpty, let last, last.card.state == .waiting,
-               messages.dropLast().last?.pending == nil {
+            if let reply, reply.kind == .delete || !result.proposals.isEmpty, let last, last.card.state == .waiting, pending == nil {
                 set(.dismissed, last.card.id, last.message)
                 if reply.kind == .delete {
                     update(message.id) { $0.answer = "Left out “\(last.card.title)”." }
@@ -73,7 +94,7 @@ final class AskSession {
             let answers = result.questions.map(model.assistantAnswer)
             var lines = result.notes
             if !result.proposals.isEmpty {
-                lines.insert(result.proposals.count == 1 ? "Here is what I would do:" : "Here is what I would change:", at: 0)
+                lines.insert(result.isChoice ? "Which one do you mean?" : result.proposals.count == 1 ? "Here is what I would do:" : "Here is what I would change:", at: 0)
             } else if result.hasOther || (lines.isEmpty && answers.isEmpty) {
                 lines.append("I can add, move and delete tasks and events, finish tasks and set reminders. I can also show a day or a week, find something, look for free time, say what is overdue and plan your week.")
             }
@@ -82,8 +103,17 @@ final class AskSession {
                 $0.needsWorkingHours = answers.contains(where: \.needsWorkingHours)
                 $0.sections = answers.flatMap(\.sections)
                 $0.pending = result.pending
-                $0.cards = (result.proposals + answers.flatMap(\.proposals)).map(model.assistantCard)
-                if $0.cards.count == 1, requests.count == 1 { $0.cards[0].request = requests[0] }
+                $0.isChoice = result.isChoice
+                $0.cards = model.assistantCards(result.proposals + answers.flatMap(\.proposals))
+                $0.request = requests.last
+                if $0.cards.count == 1, requests.count == 1 {
+                    $0.cards[0].request = requests[0]
+                    // A free time that was found can be corrected like anything else that is new.
+                    if requests[0].kind == .slot {
+                        let isNew = if case .add = $0.cards[0].proposal.change { true } else { false }
+                        $0.cards[0].request = AssistantRequest(isNew ? .add : .move, requests[0].task, minutes: requests[0].minutes)
+                    }
+                }
             }
         } catch {
             // The words come back, so they need not be typed again.
@@ -95,9 +125,82 @@ final class AskSession {
 
     /// The card of the last answer, if it had exactly one.
     private var lastCard: (card: Card, message: UUID)? {
-        guard let message = messages.dropLast().last, message.cards.count == 1, let card = message.cards.first,
+        guard let message = messages.dropLast().suffix(3).last(where: { !$0.cards.isEmpty }), message.cards.count == 1, let card = message.cards.first,
               card.state != .dismissed, card.state != .undone else { return nil }
         return (card, message.id)
+    }
+
+    /// The only thing that the last answer showed.
+    private var foundTitle: String? {
+        guard let message = messages.dropLast().last, message.cards.isEmpty else { return nil }
+        let lines = message.sections.flatMap(\.lines)
+        return lines.count == 1 && message.request?.kind == .find ? lines[0].title : nil
+    }
+
+    /// "When is the dentist?" and then "move it to Friday".
+    private func foundFollowUp(_ text: String, _ reader: AssistantReader, _ now: Moment) -> AssistantRequest? {
+        guard let foundTitle, text.range(of: #"\b(it|that|this)\b"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        let last = AssistantReader.Last(request: AssistantRequest(.find, foundTitle), when: nil, minutes: nil, isWaiting: false)
+        return reader.followUp(text, pending: nil, last: last, at: now)
+    }
+
+    /// Nil if the words mean something else here.
+    private func answer(to reply: AssistantReply, _ model: AppModel) async -> String? {
+        let before = messages.dropLast()
+        let open = before.suffix(3).last { message in message.cards.contains { $0.state == .waiting } }
+        let waiting = open?.cards.filter { $0.state == .waiting } ?? []
+        func save(_ card: Card, in message: UUID) async -> String {
+            await approve(card, in: message, model)
+            await model.refresh()
+            if case .failed(let problem) = state(card.id, message) { return "I could not save “\(card.title)”. \(problem)" }
+            return "Done: “\(card.title)”. Say “undo” to take it back."
+        }
+        switch reply {
+        case .hello:
+            return "Hello! Ask me what is next, or tell me what to add."
+        case .thanks:
+            return "You are welcome."
+        case .help:
+            return """
+                I can change your plans, and you approve each change:
+                • “Add an event lunch with Mia on Friday from 1 to 2pm, remind me 30 minutes before”
+                • “Add gym every Monday at 6pm”
+                • “Push the dentist by an hour”, “Rename Report to Final report”, “Make it urgent”
+                • “Move all overdue tasks to tomorrow”
+
+                I can answer:
+                • “What should I do now?”, “Summarize my week”
+                • “Am I free tomorrow at 3?”, “Find time for a 1 hour workout this week”
+                • “Do I have any conflicts?”, “Which day is the busiest?”, “Find dentist”
+
+                You can also just say “yes”, “no” or “undo”.
+                """
+        case .yes:
+            guard before.last?.pending == nil else { return nil }
+            guard let open, !waiting.isEmpty else { return "There is nothing to approve." }
+            if open.isChoice, waiting.count > 1 { return "Which one? Say “the first one” or “the second one”." }
+            if waiting.count == 1 { return await save(waiting[0], in: open.id) }
+            await approveAll(in: open.id, model)
+            await model.refresh()
+            let failed = waiting.count { isFailed($0.id, open.id) }
+            return failed == 0 ? "Done, all \(waiting.count) are saved." : "\(waiting.count - failed) are saved. \(failed) could not be, see above."
+        case .no:
+            guard let open, !waiting.isEmpty else { return "All right." }
+            for card in waiting { set(.dismissed, card.id, open.id) }
+            return waiting.count == 1 ? "Left out “\(waiting[0].title)”." : "Left out all \(waiting.count)."
+        case .choose(let index):
+            guard before.last?.pending == nil, let open, open.id == before.last?.id, waiting.count > 1 else { return nil }
+            guard let card = index == .max ? waiting.last : waiting.dropFirst(index).first else { return "There are only \(waiting.count)." }
+            return await save(card, in: open.id)
+        case .undo:
+            for message in before.reversed() {
+                guard let card = message.cards.last(where: { if case .saved = $0.state { true } else { false } }) else { continue }
+                await undo(card, in: message.id, model)
+                await model.refresh()
+                return state(card.id, message.id) == .undone ? "Undone: “\(card.title)”." : "I could not undo “\(card.title)”, because it was changed since."
+            }
+            return "There is nothing here to undo."
+        }
     }
 
     private static func last(_ card: Card, _ model: AppModel) -> AssistantReader.Last? {
@@ -128,7 +231,12 @@ final class AskSession {
         guard state(card.id, message) == .waiting || isFailed(card.id, message) else { return }
         set(.saving, card.id, message)
         switch await model.carryOut(card.proposal) {
-        case .success(let entry): set(.saved(entry), card.id, message)
+        case .success(let entry):
+            set(.saved(entry), card.id, message)
+            update(message) { message in
+                guard message.isChoice else { return }
+                for index in message.cards.indices where message.cards[index].state == .waiting { message.cards[index].state = .dismissed }
+            }
         case .failure(let problem): set(.failed(problem.text), card.id, message)
         }
     }
@@ -140,8 +248,32 @@ final class AskSession {
         }
     }
 
-    func dismiss(_ card: Card, in message: UUID) {
+    func dismiss(_ card: Card, in message: UUID, _ model: AppModel) {
         set(.dismissed, card.id, message)
+        checkAgain(message, model)
+    }
+
+    /// Takes one of the free times that the card offers.
+    func use(_ time: Date, for card: Card, in message: UUID, _ model: AppModel) {
+        guard state(card.id, message) == .waiting, let proposal = card.proposal.at(time, in: .current) else { return }
+        update(message) { message in
+            if let index = message.cards.firstIndex(where: { $0.id == card.id }) { message.cards[index].proposal = proposal }
+        }
+        checkAgain(message, model)
+    }
+
+    /// The cards of an answer may stand in each other's way, so a change to one is checked for all.
+    private func checkAgain(_ message: UUID, _ model: AppModel) {
+        guard let waiting = messages.first(where: { $0.id == message })?.cards.filter({ $0.state == .waiting }), !waiting.isEmpty else { return }
+        let new = model.assistantCards(waiting.map(\.proposal))
+        update(message) { message in
+            for (old, new) in zip(waiting, new) {
+                guard let index = message.cards.firstIndex(where: { $0.id == old.id }) else { continue }
+                message.cards[index].detail = new.detail
+                message.cards[index].warning = new.warning
+                message.cards[index].times = new.times
+            }
+        }
     }
 
     func undo(_ card: Card, in message: UUID, _ model: AppModel) async {
@@ -190,14 +322,29 @@ struct AskRoom: View {
     @FocusState private var isFocused: Bool
     @State private var availability = AskReader.availability
     @State private var showsNotificationPriming = false
+    /// A line of an answer that was tapped.
+    @State private var opened: Opened?
+
+    private enum Opened: Identifiable {
+        case task(TaskItem), day(LocalDay)
+
+        var id: String {
+            switch self {
+            case .task(let task): "task-\(task.id)"
+            case .day(let day): "day-\(day.daysSinceEpoch)"
+            }
+        }
+    }
     @AppStorage(AppSettings.notificationsEnabledKey) private var notificationsEnabled = false
 
     private static let examples = [
-        "How does my day look?",
+        "What should I do now?",
+        "Summarize my week",
         "Add an event lunch with Mia on Friday from 1 to 2pm",
-        "Call the dentist tomorrow at 3pm",
-        "When am I free tomorrow?",
-        "Plan my week"
+        "Add gym every Monday and Thursday at 6pm",
+        "Find time for a 1 hour workout this week",
+        "Do I have any conflicts this week?",
+        "What can you do?"
     ]
 
     var body: some View {
@@ -213,6 +360,18 @@ struct AskRoom: View {
         // Apple Intelligence may have been turned on in the meantime.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { availability = AskReader.availability }
+        }
+        .sheet(item: $opened) { opened in
+            switch opened {
+            case .task(let task):
+                TaskEditorSheet(task: task)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            case .day(let day):
+                DaySheet(day: day)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
         }
         .sheet(isPresented: $showsNotificationPriming) {
             NotificationPrimingSheet {
@@ -251,7 +410,7 @@ struct AskRoom: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
-            Text("Ask about your day, or tell me what to add, move, finish or delete. You approve every change.")
+            Text("Ask me to sum up, find or plan things, or tell me what to add, move, finish or delete. I warn you when things overlap, and you approve every change.")
                 .font(TypeScale.body)
                 .foregroundStyle(Color.ink)
             Text("Your words stay on this iPhone.")
@@ -326,7 +485,7 @@ struct AskRoom: View {
                 cardView(card, in: message.id)
             }
             let waiting = message.cards.count { $0.state == .waiting }
-            if waiting > 1 {
+            if waiting > 1, !message.isChoice {
                 Button("Approve all \(waiting)") {
                     Task { await session.approveAll(in: message.id, model) }
                 }
@@ -335,6 +494,52 @@ struct AskRoom: View {
                 .accessibilityIdentifier("ask-approve-all")
             }
         }
+    }
+
+    @ViewBuilder
+    private func lineView(_ line: AskAnswer.Line) -> some View {
+        if let target = line.target {
+            Button { open(target) } label: { lineLabel(line) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens it")
+        } else {
+            lineLabel(line)
+        }
+    }
+
+    private func open(_ target: AskAnswer.Target) {
+        isFocused = false
+        switch target {
+        case .task(let id): if let task = model.taskRow(id)?.task { opened = .task(task) }
+        case .day(let day): opened = .day(day)
+        }
+    }
+
+    private func lineLabel(_ line: AskAnswer.Line) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+            Image(systemName: line.isDone ? "checkmark.circle" : line.symbol)
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(line.title)
+                .font(TypeScale.callout)
+                .strikethrough(line.isDone)
+                .foregroundStyle(line.isDone ? Color.secondaryText : Color.ink)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let detail = line.detail {
+                Text(detail)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondaryText)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+            }
+        }
+        .frame(minHeight: line.target == nil ? nil : 32)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(line.isDone ? "Done" : "")
     }
 
     private func sectionView(_ section: AskAnswer.Section) -> some View {
@@ -346,26 +551,7 @@ struct AskRoom: View {
                     .accessibilityAddTraits(.isHeader)
             }
             ForEach(section.lines) { line in
-                HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-                    Image(systemName: line.isDone ? "checkmark.circle" : line.symbol)
-                        .font(TypeScale.subhead)
-                        .foregroundStyle(Color.secondaryText)
-                        .frame(width: 20)
-                        .accessibilityHidden(true)
-                    Text(line.title)
-                        .font(TypeScale.callout)
-                        .strikethrough(line.isDone)
-                        .foregroundStyle(line.isDone ? Color.secondaryText : Color.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let detail = line.detail {
-                        Text(detail)
-                            .font(TypeScale.subhead)
-                            .foregroundStyle(Color.secondaryText)
-                            .monospacedDigit()
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(line.isDone ? "Done" : "")
+                lineView(line)
             }
             if section.more > 0 {
                 Text("and \(section.more) more")
@@ -404,6 +590,7 @@ struct AskRoom: View {
                 Text(text).font(TypeScale.subhead).foregroundStyle(Color.overdue)
             } else if card.state == .waiting, let warning = card.warning {
                 Text(warning).font(TypeScale.subhead).foregroundStyle(Color.overdue)
+                if !card.times.isEmpty { freeTimes(card, in: message) }
             }
             if card.isReminder, showsNotificationHint(card) {
                 Button("Notifications are off, so it cannot remind you. Turn them on") {
@@ -420,6 +607,27 @@ struct AskRoom: View {
         .animation(Motion.smooth(reduceMotion: reduceMotion), value: card.state)
     }
 
+    private func freeTimes(_ card: AskSession.Card, in message: UUID) -> some View {
+        HStack(spacing: Spacing.s) {
+            Text("Free at")
+                .font(TypeScale.subhead)
+                .foregroundStyle(Color.secondaryText)
+            ForEach(card.times, id: \.self) { time in
+                let text = time.formatted(date: .omitted, time: .shortened)
+                Button(text) { session.use(time, for: card, in: message, model) }
+                    .font(TypeScale.subheadSemibold)
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal, Spacing.m)
+                    .frame(minHeight: 32)
+                    .background(Color.pill, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Use \(text) for \(card.title)")
+            }
+        }
+    }
+
     private func showsNotificationHint(_ card: AskSession.Card) -> Bool {
         guard !notificationsEnabled || !NotificationManager.shared.isAuthorized else { return false }
         return switch card.state {
@@ -433,7 +641,7 @@ struct AskRoom: View {
         switch card.state {
         case .waiting, .failed:
             HStack(spacing: 0) {
-                circle("xmark", "Leave out \(card.title)", isPrimary: false) { session.dismiss(card, in: message) }
+                circle("xmark", "Leave out \(card.title)", isPrimary: false) { session.dismiss(card, in: message, model) }
                 circle("checkmark", "Approve \(card.title)", isPrimary: true) {
                     Task { await session.approve(card, in: message, model) }
                 }

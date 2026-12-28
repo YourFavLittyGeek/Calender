@@ -72,7 +72,7 @@ final class AssistantTests: XCTestCase {
     }
 
     func testUnclearOrPastTimesAreSaidNotGuessed() async throws {
-        for words in ["every Friday", "soon", "today at 7am"] {
+        for words in ["every blue moon", "soon", "today at 7am"] {
             let result = try await plan(.init(.add, "X", when: words))
             XCTAssertEqual(result.proposals, [], words)
             XCTAssertEqual(result.notes.count, 1, words)
@@ -173,7 +173,7 @@ final class AssistantTests: XCTestCase {
         }
         XCTAssertEqual(question("What's on tomorrow?"), .init(.show, "", when: "tomorrow"))
         XCTAssertEqual(question("What do I have planned for this week"), .init(.show, "", when: "this week"))
-        XCTAssertEqual(question("What’s due Friday?"), .init(.show, "", when: "friday"))
+        XCTAssertEqual(question("What’s on Friday?"), .init(.show, "", when: "friday"))
         for text in ["What is overdue?", "Overdue", "Is anything overdue?", "Show me my overdue tasks"] {
             XCTAssertEqual(question(text), .init(.overdue, ""), text)
         }
