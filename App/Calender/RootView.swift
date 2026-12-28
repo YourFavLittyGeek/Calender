@@ -63,7 +63,7 @@ struct RootView: View {
         case .opening:
             ProgressView("Opening your data")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.page)
+                .background(PageBackground())
         case .failed(let text):
             ContentUnavailableView {
                 Label("Your data could not be opened", systemImage: "exclamationmark.triangle")
@@ -72,7 +72,7 @@ struct RootView: View {
             } actions: {
                 Button("Try Again") { Task { await model.open() } }.buttonStyle(.bordered)
             }
-            .background(Color.page)
+            .background(PageBackground())
         case .ready:
             rooms
         }
@@ -82,7 +82,8 @@ struct RootView: View {
     private var calendarRoom: some View {
         if Look.isGlow {
             GlowCalendarRoom(
-                selectedDay: $calendarDay, home: taps[.calendar, default: 0], isTyping: $isTypingInCalendar
+                selectedDay: $calendarDay, home: taps[.calendar, default: 0], isTyping: $isTypingInCalendar,
+                isActive: room == .calendar
             )
         } else {
             CalendarRoom(selectedDay: $calendarDay, home: taps[.calendar, default: 0])
@@ -106,9 +107,16 @@ struct RootView: View {
             .id(designRaw)
             .ignoresSafeArea(.container, edges: .top)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // The keyboard takes its place while typing to Ask or into the calendar.
-                if !isTypingToAsk, !isTypingInCalendar { bottomBar }
+                // Hidden behind the keyboard while typing, but its place stays: pages that
+                // change their size while they are not shown can come back empty.
+                let isTyping = isTypingToAsk || isTypingInCalendar
+                bottomBar
+                    .opacity(isTyping ? 0 : 1)
+                    .allowsHitTesting(!isTyping)
+                    .accessibilityHidden(isTyping)
             }
+            // The room with the text field makes way for the keyboard itself (`aboveKeyboard`).
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .background(PageBackground())
 
             menuButton

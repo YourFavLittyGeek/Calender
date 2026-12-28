@@ -63,6 +63,7 @@ final class AssistantTests: XCTestCase {
         for (words, expected) in try [
             ("tomorrow at 9", at(16, 9)), ("tomorrow evening at 8", at(16, 20)), ("this afternoon at 4", at(15, 16)), ("tomorrow at 7 in the evening", at(16, 19)), ("Monday at 12", at(18, 12)), ("at 5 p.m.", at(15, 17)),
             ("3:30 PM tomorrow", at(16, 15, 30)), ("in 20 minutes", at(15, 8, 20)), ("in an hour", at(15, 9)), ("tomorrow at 15:00", at(16, 15)),
+            ("the day after tomorrow", .init(.plannedDay, day(17))), ("half past 3 tomorrow", at(16, 15, 30)), ("tonight at 8", at(15, 20)),
             ("on Friday", .init(.plannedDay, day(22))), ("by Friday", .init(.deadline, day(22))), ("January 20", .init(.plannedDay, day(20)))
         ] {
             let found = try await when(words)
@@ -71,7 +72,7 @@ final class AssistantTests: XCTestCase {
     }
 
     func testUnclearOrPastTimesAreSaidNotGuessed() async throws {
-        for words in ["the day after tomorrow", "every Friday", "soon", "today at 7am"] {
+        for words in ["every Friday", "soon", "today at 7am"] {
             let result = try await plan(.init(.add, "X", when: words))
             XCTAssertEqual(result.proposals, [], words)
             XCTAssertEqual(result.notes.count, 1, words)

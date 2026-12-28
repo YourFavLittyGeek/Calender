@@ -8,6 +8,16 @@ public enum AssistantQuestion: Equatable, Sendable {
     case overdue
     /// Suggest times for the tasks of these days.
     case plan(ClosedRange<LocalDay>)
+    /// Free time in the working hours, of at least this length.
+    case free(ClosedRange<LocalDay>, minutes: Int)
+    /// Tasks and events with these words, folded as in `isFound`.
+    case find(String)
+
+    /// Whether a title has all the words that were looked for.
+    public static func isFound(_ words: String, in title: String) -> Bool {
+        let title = AssistantPlanner.fold(title)
+        return words.split(separator: " ").allSatisfy { word in title.contains { AssistantPlanner.isAlike(String(word), $0) } }
+    }
 }
 
 extension AssistantRequest {
@@ -141,6 +151,29 @@ public struct AssistantSchedule: Sendable {
         }
         result.proposals.sort { Self.order($0) < Self.order($1) }
         return result
+    }
+
+    /// What is left of the working hours on one day, from now on.
+    public func free(on day: LocalDay, at now: Moment) throws -> [DateInterval] {
+        let zone = now.timeZone
+        let start = max(day.start(in: zone), now.date), end = day.adding(days: 1).start(in: zone)
+        guard start < end else { return [] }
+        let range = DateInterval(start: start, end: end)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let engine = SchedulingEngine(calendar: calendar)
+        let around = DateInterval(start: start - buffer - 1, end: end + buffer + 1)
+        let taken = (try engine.busyIntervals(within: around, events: events, workBlocks: workBlocks) + busy).map(widened).sorted { $0.start < $1.start }
+        var free: [DateInterval] = []
+        for window in engine.workingWindows(within: range, rules: workingHours).compactMap({ $0.intersection(with: range) }) {
+            var from = Self.nextQuarter(window.start)
+            for interval in taken where interval.end > from && interval.start < window.end {
+                if interval.start.timeIntervalSince(from) >= duration { free.append(DateInterval(start: from, end: interval.start)) }
+                from = max(from, Self.nextQuarter(interval.end))
+            }
+            if window.end.timeIntervalSince(from) >= duration { free.append(DateInterval(start: from, end: window.end)) }
+        }
+        return free
     }
 
     private func widened(_ interval: DateInterval) -> DateInterval {

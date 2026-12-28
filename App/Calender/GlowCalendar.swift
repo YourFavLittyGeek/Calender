@@ -15,6 +15,8 @@ struct GlowCalendarRoom: View {
     var home = 0
     /// The bar makes room for the keyboard.
     @Binding var isTyping: Bool
+    /// The field must not keep the keyboard on another room's page.
+    var isActive = true
 
     /// The first of the six weeks.
     @State private var firstWeek = LocalDay(containing: Date(), in: .current)
@@ -49,17 +51,17 @@ struct GlowCalendarRoom: View {
     @MainActor
     private final class BusyDays {
         private var revision = -1
-        private var known: [LocalDay: Int] = [:]
+        private var known: [LocalDay: DayMarks] = [:]
 
-        func count(_ day: LocalDay, _ model: AppModel) -> Int {
+        func marks(_ day: LocalDay, _ model: AppModel) -> DayMarks {
             if revision != model.revision {
                 revision = model.revision
                 known = [:]
             }
-            if let count = known[day] { return count }
-            let count = model.dayItems(on: day).filter { !$0.isCompleted }.count
-            known[day] = count
-            return count
+            if let marks = known[day] { return marks }
+            let marks = model.dayMarks(on: day)
+            known[day] = marks
+            return marks
         }
     }
 
@@ -77,6 +79,7 @@ struct GlowCalendarRoom: View {
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.xl)
                 .frame(maxHeight: .infinity, alignment: .top)
+                .aboveKeyboard()
         }
         .onAppear { showWeek(of: selectedDay) }
         .onChange(of: preferences.firstWeekdayRaw) { showWeek(of: selectedDay) }
@@ -84,6 +87,9 @@ struct GlowCalendarRoom: View {
             isTyping = writing
             // The keyboard leaves room for one week.
             if writing { withAnimation(settle) { openness = 0 } }
+        }
+        .onChange(of: isActive) { _, active in
+            if !active { isWriting = false }
         }
         .onDisappear { isTyping = false }
         .appSensoryFeedback(.impact, trigger: daysHeld)
@@ -105,16 +111,26 @@ struct GlowCalendarRoom: View {
             window
             dayName
             dateLine
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    list
-                    addLine
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        list
+                        addLine.id("add")
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollsToTop(on: home &+ selectedDay.daysSinceEpoch)
+                .onChange(of: isWriting) { _, writing in
+                    guard writing else { return }
+                    // Once the keyboard is up, the line may have gone behind it.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(320))
+                        withAnimation(settle) { reader.scrollTo("add", anchor: .bottom) }
+                    }
+                }
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollsToTop(on: home &+ selectedDay.daysSinceEpoch)
             .frame(maxHeight: listHeight)
         }
         .padding(18)
@@ -176,21 +192,22 @@ struct GlowCalendarRoom: View {
         .frame(height: Size.row * 6)
     }
 
-    /// Days with something open on them are dimmer: the free ones stand out.
+    /// Every day keeps its number; the dots below it are the areas with something open.
     private func dayButton(_ day: LocalDay) -> some View {
         let isSelected = day == selectedDay
         let isToday = day == model.todayDay
-        let count = busy.count(day, model)
+        let marks = busy.marks(day, model)
+        let count = marks.count
         return Button { select(day) } label: {
             Text("\(day.day)")
                 .font(TypeScale.glow(18.5, .callout, isSelected ? .medium : .regular))
                 .foregroundStyle(
                     isSelected ? GlowColor.onLight
-                        : isToday ? GlowColor.link
-                        : count > 0 ? GlowColor.dim : Color.ink
+                        : isToday ? GlowColor.link : Color.ink
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottom) {
+                .overlay(alignment: .bottom) { DayDots(marks: marks).padding(.bottom, 4) }
+                .overlay(alignment: .top) {
                     if day.day == 1, !isShut {
                         Text(day.start(in: .current).formatted(.dateTime.month(.abbreviated)))
                             .font(TypeScale.glow(9.5, .caption2, .regular))
