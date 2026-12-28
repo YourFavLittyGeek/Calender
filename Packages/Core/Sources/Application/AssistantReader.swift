@@ -34,7 +34,9 @@ public struct AssistantReader: Sendable {
     // MARK: Whole messages
 
     public func read(_ text: String, at now: Moment) -> [AssistantRequest]? {
-        if let question = AssistantRequest.question(in: text) { return [question] }
+        let text = Self.spelledOut(text)
+        if let several = several(Self.trimmed(text), now) { return several }
+        if let question = AssistantRequest.question(in: text) { return [Self.withPart(question, text)] }
         var requests: [AssistantRequest] = []
         for piece in Self.pieces(text) {
             // "… and remind me 10 minutes before" belongs to what was said just before it.
@@ -52,7 +54,7 @@ public struct AssistantReader: Sendable {
     /// What a reply to the last answer means. Nil if it stands on its own.
     /// - Parameter pending: What was asked back about, such as an event without a day.
     public func followUp(_ text: String, pending: AssistantRequest?, last: Last?, at now: Moment) -> AssistantRequest? {
-        var words = Self.trimmed(text)
+        var words = Self.trimmed(Self.spelledOut(text))
         if let pending {
             if Self.trimmed(pending.task).isEmpty {
                 if Self.matches("^(?:\(Self.verbs))\\b", words) == nil, words.split(separator: " ").count <= 12, !Self.isQuestion(words) {
@@ -66,6 +68,7 @@ public struct AssistantReader: Sendable {
                 }
             } else if let time = pureTime(words, now) {
                 var request = pending
+                if request.kind == .edit { (request.kind, request.edit) = (.move, nil) }
                 (request.when, request.until) = (time.when, time.until)
                 request.minutes = time.minutes ?? request.minutes
                 return request
@@ -88,6 +91,13 @@ public struct AssistantReader: Sendable {
             request.kind = kind.lowercased() == "event" ? .event : .add
             return request
         }
+        // "Push it by an hour", "make it 30 minutes longer", "make it urgent".
+        if let found = self.change(words, now), found.kind == .edit, let edit = found.edit, ["it", "that", "this"].contains(found.task.lowercased()) {
+            if last.isWaiting { return corrected(last, edit, now) }
+            var request = AssistantRequest(.edit, last.request.task)
+            request.edit = edit
+            return request
+        }
         guard var time = pureTime(rest, now) else { return nil }
         // "Make it 7pm" keeps the days that it repeats on.
         if last.isWaiting, let old = AssistantRepetition(last.request.when ?? ""), let new = time.when, AssistantRepetition(new) == nil,
@@ -95,6 +105,7 @@ public struct AssistantReader: Sendable {
             time.when = old.phrase + " " + new
         }
         var request = last.isWaiting ? last.request : AssistantRequest(.move, last.request.task)
+        if request.kind == .edit { (request.kind, request.edit) = (.move, nil) }
         // What was not said stays: "at 4" keeps the day, "Friday" keeps the time.
         request.base = last.when
         (request.when, request.until) = (time.when, time.until)
@@ -171,13 +182,22 @@ public struct AssistantReader: Sendable {
         return marked.split(separator: "\u{1F}").map { trimmed(String($0)) }.filter { !$0.isEmpty }
     }
 
-    private static func trimmed(_ text: String) -> String {
+    static func trimmed(_ text: String) -> String {
         text.replacingOccurrences(of: "’", with: "'")
             .trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".,;?")))
     }
 
-    private static func isQuestion(_ text: String) -> Bool {
+    static func isQuestion(_ text: String) -> Bool {
         matches(#"^(?:what|whats|what's|when|where|who|why|how|which|is|are|am|do|does|did|should|can|could|will|would|have|has|tell|show|explain|help)\b"#, text) != nil
+    }
+
+    /// "Tomorrow morning" is not the whole day.
+    private static func withPart(_ question: AssistantRequest, _ text: String) -> AssistantRequest {
+        guard question.part == nil, [.show, .free].contains(question.kind),
+              let part = matches(#"\b(morning|afternoon|evening)[?.!\s]*$"#, text) else { return question }
+        var question = question
+        question.part = .init(rawValue: part[1].lowercased())
+        return question
     }
 
     private func one(_ piece: String, _ now: Moment) -> AssistantRequest? {
@@ -187,7 +207,10 @@ public struct AssistantReader: Sendable {
         ))
         text = Self.replace(#"[, ]+please$"#, in: text, with: "")
         let need = Self.matches(#"^i (?:need|have|must|should|gotta|got)(?: to)? (.+)$"#, text)
-        if let question = AssistantRequest.question(in: text) ?? about(text) ?? list(text) { return question }
+        if let question = AssistantRequest.question(in: text) ?? about(text) ?? list(text) ?? lookup(text, now) {
+            return Self.withPart(question, text)
+        }
+        if let change = change(text, now) { return change }
 
         if let found = Self.matches(
             #"^(?:when am i free|am i free|when do i have (?:any )?(?:free )?time|do i have (?:any )?(?:free )?time|(?:find|show)(?: me)?(?: an?| some)? free (?:time|slots?))\b\s*(.*)$"#, text
@@ -224,25 +247,42 @@ public struct AssistantReader: Sendable {
             let rest = extract(name, now)
             return AssistantRequest(.delete, rest.title.isEmpty || rest.isUnclear ? name : rest.title)
         }
+        if let other = otherNew(text, now), other.kind == .event { return other }
         if let group = group(text, now) { return group }
         if let found = Self.matches(#"^(move|reschedule|shift|postpone|push|delay|change)\s+(.+)$"#, text) {
             // "from Monday to Friday": only where it goes counts.
-            let rest = extract(Self.replace(#"\sfrom\s.+?\s(?=(?:to|until)\s)"#, in: found[2], with: " "), now)
+            // "Tomorrow from 3 to 5" is both ends, as no old time is said together with a new day.
+            let isSpan = Self.matches(#"\b(?:today|tomorrow|\w+day)\s+from\s+\d.*\s(?:to|until)\s+\d"#, found[2]) != nil
+            let from = isSpan ? "" : #"|\sfrom\s.+?\s(?=(?:to|until)\s)"#
+            let rest = extract(Self.replace(#"\s+(?:at )?(?:the )?same time$"# + from, in: found[2], with: " "), now)
             guard !rest.isUnclear, !rest.title.isEmpty else { return nil }
             if rest.when == nil, found[1].lowercased() == "change" { return nil }
             return AssistantRequest(.move, Self.withoutArticle(rest.title), when: rest.when, until: rest.until, minutes: rest.minutes)
+        }
+        // "Make coffee" and "plan a trip" are things to do, "make an event" is not.
+        let isToDo = Self.matches(#"^(?:make|plan|set up)\b"#, text) != nil
+            && Self.matches(#"^(?:make|plan|set up)\s+(?:me\s+)?(?:(?:an?|the|another|new|my)\s+)*(?:\w+\s+)?(?:(?:calendar )?events?|tasks?|to-?dos?|reminders?|meeting|appointment|call|interview)\b"#, text) == nil
+        if isToDo {
+            let found = extract(text, now)
+            if !found.isUnclear, !found.title.isEmpty {
+                return AssistantRequest(
+                    .add, found.title, when: found.when, place: found.place, minutesBefore: found.minutesBefore, until: found.until,
+                    minutes: found.minutes, priority: found.priority
+                )
+            }
         }
         if let found = Self.matches(#"^(add|create|make|schedule|book|plan|set up|insert|put|new|note)\b[\s:]*(.*)$"#, text) {
             return new(found[2], now)
         }
         if let need { return new(need[1], now) }
+        if let other = otherNew(text, now) { return other }
         // "Dentist tomorrow at 3pm".
         guard !Self.isQuestion(text), text.split(separator: " ").count <= 14 else { return nil }
         let rest = extract(text, now)
         return rest.when == nil || rest.isUnclear || rest.title.isEmpty ? nil : new(text, now)
     }
 
-    private func find(_ words: String, _ now: Moment) -> AssistantRequest {
+    func find(_ words: String, _ now: Moment) -> AssistantRequest {
         let found = extract(words, now), name = Self.withoutArticle(words)
         let isClear = !found.isUnclear && !found.title.isEmpty && AssistantRepetition(found.when ?? "") == nil
         return AssistantRequest(.find, isClear ? Self.withoutArticle(found.title) : name, when: isClear ? found.when : nil)
@@ -259,7 +299,7 @@ public struct AssistantReader: Sendable {
         return isProject ? AssistantRequest(.about, short) : nil
     }
 
-    private func place(_ name: String) -> String? {
+    func place(_ name: String) -> String? {
         let wanted = AssistantPlanner.fold(name)
         guard !wanted.isEmpty else { return nil }
         if let same = places.first(where: { AssistantPlanner.fold($0) == wanted }) { return same }
@@ -376,6 +416,7 @@ public struct AssistantReader: Sendable {
     /// "Lunch with Ana" and "Team meeting" are events; "Prepare the meeting" is a task.
     private static func isEventName(_ title: String) -> Bool {
         let noun = "(?:meeting|appointment|lunch|dinner|breakfast|brunch|party|birthday|wedding|concert|conference|interview|flight|lecture|class|exam|ceremony|webinar|festival|date|visit)"
+        if matches(#"^(?:video |phone |zoom )?call with\b"#, title) != nil { return true }
         guard matches("^\(noun)\\b|\\b\(noun)$|\\b\(noun) with\\b", title) != nil else { return false }
         return matches(
             #"^(?:prepare|prep|buy|call|plan|book|organi[sz]e|write|review|cancel|finish|study|get|send|make|cook|pack|email|confirm|check|find|order|pay|print|read|clean)\b"#,
@@ -383,13 +424,13 @@ public struct AssistantReader: Sendable {
         ) == nil
     }
 
-    private static func withoutArticle(_ text: String) -> String {
+    static func withoutArticle(_ text: String) -> String {
         replace(#"^(?:the|my|an?)\s+"#, in: trimmed(text), with: "")
     }
 
     // MARK: Details
 
-    private struct Details {
+    struct Details {
         var title = ""
         var when: String?
         var until: String?
@@ -401,14 +442,19 @@ public struct AssistantReader: Sendable {
         var isUnclear = false
     }
 
-    private func pureTime(_ text: String, _ now: Moment) -> Details? {
+    func pureTime(_ text: String, _ now: Moment) -> Details? {
         let found = extract(text, now)
         return found.title.isEmpty && !found.isUnclear && (found.when != nil || found.minutes != nil) ? found : nil
     }
 
-    private func extract(_ text: String, _ now: Moment) -> Details {
+    func extract(_ text: String, _ now: Moment) -> Details {
         var found = Details()
         var rest = text
+        // "2 hours of study".
+        if let match = Self.matches(#"^(\d{1,2}(?:\.\d)?|an?|one|two|three|half an) (minutes?|mins?|hours?|hrs?) of (?=\S)"#, rest) {
+            found.minutes = Self.minutes(match[1], match[2])
+            rest = String(rest.dropFirst(match[0].count))
+        }
         func take(_ pattern: String) -> [String]? {
             guard let match = Self.matches(pattern, rest) else { return nil }
             rest = rest.replacingOccurrences(of: match[0], with: " ")

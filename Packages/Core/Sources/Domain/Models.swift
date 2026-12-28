@@ -789,6 +789,8 @@ public enum ReminderTargetType: String, Codable, Sendable {
     case routine
     case deadline
     case calendarEvent
+    /// An event that was made in the app.
+    case workBlock
 }
 
 /// Custom reminder supporting multiple reminders per task or target.

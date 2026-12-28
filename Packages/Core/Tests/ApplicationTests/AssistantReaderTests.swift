@@ -45,6 +45,8 @@ final class AssistantReaderTests: XCTestCase {
         case .delete: return "delete \(proposal.title)"
         case .remind(_, .at(let date)): return "remind \(proposal.title) \(clock(date))"
         case .remind(_, .before(let minutes)): return "remind \(proposal.title) -\(minutes)"
+        case .remindOfEvent(_, let minutes): return "remind event \(proposal.title) -\(minutes)"
+        case .edit(_, let edit): return "edit \(proposal.title) \(edit)"
         }
     }
 

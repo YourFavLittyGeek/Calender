@@ -19,10 +19,10 @@ final class AssistantSmartTests: XCTestCase {
             days.map { "\($0.lowerBound.month)/\($0.lowerBound.day)-\($0.upperBound.month)/\($0.upperBound.day)" } ?? "-"
         }
         return switch question {
-        case .show(let days): "show \(span(days))"
+        case .show(let days, let part): "show \(span(days))" + (part.map { " \($0)" } ?? "")
         case .overdue: "overdue"
         case .plan(let days): "plan \(span(days))"
-        case .free(let days, let minutes): "free \(span(days)) \(minutes)"
+        case .free(let days, let minutes, let part): "free \(span(days)) \(minutes)" + (part.map { " \($0)" } ?? "")
         case .find(let words, let days): "find \(words) \(span(days))"
         case .summary(let days): "summary \(span(days))"
         case .done(let days): "done \(span(days))"
@@ -30,13 +30,35 @@ final class AssistantSmartTests: XCTestCase {
         case .next: "next"
         case .about(let name): "about \(name)"
         case .list(let filter):
-            "list" + (filter.priority.map { " \($0)" } ?? "") + (filter.place.map { " in \($0)" } ?? "") + (filter.tag.map { " +\($0)" } ?? "")
-                + (filter.isWithoutDay ? " undated" : "") + (filter.isWaiting ? " waiting" : "") + (filter.due.map { " due " + span($0) } ?? "")
+            [
+                "list", filter.priority.map { "\($0)" }, filter.place.map { "in \($0)" }, filter.tag.map { "+\($0)" }, filter.isWithoutDay ? "undated" : nil,
+                filter.isWaiting ? "waiting" : nil, filter.due.map { "due " + span($0) }
+            ].compactMap { $0 }.joined(separator: " ")
+        case .isFree(let interval): "isFree \(LocalDateTime(interval.start, in: .gmt).day.day) \(LocalDateTime(interval.start, in: .gmt).hour) \(Int(interval.duration / 60))"
+        case .slot(let title, let days, let minutes, let part): "slot \(title) \(span(days)) \(minutes ?? 0)" + (part.map { " \($0)" } ?? "")
+        case .upcoming: "upcoming"
+        case .load(let days): "load \(span(days))"
         }
     }
 
     func testQuestions() {
         for (text, expected) in [
+            ("Am I free tomorrow at 3?", "isFree 16 15 60"),
+            ("am I free on Monday from 2 to 4", "isFree 18 14 120"),
+            ("Am I free on Monday afternoon?", "free 1/18-1/18 30 afternoon"),
+            ("What do I have tomorrow morning?", "show 1/16-1/16 morning"),
+            ("what's on my calendar next Monday", "show 1/18-1/18"),
+            ("What was I supposed to do yesterday?", "show 1/14-1/14"),
+            ("find me a time for a 1 hour study session tomorrow", "slot Study session 1/16-1/16 60"),
+            ("do I have time for a 2 hour workout this week", "slot Workout 1/15-1/17 120"),
+            ("When is my next event?", "upcoming"),
+            ("which day is the busiest next week", "load 1/18-1/24"),
+            ("what did I miss?", "overdue"),
+            ("prioritize my tasks", "next"),
+            ("when is the report due?", "find report -"),
+            ("Is the report done?", "find report -"),
+            ("did I finish the report", "find report -"),
+            ("summarize February", "summary 2/1-2/28"),
             ("Summarize my day", "summary 1/15-1/15"),
             ("Give me a quick summary of this week", "summary 1/11-1/17"),
             ("weekly review", "summary 1/11-1/17"),
@@ -117,7 +139,9 @@ final class AssistantSmartTests: XCTestCase {
             ("add Course every Monday at 10 until March 1", "Course: selectedWeekdays mo 1/18 10:0 until 3/1"),
             ("add event Training every Saturday from 2 to 4pm", "Training: selectedWeekdays sa 1/16 14:0 120min")
         ] { XCTAssertEqual(said(text), expected, text) }
-        XCTAssertEqual(plan("remind me to stretch every day at 3pm")?.notes.count, 1, "It says that no reminder is set")
+        let stretch = plan("remind me to stretch every day at 3pm")
+        XCTAssertEqual(stretch?.proposals.first?.minutesBefore, 0)
+        XCTAssertEqual(stretch?.notes, [])
     }
 
     func testCorrectionsKeepTheRepetition() {

@@ -85,7 +85,7 @@ enum AskReader {
             return rules.checked(try await AppleModel.read(text), against: text, at: now)
         }
         #endif
-        throw AskProblem(text: "I did not understand that. Try a short sentence, such as “Add an event lunch with Mia on Friday from 1 to 2pm” or “Move the dentist to Monday”.")
+        throw AskProblem(text: "I did not understand that. Try a short sentence, such as “Add an event lunch with Mia on Friday from 1 to 2pm” or “Move the dentist to Monday”. Say “help” to see what I can do.")
     }
 
     #if DEBUG

@@ -4,12 +4,20 @@ import SchedulingEngine
 
 /// Something to look up. The answer comes from the user's data by fixed rules, so a model can never invent a task.
 public enum AssistantQuestion: Equatable, Sendable {
-    case show(ClosedRange<LocalDay>)
+    case show(ClosedRange<LocalDay>, AssistantRequest.Part? = nil)
     case overdue
     /// Suggest times for the tasks of these days.
     case plan(ClosedRange<LocalDay>)
     /// Free time in the working hours, of at least this length.
-    case free(ClosedRange<LocalDay>, minutes: Int)
+    case free(ClosedRange<LocalDay>, minutes: Int, AssistantRequest.Part? = nil)
+    /// Whether nothing is at that time.
+    case isFree(DateInterval)
+    /// A free time for something new.
+    case slot(String, ClosedRange<LocalDay>, minutes: Int?, AssistantRequest.Part?)
+    /// The next events.
+    case upcoming
+    /// How much of each day is taken.
+    case load(ClosedRange<LocalDay>)
     /// Tasks and events with these words, folded as in `isFound`. With days, only what is on them.
     case find(String, on: ClosedRange<LocalDay>? = nil)
     /// What was done, what is coming, and what needs attention.
@@ -91,6 +99,23 @@ extension AssistantRequest {
               let range = words.range(of: end, options: .regularExpression) else { return nil }
         let when = words[range].replacingOccurrences(of: " look.*$", with: "", options: .regularExpression)
         return AssistantRequest(.show, "", when: when)
+    }
+}
+
+extension AssistantProposal {
+    /// A new task at a time that was free.
+    public static func task(_ title: String, at start: Date, minutes: Int, in timeZone: TimeZone) -> AssistantProposal? {
+        let local = LocalDateTime(start, in: timeZone)
+        guard let when = TypedEntry.When(.scheduled, local.day, .init(hour: local.hour, minute: local.minute)) else { return nil }
+        return AssistantProposal(title: title, change: .add(when, projectID: nil, categoryID: nil, nil), minutes: minutes)
+    }
+
+    /// The same for one that is there already.
+    public static func time(for task: TaskItem, at start: Date, in timeZone: TimeZone) -> AssistantProposal? {
+        let local = LocalDateTime(start, in: timeZone)
+        return TypedEntry.When(.scheduled, local.day, .init(hour: local.hour, minute: local.minute)).map {
+            AssistantProposal(title: task.title, change: .move(task.id, $0))
+        }
     }
 }
 

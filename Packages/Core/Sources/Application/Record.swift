@@ -172,6 +172,7 @@ public extension Record {
             case .task, .deadline: [RecordID(.task, value.targetID)]
             case .routine: [RecordID(.routine, value.targetID)]
             case .calendarEvent: [RecordID(.event, value.targetID)]
+            case .workBlock: [RecordID(.workBlock, value.targetID)]
             }
         case .focusSession(let value): Set(some(.task, value.taskID))
         case .trashEntry(let value): value.members

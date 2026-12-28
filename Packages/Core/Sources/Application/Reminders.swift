@@ -49,7 +49,7 @@ public struct ReminderDefaults: Equatable, Sendable {
 /// - `task`: each of its work blocks, and each occurrence if it repeats
 /// - `deadline`: the deadline
 /// - `routine`: each occurrence
-/// - `calendarEvent`: its start
+/// - `calendarEvent`, `workBlock`: its start
 ///
 /// Something without a time of day counts from `dayHour`. Whole days keep the time on the clock when the clocks change.
 /// Nothing reminds of what is completed, skipped, paused, archived or in Trash.
@@ -136,6 +136,16 @@ public struct ReminderPlanner: Sendable {
             }
         }
 
+        for reminder in reminders where reminder.isEnabled && reminder.targetType == .workBlock {
+            guard let block = try await store.find(ScheduledWorkBlock.self, reminder.targetID)?.value, block.deletedAt == nil else { continue }
+            let subject = Search.Subject(type: .workBlock, id: block.recordID, title: block.title)
+            if let date = reminder.triggerDate {
+                search.add(subject, at: date, about: nil, reminder.id)
+            } else if let offset = reminder.relativeOffset {
+                search.add(subject, about: search.start(of: block), offset, reminder.id)
+            }
+        }
+
         for reminder in reminders where reminder.isEnabled && reminder.targetType == .calendarEvent {
             guard let event = try await store.find(CalendarEventSnapshot.self, reminder.targetID)?.value,
                   event.syncState != .deletedRemotely else { continue }
@@ -182,6 +192,12 @@ private struct Search {
     }
 
     func start(of day: LocalDay) -> Date { day.start(in: zone, hour: ReminderPlanner.dayHour) }
+
+    /// One from midnight to midnight is all day, and counts from the morning.
+    func start(of block: ScheduledWorkBlock) -> Date {
+        let day = LocalDay(containing: block.startDate, in: zone), last = LocalDay(containing: block.endDate, in: zone)
+        return day.start(in: zone) == block.startDate && last.start(in: zone) == block.endDate && last > day ? start(of: day) : block.startDate
+    }
 
     func start(of deadline: Deadline) -> Date {
         switch deadline.due {

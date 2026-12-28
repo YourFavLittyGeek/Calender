@@ -37,10 +37,14 @@ struct AskAnswer {
 extension AppModel {
     func assistantAnswer(_ question: AssistantQuestion) -> AskAnswer {
         switch question {
-        case .show(let days): show(days)
+        case .show(let days, let part): show(days, part)
         case .overdue: showOverdue()
         case .plan(let days): plan(days)
-        case .free(let days, let minutes): free(days, minutes)
+        case .free(let days, let minutes, let part): free(days, minutes, part)
+        case .isFree(let interval): isFree(interval)
+        case .slot(let title, let days, let minutes, let part): slot(title, days, minutes, part)
+        case .upcoming: upcoming()
+        case .load(let days): load(days)
         case .find(let words, let days): find(words, days)
         case .summary(let days): summary(days)
         case .done(let days): done(days)
@@ -458,9 +462,9 @@ extension AppModel {
 
     // MARK: Free time
 
-    private func free(_ days: ClosedRange<LocalDay>, _ minutes: Int) -> AskAnswer {
-        guard workingHours.contains(where: \.isWorkingDay) else { return withoutWorkingHours }
-        let schedule = schedule(around: days, duration: TimeInterval(minutes * 60))
+    private func free(_ days: ClosedRange<LocalDay>, _ minutes: Int, _ part: AssistantRequest.Part?) -> AskAnswer {
+        guard part != nil || workingHours.contains(where: \.isWorkingDay) else { return withoutWorkingHours }
+        let schedule = schedule(around: days, duration: TimeInterval(minutes * 60), part)
         var sections: [AskAnswer.Section] = []
         for day in all(days) {
             guard let slots = try? schedule.free(on: day, at: now), !slots.isEmpty else { continue }
@@ -470,10 +474,95 @@ extension AppModel {
         }
         let place = days.lowerBound == days.upperBound ? name(days.lowerBound, inSentence: true) : period(days)
         return AskAnswer(
-            text: sections.isEmpty ? "You have no free time of \(durationText(TimeInterval(minutes * 60))) in your working hours \(place)."
-                : "In your working hours you are free:",
+            text: sections.isEmpty ? "You have no free time of \(durationText(TimeInterval(minutes * 60)))\(part.map { " in the \($0.rawValue)" } ?? " in your working hours") \(place)."
+                : part == nil ? "In your working hours you are free:" : "You are free:",
             sections: sections
         )
+    }
+
+    private func isFree(_ interval: DateInterval) -> AskAnswer {
+        let day = LocalDay(containing: interval.start, in: .current)
+        let time = "\(name(day, inSentence: true)) from \(interval.start.rangeText(to: interval.end))"
+        let agenda = assistantAgenda, found = agenda.overlaps(interval)
+        guard !found.isEmpty else { return AskAnswer(text: "Yes, nothing is planned \(time).") }
+        let times = agenda.freeStarts(near: interval, at: now).map(clock)
+        let lines = found.map { AskAnswer.Line(
+            id: "busy-\($0.id)", title: $0.title, detail: $0.interval.start.rangeText(to: $0.interval.end), symbol: "calendar", target: .day(day)
+        ) }
+        return AskAnswer(
+            text: "No, you are busy \(time)." + (times.isEmpty ? "" : " The nearest free time is at \(times.joined(separator: " or "))."),
+            sections: [section("busy", nil, lines, 5)].compactMap { $0 }
+        )
+    }
+
+    /// The first free time that is long enough, as a change to approve.
+    private func slot(_ title: String, _ days: ClosedRange<LocalDay>, _ minutes: Int?, _ part: AssistantRequest.Part?) -> AskAnswer {
+        guard part != nil || workingHours.contains(where: \.isWorkingDay) else { return withoutWorkingHours }
+        let task = openTasks.first { $0.nextBlock == nil && $0.task.schedule == nil && $0.task.title.compare(title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }?.task
+        let length = minutes.map { TimeInterval($0 * 60) } ?? task?.estimatedDuration ?? assistantDuration
+        let schedule = schedule(around: days, duration: length, part)
+        let slots = all(days).flatMap { day in ((try? schedule.free(on: day, at: now)) ?? []).map { (day: day, interval: $0) } }
+        let place = days.lowerBound == days.upperBound ? name(days.lowerBound, inSentence: true) : period(days)
+        guard let first = slots.first else {
+            return AskAnswer(text: "I found no free time of \(durationText(length))\(part.map { " in the \($0.rawValue)" } ?? " in your working hours") \(place).")
+        }
+        let proposal = task.flatMap { AssistantProposal.time(for: $0, at: first.interval.start, in: .current) }
+            ?? AssistantProposal.task(title, at: first.interval.start, minutes: Int(length / 60), in: .current)
+        let others = slots.dropFirst().map { slot in
+            AskAnswer.Line(
+                id: "slot-\(slot.interval.start.timeIntervalSince1970)", title: name(slot.day), detail: slot.interval.start.rangeText(to: slot.interval.end),
+                symbol: "clock", target: .day(slot.day)
+            )
+        }
+        return AskAnswer(
+            text: "The first free time for \(durationText(length)) is \(name(first.day, inSentence: true)) at \(clock(first.interval.start)).",
+            sections: [section("slots", "Also free", others, 4)].compactMap { $0 }, proposals: proposal.map { [$0] } ?? []
+        )
+    }
+
+    private func upcoming() -> AskAnswer {
+        var events = workBlocks.filter { $0.taskID == nil && $0.startDate > now.date }.map { block in
+            (start: block.startDate, title: block.title, isAllDay: block.isAllDaySpan, id: "block-\(block.id)")
+        }
+        events += appleEvents.filter { $0.start > now.date }.map { ($0.start, $0.title, $0.isAllDay, "apple-\($0.id)") }
+        events.sort { $0.start < $1.start }
+        guard let first = events.first else { return AskAnswer(text: "No events are coming up.") }
+        let day = LocalDay(containing: first.start, in: .current)
+        let left = first.start.timeIntervalSince(now.date)
+        let time = first.isAllDay ? name(day, inSentence: true) : "\(name(day, inSentence: true)) at \(clock(first.start))"
+        let lines = events.dropFirst().prefix(4).map { event in
+            let day = LocalDay(containing: event.start, in: .current)
+            return AskAnswer.Line(
+                id: event.id, title: event.title, detail: event.isAllDay ? day.shortText : "\(day.shortText), \(clock(event.start))", symbol: "calendar", target: .day(day)
+            )
+        }
+        return AskAnswer(
+            text: "“\(first.title)” is next, \(time)" + (!first.isAllDay && left >= 60 && left < 86_400 ? ", in \(durationText(left))." : "."),
+            sections: [section("upcoming", "After that", lines, 4)].compactMap { $0 }
+        )
+    }
+
+    private func load(_ days: ClosedRange<LocalDay>) -> AskAnswer {
+        let agenda = assistantAgenda
+        let loads = all(days).map { day in
+            let range = DateInterval(start: day.start(in: .current), end: day.adding(days: 1).start(in: .current))
+            let hours = merged(agenda.items.compactMap { $0.interval.intersection(with: range) }.filter { $0.duration > 0 }).reduce(0) { $0 + $1.duration }
+            return (day: day, hours: hours, count: dayItems(on: day).count { !$0.isCompleted })
+        }
+        let total = loads.reduce(0) { $0 + $1.hours }
+        var text = total < 60 ? "Nothing has a time \(span(days))." : "\(durationText(total)) \(total == 3600 ? "is" : "are") booked \(span(days))."
+        let sorted = loads.sorted { ($0.hours, Double($0.count)) != ($1.hours, Double($1.count)) ? ($0.hours, Double($0.count)) > ($1.hours, Double($1.count)) : $0.day < $1.day }
+        if sorted.count > 1, let most = sorted.first, let least = sorted.last, most.count > 0 {
+            func plain(_ day: LocalDay) -> String { name(day, inSentence: true).replacingOccurrences(of: "on ", with: "") }
+            text += " The busiest day is \(plain(most.day)), the quietest \(plain(least.day))."
+        }
+        return AskAnswer(text: text, sections: [section("load", nil, loads.map { load in
+            .init(
+                id: "load-\(load.day.daysSinceEpoch)", title: name(load.day),
+                detail: load.count == 0 && load.hours == 0 ? "Free" : [load.hours >= 60 ? durationText(load.hours) : nil, load.count == 1 ? "1 thing" : "\(load.count) things"].compactMap { $0 }.joined(separator: ", "),
+                symbol: "calendar", target: .day(load.day)
+            )
+        }, 31)].compactMap { $0 })
     }
 
     private var withoutWorkingHours: AskAnswer {
@@ -485,13 +574,27 @@ extension AppModel {
 
     // MARK: A day or a week
 
-    private func show(_ days: ClosedRange<LocalDay>) -> AskAnswer {
+    /// The hour that something is at. Nil if it is for the whole day.
+    private func hour(_ item: DayItem) -> Int? {
+        let date: Date? = switch item {
+        case .task: nil
+        case .timedTask(_, let block): block.isAllDaySpan ? nil : block.startDate
+        case .block(let block): block.isAllDaySpan ? nil : block.startDate
+        case .event(let event): if case .timed(let start, _) = event.timing { start } else { nil }
+        case .occurrence(let row): row.effectiveDate
+        case .appleEvent(let event): event.isAllDay ? nil : event.start
+        }
+        return date.map { LocalDateTime($0, in: .current).hour }
+    }
+
+    private func show(_ days: ClosedRange<LocalDay>, _ part: AssistantRequest.Part?) -> AskAnswer {
         let isOneDay = days.lowerBound == days.upperBound
         var sections: [AskAnswer.Section] = []
         var total = 0, done = 0
         for day in all(days) {
             let items = dayItems(on: day).filter { item in
-                if case .occurrence(let occurrence) = item { !occurrence.isPaused } else { true }
+                if case .occurrence(let occurrence) = item, occurrence.isPaused { return false }
+                return part.map { part in hour(item).map(part.hours.contains) ?? false } ?? true
             }
             guard !items.isEmpty else { continue }
             total += items.count
@@ -503,9 +606,10 @@ extension AppModel {
                 lines: sorted.prefix(shown).map { line($0, on: day) }, more: max(0, items.count - shown)
             ))
         }
-        let place = isOneDay ? (days.lowerBound == todayDay ? "today" : name(days.lowerBound, inSentence: true)) : period(days)
+        var place = isOneDay || days.upperBound < todayDay ? span(days) : days.lowerBound == todayDay ? period(days) : span(days)
+        if let part { place += " in the \(part.rawValue)" }
         var sentences = [total == 0 ? "There is nothing \(place)." : "\(things(total)) \(place)" + (done > 0 ? ", \(done) done." : ".")]
-        if days.contains(todayDay), let today {
+        if part == nil, days.contains(todayDay), let today {
             if !today.overdue.isEmpty { sentences.append("\(tasks(today.overdue.count)) overdue.") }
             if isOneDay, let free = today.workload.free, abs(free) >= 60 {
                 sentences.append(free > 0
@@ -533,17 +637,17 @@ extension AppModel {
                 symbol: "circle", isDone: item.isCompleted, target: .task(row.id)
             )
         case .block(let block):
-            return .init(id: item.id, title: block.title, detail: block.isAllDaySpan ? "All day" : time(block.startDate), symbol: "calendar")
+            return .init(id: item.id, title: block.title, detail: block.isAllDaySpan ? "All day" : time(block.startDate), symbol: "calendar", target: .day(day))
         case .event(let event):
             var detail = "All day"
             if case .timed(let start, _) = event.timing { detail = time(start) }
-            return .init(id: item.id, title: event.title, detail: detail, symbol: "calendar")
+            return .init(id: item.id, title: event.title, detail: detail, symbol: "calendar", target: .day(day))
         case .occurrence(let occurrence):
             return .init(
-                id: item.id, title: occurrence.title, detail: time(occurrence.effectiveDate), symbol: "repeat", isDone: item.isCompleted
+                id: item.id, title: occurrence.title, detail: time(occurrence.effectiveDate), symbol: "repeat", isDone: item.isCompleted, target: .day(day)
             )
         case .appleEvent(let event):
-            return .init(id: item.id, title: event.title, detail: event.isAllDay ? "All day" : time(event.start), symbol: "calendar")
+            return .init(id: item.id, title: event.title, detail: event.isAllDay ? "All day" : time(event.start), symbol: "calendar", target: .day(day))
         }
     }
 
@@ -608,7 +712,7 @@ extension AppModel {
         return (try? schedule(around: day...day, duration: assistantDuration).free(on: day, at: now).isEmpty) ?? false
     }
 
-    private func schedule(around days: ClosedRange<LocalDay>, duration: TimeInterval) -> AssistantSchedule {
+    private func schedule(around days: ClosedRange<LocalDay>, duration: TimeInterval, _ part: AssistantRequest.Part? = nil) -> AssistantSchedule {
         let around = all(days.lowerBound.adding(days: -1)...days.upperBound.adding(days: 1))
         var busy: [DateInterval] = []
         for day in around {
@@ -618,9 +722,19 @@ extension AppModel {
             busy += appleEvents(on: day).filter { !$0.isAllDay && $0.end >= $0.start }.map { DateInterval(start: $0.start, end: $0.end) }
         }
         return AssistantSchedule(
-            workingHours: workingHours, events: events, workBlocks: workBlocks, busy: busy,
+            workingHours: part.map(hours) ?? workingHours, events: events, workBlocks: workBlocks, busy: busy,
             buffer: TimeInterval(AppSettings.bufferMinutes * 60), duration: duration
         )
+    }
+
+    /// A part of the day has its own hours, also outside the working hours.
+    private func hours(_ part: AssistantRequest.Part) -> [WorkingHoursRule] {
+        let (start, end) = switch part {
+        case .morning: (8, 12)
+        case .afternoon: (12, 18)
+        case .evening: (17, 22)
+        }
+        return Weekday.allCases.compactMap { try? WorkingHoursRule(weekday: $0, isWorkingDay: true, startMinutes: start * 60, endMinutes: end * 60) }
     }
 
     // MARK: Words

@@ -1038,10 +1038,12 @@ final class AppModel {
             return start(when).map { (DateInterval(start: $0, duration: length), nil) }
         case .move(let id, let when):
             let own = taskRow(id)?.nextBlock
-            let length = own?.duration ?? taskRow(id)?.task.estimatedDuration ?? assistantDuration
+            let length = proposal.minutes.map { TimeInterval($0 * 60) } ?? own?.duration ?? taskRow(id)?.task.estimatedDuration ?? assistantDuration
             return start(when).map { (DateInterval(start: $0, duration: max(60, length)), own?.id.uuidString) }
         case .event(let interval, false, _): return (interval, nil)
         case .moveEvent(let id, let interval, false): return (interval, id.uuidString)
+        case .edit(let id, .length(let minutes)):
+            return taskRow(id.id)?.nextBlock.map { (DateInterval(start: $0.startDate, duration: TimeInterval(minutes * 60)), $0.id.uuidString) }
         case .addRepeating(_, let start, _, _):
             guard let date = try? start.date(in: .current), let minutes = proposal.minutes else { return nil }
             return (DateInterval(start: date, duration: TimeInterval(minutes * 60)), nil)
@@ -1117,7 +1119,7 @@ final class AppModel {
             let last = LocalDay(containing: interval.end, in: .current).adding(days: -1)
             return last == LocalDay(containing: interval.start, in: .current) ? "\(day), all day" : "\(day) – \(last.shortText)"
         }
-        let details: [String]
+        var details: [String]
         var symbol = "checkmark.circle"
         var isReminder = false
         switch proposal.change {
@@ -1134,7 +1136,7 @@ final class AppModel {
                 : row?.nextBlock.map { text($0.startDate) } ?? row?.task.plannedDay?.shortText
             // The deadline shows why a planned time is where it is.
             let due = when.meaning == .deadline ? nil : row?.task.deadline.map { "Due \($0.day.shortText)" }
-            details = [[old, text(when)].compactMap { $0 }.joined(separator: " → "), due].compactMap { $0 }
+            details = [[old, text(when)].compactMap { $0 }.joined(separator: " → "), proposal.minutes.map { durationText(TimeInterval($0 * 60)) }, due].compactMap { $0 }
             symbol = "calendar"
         case .finish(let id):
             let row = taskRow(id)
@@ -1162,9 +1164,31 @@ final class AppModel {
             details = [id.kind == .task ? "Move this task to the Trash" : "Move this event to the Trash", day,
                        project(row?.task.projectID)?.title ?? category(row?.task.categoryID)?.name].compactMap { $0 }
             symbol = "trash"
+        case .edit(let id, let edit):
+            let task = id.kind == .task ? taskRow(id.id)?.task : nil
+            switch edit {
+            case .title(let title): details = ["New name: \(title)"]
+            case .priority(let priority):
+                details = ["Priority: " + [task.map { "\($0.priority)".capitalized }, "\(priority)".capitalized].compactMap { $0 }.joined(separator: " → ")]
+            case .note(let text): details = ["Note: \(text)"]
+            case .project(let project): details = ["Move to the project \(self.project(project)?.title ?? "")"]
+            case .category(let category): details = ["Move to the area \(self.category(category)?.name ?? "")"]
+            case .length(let minutes):
+                let old = task?.estimatedDuration.map(durationText)
+                details = ["Length: " + [old, durationText(TimeInterval(minutes * 60))].compactMap { $0 }.joined(separator: " → ")]
+            }
+            symbol = "pencil"
+        case .remindOfEvent(let id, let minutes):
+            details = [text(.before(minutes: minutes)), workBlocks.first { $0.id == id }.map { text($0.startDate) }].compactMap { $0 }
+            symbol = "bell"
+            isReminder = true
         case .remind(_, let reminder):
             details = [text(reminder)]
             symbol = "bell"
+            isReminder = true
+        }
+        if let minutes = proposal.minutesBefore {
+            details.append(text(.before(minutes: minutes)))
             isReminder = true
         }
         let warning = assistantWarning(proposal, &agenda)

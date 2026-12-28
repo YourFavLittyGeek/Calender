@@ -41,6 +41,8 @@ final class AskSession {
         var isChoice = false
         /// What was asked back about, such as an event without a day.
         var pending: AssistantRequest?
+        /// For "and tomorrow?".
+        var request: AssistantRequest?
     }
 
     var draft = ""
@@ -56,18 +58,33 @@ final class AskSession {
         defer { isReading = false }
         let message = Message(question: text)
         messages.append(message)
+        if let reply = AssistantReply(text), let answer = await answer(to: reply, model) {
+            update(message.id) { $0.answer = answer }
+            return
+        }
         do {
             let now = model.assistantNow
             let last = lastCard, reader = model.assistantReader
-            let reply = reader.followUp(
-                text, pending: messages.dropLast().last?.pending, last: last.flatMap { Self.last($0.card, model) }, at: now
-            )
-            let requests: [AssistantRequest]
-            if let reply { requests = [reply] } else { requests = try await AskReader.read(text, with: reader, at: now) }
+            let pending = messages.dropLast().last?.pending
+            let reply = reader.followUp(text, pending: pending, last: last.flatMap { Self.last($0.card, model) }, at: now)
+                ?? foundFollowUp(text, reader, now)
+            var requests: [AssistantRequest]
+            if let reply {
+                requests = [reply]
+            } else if let again = reader.again(text, after: messages.dropLast().last?.request, at: now) {
+                requests = [again]
+            } else {
+                requests = try await AskReader.read(text, with: reader, at: now)
+            }
+            // "Mark it as done": what was talked about last.
+            if let name = last?.card.title ?? foundTitle {
+                for index in requests.indices where ["it", "that", "this", "that one", "this one"].contains(requests[index].task.lowercased()) {
+                    requests[index].task = name
+                }
+            }
             let result = model.assistantPlan(requests)
             // The corrected card takes the place of the old one.
-            if let reply, reply.kind == .delete || !result.proposals.isEmpty, let last, last.card.state == .waiting,
-               messages.dropLast().last?.pending == nil {
+            if let reply, reply.kind == .delete || !result.proposals.isEmpty, let last, last.card.state == .waiting, pending == nil {
                 set(.dismissed, last.card.id, last.message)
                 if reply.kind == .delete {
                     update(message.id) { $0.answer = "Left out “\(last.card.title)”." }
@@ -88,7 +105,15 @@ final class AskSession {
                 $0.pending = result.pending
                 $0.isChoice = result.isChoice
                 $0.cards = model.assistantCards(result.proposals + answers.flatMap(\.proposals))
-                if $0.cards.count == 1, requests.count == 1 { $0.cards[0].request = requests[0] }
+                $0.request = requests.last
+                if $0.cards.count == 1, requests.count == 1 {
+                    $0.cards[0].request = requests[0]
+                    // A free time that was found can be corrected like anything else that is new.
+                    if requests[0].kind == .slot {
+                        let isNew = if case .add = $0.cards[0].proposal.change { true } else { false }
+                        $0.cards[0].request = AssistantRequest(isNew ? .add : .move, requests[0].task, minutes: requests[0].minutes)
+                    }
+                }
             }
         } catch {
             // The words come back, so they need not be typed again.
@@ -100,9 +125,82 @@ final class AskSession {
 
     /// The card of the last answer, if it had exactly one.
     private var lastCard: (card: Card, message: UUID)? {
-        guard let message = messages.dropLast().last, message.cards.count == 1, let card = message.cards.first,
+        guard let message = messages.dropLast().suffix(3).last(where: { !$0.cards.isEmpty }), message.cards.count == 1, let card = message.cards.first,
               card.state != .dismissed, card.state != .undone else { return nil }
         return (card, message.id)
+    }
+
+    /// The only thing that the last answer showed.
+    private var foundTitle: String? {
+        guard let message = messages.dropLast().last, message.cards.isEmpty else { return nil }
+        let lines = message.sections.flatMap(\.lines)
+        return lines.count == 1 && message.request?.kind == .find ? lines[0].title : nil
+    }
+
+    /// "When is the dentist?" and then "move it to Friday".
+    private func foundFollowUp(_ text: String, _ reader: AssistantReader, _ now: Moment) -> AssistantRequest? {
+        guard let foundTitle, text.range(of: #"\b(it|that|this)\b"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        let last = AssistantReader.Last(request: AssistantRequest(.find, foundTitle), when: nil, minutes: nil, isWaiting: false)
+        return reader.followUp(text, pending: nil, last: last, at: now)
+    }
+
+    /// Nil if the words mean something else here.
+    private func answer(to reply: AssistantReply, _ model: AppModel) async -> String? {
+        let before = messages.dropLast()
+        let open = before.suffix(3).last { message in message.cards.contains { $0.state == .waiting } }
+        let waiting = open?.cards.filter { $0.state == .waiting } ?? []
+        func save(_ card: Card, in message: UUID) async -> String {
+            await approve(card, in: message, model)
+            await model.refresh()
+            if case .failed(let problem) = state(card.id, message) { return "I could not save “\(card.title)”. \(problem)" }
+            return "Done: “\(card.title)”. Say “undo” to take it back."
+        }
+        switch reply {
+        case .hello:
+            return "Hello! Ask me what is next, or tell me what to add."
+        case .thanks:
+            return "You are welcome."
+        case .help:
+            return """
+                I can change your plans, and you approve each change:
+                • “Add an event lunch with Mia on Friday from 1 to 2pm, remind me 30 minutes before”
+                • “Add gym every Monday at 6pm”
+                • “Push the dentist by an hour”, “Rename Report to Final report”, “Make it urgent”
+                • “Move all overdue tasks to tomorrow”
+
+                I can answer:
+                • “What should I do now?”, “Summarize my week”
+                • “Am I free tomorrow at 3?”, “Find time for a 1 hour workout this week”
+                • “Do I have any conflicts?”, “Which day is the busiest?”, “Find dentist”
+
+                You can also just say “yes”, “no” or “undo”.
+                """
+        case .yes:
+            guard before.last?.pending == nil else { return nil }
+            guard let open, !waiting.isEmpty else { return "There is nothing to approve." }
+            if open.isChoice, waiting.count > 1 { return "Which one? Say “the first one” or “the second one”." }
+            if waiting.count == 1 { return await save(waiting[0], in: open.id) }
+            await approveAll(in: open.id, model)
+            await model.refresh()
+            let failed = waiting.count { isFailed($0.id, open.id) }
+            return failed == 0 ? "Done, all \(waiting.count) are saved." : "\(waiting.count - failed) are saved. \(failed) could not be, see above."
+        case .no:
+            guard let open, !waiting.isEmpty else { return "All right." }
+            for card in waiting { set(.dismissed, card.id, open.id) }
+            return waiting.count == 1 ? "Left out “\(waiting[0].title)”." : "Left out all \(waiting.count)."
+        case .choose(let index):
+            guard before.last?.pending == nil, let open, open.id == before.last?.id, waiting.count > 1 else { return nil }
+            guard let card = index == .max ? waiting.last : waiting.dropFirst(index).first else { return "There are only \(waiting.count)." }
+            return await save(card, in: open.id)
+        case .undo:
+            for message in before.reversed() {
+                guard let card = message.cards.last(where: { if case .saved = $0.state { true } else { false } }) else { continue }
+                await undo(card, in: message.id, model)
+                await model.refresh()
+                return state(card.id, message.id) == .undone ? "Undone: “\(card.title)”." : "I could not undo “\(card.title)”, because it was changed since."
+            }
+            return "There is nothing here to undo."
+        }
     }
 
     private static func last(_ card: Card, _ model: AppModel) -> AssistantReader.Last? {
@@ -244,8 +342,9 @@ struct AskRoom: View {
         "Summarize my week",
         "Add an event lunch with Mia on Friday from 1 to 2pm",
         "Add gym every Monday and Thursday at 6pm",
+        "Find time for a 1 hour workout this week",
         "Do I have any conflicts this week?",
-        "Move all overdue tasks to tomorrow"
+        "What can you do?"
     ]
 
     var body: some View {

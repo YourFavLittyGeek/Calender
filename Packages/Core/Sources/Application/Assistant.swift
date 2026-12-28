@@ -8,13 +8,15 @@ public struct AssistantRequest: Equatable, Sendable {
         case add, event, move, finish, delete, remind
         /// Questions. `when` is the day or the week that was asked about.
         case show, overdue, plan, free, find
-        case summary, done, conflicts, next, about, list
+        case summary, done, conflicts, next, about, list, isFree, slot, upcoming, load
+        /// Another name, length, priority or place, or a note. `edit` says what.
+        case edit
         case other
 
         var isQuestion: Bool {
             switch self {
-            case .show, .overdue, .plan, .free, .find, .summary, .done, .conflicts, .next, .about, .list: true
-            case .add, .event, .move, .finish, .delete, .remind, .other: false
+            case .show, .overdue, .plan, .free, .find, .summary, .done, .conflicts, .next, .about, .list, .isFree, .slot, .upcoming, .load: true
+            case .add, .event, .move, .finish, .delete, .remind, .edit, .other: false
             }
         }
     }
@@ -43,7 +45,36 @@ public struct AssistantRequest: Equatable, Sendable {
 
     public enum Group: Equatable, Sendable {
         case overdue, today, tomorrow
+        /// Everything in the calendar of a day. Only for `delete`.
+        case events
     }
+
+    public enum Edit: Equatable, Sendable {
+        case title(String), priority(Priority), note(String)
+        /// The name of a project or an area.
+        case place(String)
+        case length(minutes: Int)
+        /// By how much. Shorter or earlier is negative.
+        case longer(minutes: Int), shift(minutes: Int)
+    }
+
+    public var edit: Edit?
+
+    /// For a question about only a part of the days.
+    public enum Part: String, Sendable {
+        case morning, afternoon, evening
+
+        /// The hours of the day, the last one not included.
+        public var hours: Range<Int> {
+            switch self {
+            case .morning: 0..<12
+            case .afternoon: 12..<18
+            case .evening: 17..<24
+            }
+        }
+    }
+
+    public var part: Part?
 
     public init(
         _ kind: Kind, _ task: String, when: String? = nil, place: String? = nil, minutesBefore: Int? = nil, remindAt: String? = nil,
@@ -78,9 +109,21 @@ public struct AssistantProposal: Equatable, Sendable {
         case addRepeating(RecurrenceRule, start: LocalDateTime, projectID: UUID?, categoryID: UUID?)
         /// Something with a start and an end that cannot be ticked off. All day is from midnight to midnight.
         case event(DateInterval, isAllDay: Bool, projectID: UUID?)
+        /// Something that is there gets another name, length, priority or place, or a note.
+        case edit(RecordID, Edit)
+        /// Before an event begins.
+        case remindOfEvent(UUID, minutes: Int)
         case moveEvent(UUID, DateInterval, isAllDay: Bool)
         /// To the Trash.
         case delete(RecordID)
+    }
+
+    public enum Edit: Equatable, Sendable {
+        case title(String), priority(Priority)
+        /// Added below what is there already.
+        case note(String)
+        case project(UUID), category(UUID)
+        case length(minutes: Int)
     }
 
     public let title: String
@@ -88,8 +131,11 @@ public struct AssistantProposal: Equatable, Sendable {
     /// Of a new task.
     public var minutes: Int?
     public var priority: Priority?
+    /// Before a new event or each time of a new repeating task.
+    public var minutesBefore: Int?
 
-    init(title: String, change: Change, minutes: Int? = nil, priority: Priority? = nil) {
+    init(title: String, change: Change, minutes: Int? = nil, priority: Priority? = nil, minutesBefore: Int? = nil) {
+        self.minutesBefore = minutesBefore
         self.title = title
         self.change = change
         self.minutes = minutes
@@ -113,7 +159,7 @@ public struct AssistantProposal: Equatable, Sendable {
             new = .moveEvent(id, DateInterval(start: date, duration: interval.duration), isAllDay: false)
         default: return nil
         }
-        return AssistantProposal(title: title, change: new, minutes: minutes, priority: priority)
+        return AssistantProposal(title: title, change: new, minutes: minutes, priority: priority, minutesBefore: minutesBefore)
     }
 }
 
@@ -166,7 +212,7 @@ public struct AssistantPlanner: Sendable {
         for request in requests.flatMap({ single($0) }) {
             if let group = request.group {
                 do {
-                    result.proposals += try moved(group, request, now)
+                    result.proposals += group == .events ? try cleared(request, now) : try moved(group, request, now)
                 } catch let note as Note {
                     result.notes.append(note.text)
                 } catch {}
@@ -186,7 +232,8 @@ public struct AssistantPlanner: Sendable {
             guard !name.isEmpty else {
                 switch request.kind {
                 case .event: result.notes.append("What is the event called?")
-                case .add, .remind: result.notes.append("What should I add?")
+                case .add: result.notes.append("What should I add?")
+                case .remind: result.notes.append("What should I remind you of?")
                 default: result.notes.append("I could not tell which one you mean.")
                 }
                 if [.event, .add, .remind].contains(request.kind) { result.pending = request }
@@ -245,6 +292,8 @@ public struct AssistantPlanner: Sendable {
             }
         case .add:
             return try new(request, name, now, &notes)
+        case .edit:
+            return try edited(request, name, now, &notes)
         case .finish:
             guard case .task(let row) = try found(name) else { throw Note(text: "“\(name)” is an event, so there is nothing to finish.") }
             return AssistantProposal(title: row.task.title, change: .finish(row.id))
@@ -264,14 +313,24 @@ public struct AssistantPlanner: Sendable {
                 when = same
             }
             try refusePast(when, now)
-            return AssistantProposal(title: row.task.title, change: .move(row.id, when))
+            // "Tomorrow from 3 to 5" says how long as well.
+            let length = when.time == nil || (request.minutes == nil && Self.words(request.until) == nil)
+                ? nil : Int(try interval(when, request, now, usual: 3600).duration / 60)
+            return AssistantProposal(title: row.task.title, change: .move(row.id, when), minutes: length)
         case .remind:
             if let words = Self.words(request.when), let repetition = AssistantRepetition(words), (try? match(name)) == nil {
                 return try repeating(repetition, request, name, now, &notes)
             }
             // Nothing is called that yet: "remind me to call Mom at 5pm" is a new task.
             guard let thing = try match(name) else { return try new(request, name, now, &notes) }
-            guard case .task(let row) = thing else { throw Note(text: "I cannot remind you of events yet, only of tasks.") }
+            if case .event(let block) = thing {
+                guard let minutes = request.minutesBefore else {
+                    throw Note(text: "How long before “\(block.title)” should I remind you? Say it again with “10 minutes before”.")
+                }
+                guard Self.start(block, now) - TimeInterval(minutes * 60) > now.date else { throw Note(text: "That time has already passed, so I left it out.") }
+                return AssistantProposal(title: block.title, change: .remindOfEvent(block.id, minutes: minutes))
+            }
+            guard case .task(let row) = thing else { return nil }
             let hasTime = row.nextBlock != nil || row.task.deadline != nil
             let day = day(of: row, now)
             guard let reminder = try reminder(request, words: request.remindAt ?? request.when, day: day, now) else {
@@ -310,6 +369,7 @@ public struct AssistantPlanner: Sendable {
         case .overdue: "overdue"
         case .today: "planned for today"
         case .tomorrow: "planned for tomorrow"
+        case .events: ""
         }
         guard let words = Self.words(request.when) else { throw Note(text: "Where should I move the tasks that are \(name)? Say it with a day, such as “to Monday”.") }
         let when = try time(words, now)
@@ -322,6 +382,7 @@ public struct AssistantPlanner: Sendable {
             let day = row.nextBlock.map { LocalDay(containing: $0.startDate, in: now.timeZone) } ?? row.task.plannedDay
             guard day != when.day else { return false }
             return switch group {
+            case .events: false
             case .today: day == today
             case .tomorrow: day == today.adding(days: 1)
             case .overdue: (day.map { $0 < today } ?? false) || (day == nil && (row.task.deadline?.day(in: now.timeZone)).map { $0 < today } ?? false)
@@ -336,6 +397,101 @@ public struct AssistantPlanner: Sendable {
             let time = row.nextBlock.map { LocalDateTime($0.startDate, in: now.timeZone) }
             let new = time.flatMap { TypedEntry.When(.scheduled, when.day, .init(hour: $0.hour, minute: $0.minute)) } ?? when
             return AssistantProposal(title: row.task.title, change: .move(row.id, new))
+        }
+    }
+
+    private func cleared(_ request: AssistantRequest, _ now: Moment) throws -> [AssistantProposal] {
+        let day = try time(Self.words(request.when) ?? "today", now).day
+        let start = max(day.start(in: now.timeZone), now.date), end = day.adding(days: 1).start(in: now.timeZone)
+        let found = events.filter { $0.startDate < end && $0.endDate > start }.sorted { $0.startDate < $1.startDate }
+        guard !found.isEmpty else {
+            throw Note(text: "There are no events that you made in this app on that day. Events of your other calendars can only be changed there.")
+        }
+        return found.map { AssistantProposal(title: $0.title, change: .delete($0.recordID)) }
+    }
+
+    // MARK: Changing one thing
+
+    private func edited(_ request: AssistantRequest, _ name: String, _ now: Moment, _ notes: inout [String]) throws -> AssistantProposal? {
+        guard let edit = request.edit else { return nil }
+        let isTime = switch edit {
+        case .shift, .longer, .length: true
+        default: false
+        }
+        let thing = try found(name, repeating: !isTime)
+        let id: RecordID, title = thing.title
+        switch thing {
+        case .task(let row): id = RecordID(.task, row.id)
+        case .event(let block): id = block.recordID
+        }
+        func proposal(_ edit: AssistantProposal.Edit) -> AssistantProposal { .init(title: title, change: .edit(id, edit)) }
+        switch edit {
+        case .title(let new):
+            let new = new.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: "\"“”")))
+            guard !new.isEmpty else { throw Note(text: "What should “\(title)” be called?") }
+            return proposal(.title(new))
+        case .priority(let priority):
+            guard id.kind == .task else { throw Note(text: "“\(title)” is an event, and events have no priority.") }
+            return proposal(.priority(priority))
+        case .note(let text):
+            guard id.kind == .task else { throw Note(text: "Events cannot have notes yet, only tasks.") }
+            return proposal(.note(text))
+        case .place(let name):
+            var unused: [String] = []
+            let (project, category) = place(name, title, &unused)
+            if let project { return proposal(.project(project)) }
+            guard let category else { throw Note(text: "There is no project or area called “\(name)”.") }
+            guard id.kind == .task else { throw Note(text: "An event can be in a project, but not directly in an area.") }
+            return proposal(.category(category))
+        case .length(let minutes): return try sized(thing, minutes)
+        case .longer(let more):
+            let old: TimeInterval? = switch thing {
+            case .event(let block): block.duration
+            case .task(let row): row.nextBlock?.duration ?? row.task.estimatedDuration
+            }
+            guard let old else { throw Note(text: "“\(title)” has no length yet. Say how long it takes, such as “\(title) takes 1 hour”.") }
+            return try sized(thing, Int(old / 60) + more)
+        case .shift(let minutes): return try shifted(thing, minutes, now)
+        }
+    }
+
+    private func sized(_ thing: Thing, _ minutes: Int) throws -> AssistantProposal {
+        guard (1...10_080).contains(minutes) else { throw Note(text: "“\(thing.title)” cannot be that short or long.") }
+        switch thing {
+        case .task(let row): return .init(title: thing.title, change: .edit(RecordID(.task, row.id), .length(minutes: minutes)))
+        case .event(let block):
+            return .init(title: thing.title, change: .moveEvent(block.id, DateInterval(start: block.startDate, duration: TimeInterval(minutes * 60)), isAllDay: false))
+        }
+    }
+
+    /// Later, or earlier if it is negative. Whole days keep the time on the clock.
+    private func shifted(_ thing: Thing, _ minutes: Int, _ now: Moment) throws -> AssistantProposal {
+        let days = minutes % 1440 == 0 ? minutes / 1440 : nil
+        func new(_ date: Date) -> Date {
+            guard let days else { return date + TimeInterval(minutes * 60) }
+            let local = LocalDateTime(date, in: now.timeZone)
+            return (try? local.on(local.day.adding(days: days)).date(in: now.timeZone)) ?? date + TimeInterval(minutes * 60)
+        }
+        switch thing {
+        case .event(let block):
+            let isAllDay = Self.isAllDay(block, now)
+            if isAllDay, days == nil { throw Note(text: "“\(block.title)” is all day. Say a time for it, such as “move it to 3pm”.") }
+            let start = new(block.startDate)
+            guard new(block.endDate) > now.date else { throw Note(text: "That time has already passed, so I left it out.") }
+            let interval = isAllDay ? DateInterval(start: start, end: new(block.endDate)) : DateInterval(start: start, duration: block.duration)
+            return .init(title: block.title, change: .moveEvent(block.id, interval, isAllDay: isAllDay))
+        case .task(let row):
+            let when: TypedEntry.When
+            if let block = row.nextBlock {
+                let local = LocalDateTime(new(block.startDate), in: now.timeZone)
+                when = TypedEntry.When(.scheduled, local.day, .init(hour: local.hour, minute: local.minute))!
+            } else if let days, let day = row.task.plannedDay {
+                when = TypedEntry.When(.plannedDay, max(day, now.today).adding(days: days))!
+            } else {
+                throw Note(text: "“\(row.task.title)” has no \(days == nil ? "time" : "day") yet. When should it be?", asksWhen: true)
+            }
+            try refusePast(when, now)
+            return .init(title: row.task.title, change: .move(row.id, when))
         }
     }
 
@@ -363,15 +519,14 @@ public struct AssistantPlanner: Sendable {
         }
         if case .onDay(let last) = rule.end, last < date.day { throw Note(text: "That ends before it begins, so I left it out.") }
         if request.kind == .event { notes.append("Events cannot repeat yet, so “\(name)” becomes a repeating task. It shows in the calendar the same way.") }
-        if request.kind == .remind || request.minutesBefore != nil || Self.words(request.remindAt) != nil {
-            notes.append("I cannot set a reminder for repeating tasks yet, so “\(name)” goes in without one.")
-        }
+        // "Remind me every day at 9": at that time.
+        let before = request.minutesBefore ?? (request.kind == .remind ? 0 : nil)
         var minutes = request.minutes
         if let until = Self.words(request.until) { minutes = AssistantWords.end(until, after: clock) }
         let (project, category) = place(request.place, name, &notes)
         return AssistantProposal(
             title: name, change: .addRepeating(rule, start: date, projectID: project, categoryID: category),
-            minutes: minutes.flatMap { (1..<1440).contains($0) ? $0 : nil }, priority: request.priority
+            minutes: minutes.flatMap { (1..<1440).contains($0) ? $0 : nil }, priority: request.priority, minutesBefore: before
         )
     }
 
@@ -410,15 +565,23 @@ public struct AssistantPlanner: Sendable {
         if let repetition = AssistantRepetition(words) { return try repeating(repetition, request, name, now, &notes) }
         let when = try time(words, now, base: request.base)
         let interval = try interval(when, request, now, usual: 3600)
-        if request.minutesBefore != nil || Self.words(request.remindAt) != nil {
-            notes.append("I cannot remind you of events yet. Say “add a task” if you need a reminder for “\(name)”.")
+        if Self.words(request.remindAt) != nil, request.minutesBefore == nil {
+            notes.append("I can remind you some time before an event, such as “10 minutes before”, so I left that reminder out.")
+        }
+        var before = request.minutesBefore
+        if let minutes = before {
+            let start = when.time == nil ? Self.date(when, now) : interval.start
+            if start - TimeInterval(minutes * 60) <= now.date {
+                notes.append("That is too late for the reminder, so I left it out.")
+                before = nil
+            }
         }
         if when.time == nil, request.minutes != 1440 {
             notes.append("You said no time for “\(name)”, so it is all day. You can say “at 3pm” to change that.")
         }
         let (project, category) = place(request.place, name, &notes)
         if category != nil { notes.append("An event can be in a project, but not directly in an area, so “\(name)” goes in without one.") }
-        return AssistantProposal(title: name, change: .event(interval, isAllDay: when.time == nil, projectID: project))
+        return AssistantProposal(title: name, change: .event(interval, isAllDay: when.time == nil, projectID: project), minutesBefore: before)
     }
 
     private func moved(_ block: ScheduledWorkBlock, _ request: AssistantRequest, _ now: Moment) throws -> AssistantProposal {
@@ -434,6 +597,12 @@ public struct AssistantPlanner: Sendable {
         return AssistantProposal(title: block.title, change: .moveEvent(block.id, interval, isAllDay: when.time == nil))
     }
 
+    /// Something all day counts from the morning, as for every reminder.
+    private static func start(_ block: ScheduledWorkBlock, _ now: Moment) -> Date {
+        guard isAllDay(block, now) else { return block.startDate }
+        return date(TypedEntry.When(.plannedDay, LocalDay(containing: block.startDate, in: now.timeZone))!, now)
+    }
+
     static func isAllDay(_ block: ScheduledWorkBlock, _ now: Moment) -> Bool {
         let days = (block.startDate, block.endDate)
         return days.1 > days.0 && LocalDay(containing: days.0, in: now.timeZone).start(in: now.timeZone) == days.0
@@ -445,7 +614,11 @@ public struct AssistantPlanner: Sendable {
         guard let time = when.time else {
             guard when.day >= now.today else { throw Note(text: "That day has already passed, so I left it out.") }
             var last = when.day
-            if let words = Self.words(request.until), let day = try? self.time(words, now).day, day >= last { last = day }
+            if let words = Self.words(request.until), var day = try? self.time(words, now).day {
+                // "From Saturday to Tuesday": the Tuesday after it.
+                while day < last, AssistantReader.matches("day$", words) != nil { day = day.adding(days: 7) }
+                if day >= last { last = day }
+            }
             return DateInterval(start: when.day.start(in: now.timeZone), end: last.adding(days: 1).start(in: now.timeZone))
         }
         let start = Self.date(when, now)
@@ -481,6 +654,25 @@ public struct AssistantPlanner: Sendable {
         }
         switch request.kind {
         case .next: return .next
+        case .upcoming: return .upcoming
+        case .load:
+            let days = try period(Self.words(request.when) ?? "this week", now)
+            guard days.upperBound >= now.today else { throw Note(text: "I can only look at today and the days after it.") }
+            return .load(max(days.lowerBound, now.today)...days.upperBound)
+        case .isFree:
+            guard let words = Self.words(request.when) else { throw Note(text: "Which time do you mean?") }
+            let when = try time(words, now)
+            guard when.time != nil else { throw Note(text: "Which time do you mean?") }
+            return .isFree(try interval(when, request, now, usual: 3600))
+        case .slot:
+            let days = try period(Self.words(request.when) ?? "week ahead", now)
+            guard days.upperBound >= now.today else { throw Note(text: "That day has already passed.") }
+            return .slot(request.task, max(days.lowerBound, now.today)...days.upperBound, minutes: request.minutes, request.part)
+        case .show:
+            // Days that are over can be looked at as well.
+            if let words = Self.words(request.when)?.lowercased(), !["week", "my week", "this week", "the week", "next week"].contains(words) {
+                return .show(try period(words, now), request.part)
+            }
         case .about:
             guard !request.task.isEmpty else { throw Note(text: "Which project or area do you mean?") }
             return .about(request.task)
@@ -515,7 +707,7 @@ public struct AssistantPlanner: Sendable {
             guard day >= today else { throw Note(text: "I can only look at today and the days after it.") }
             days = day...day
         }
-        if request.kind == .free { return .free(days, minutes: request.minutes ?? 30) }
+        if request.kind == .free { return .free(days, minutes: request.minutes ?? 30, request.part) }
         return isPlan ? .plan(days) : .show(days)
     }
 
@@ -527,6 +719,12 @@ public struct AssistantPlanner: Sendable {
         func whole(_ first: LocalDay) -> ClosedRange<LocalDay> { first...first.adding(days: LocalDay.daysInMonth(first.month, year: first.year) - 1) }
         switch words.lowercased() {
         case "today", "day", "my day", "the day", "this day": return today...today
+        case "week ahead": return today...today.adding(days: 6)
+        case let name where AssistantReader.months.contains(name):
+            // The nearest one, back or ahead.
+            let number = AssistantReader.months.firstIndex(of: name)! + 1
+            let years = [today.year - 1, today.year, today.year + 1].compactMap { try? LocalDay(year: $0, month: number, day: 1) }
+            return whole(years.min { abs($0.daysSinceEpoch - month.daysSinceEpoch) < abs($1.daysSinceEpoch - month.daysSinceEpoch) }!)
         case "yesterday", "last day": return today.adding(days: -1)...today.adding(days: -1)
         case "week", "my week", "this week", "the week": return week...week.adding(days: 6)
         case "last week": return week.adding(days: -7)...week.adding(days: -1)
@@ -714,7 +912,49 @@ extension PlanningActions {
                 projectID: projectID, title: proposal.title, startDate: interval.start, endDate: interval.end,
                 source: .suggestedApproved, createdAt: now.date, updatedAt: now.date
             )
-            return try await apply("workBlockAdded", [.create(block)], now, by: .aiApproved)
+            var edits: [Edit] = [.create(block)]
+            if let minutes = proposal.minutesBefore { edits.append(.create(try Self.reminder(ofEvent: block.id, minutes, now))) }
+            return try await apply("workBlockAdded", edits, now, by: .aiApproved)
+
+        case .remindOfEvent(let id, let minutes):
+            guard let block = try await store.find(ScheduledWorkBlock.self, id), block.value.deletedAt == nil else {
+                throw ActionError.notFound(RecordID(.workBlock, id))
+            }
+            return try await apply("reminderCreated", [.create(try Self.reminder(ofEvent: id, minutes, now))], now, by: .aiApproved)
+
+        case .edit(let id, let edit) where id.kind == .workBlock:
+            guard var block = try await store.find(ScheduledWorkBlock.self, id.id), block.value.deletedAt == nil else { throw ActionError.notFound(id) }
+            switch edit {
+            case .title(let title): block.value.title = title
+            case .project(let project): block.value.projectID = project
+            default: throw ActionError.notFound(id)
+            }
+            return try await apply("workBlockEdited", [touched(block, now)], now, by: .aiApproved)
+
+        case .edit(let id, let edit):
+            if case .project(let project) = edit { return try await move([id.id], toProject: project, at: now) }
+            var task = try await current(id.id)
+            let blocks = try await store.all(ScheduledWorkBlock.self, .workBlocksOfTasks([id.id]))
+            var edits: [Edit] = []
+            switch edit {
+            case .title(let title):
+                task.value.title = title
+                for var block in blocks {
+                    block.value.title = title
+                    edits.append(try touched(block, now))
+                }
+            case .priority(let priority): task.value.priority = priority
+            case .note(let text): task.value.notes += (task.value.notes.isEmpty ? "" : "\n") + text
+            case .category(let category): task.value.categoryID = category
+            case .length(let minutes):
+                task.value.estimatedDuration = TimeInterval(minutes * 60)
+                if var next = blocks.filter({ $0.value.endDate > now.date }).min(by: { $0.value.startDate < $1.value.startDate }) {
+                    next.value.endDate = next.value.startDate + TimeInterval(minutes * 60)
+                    edits.append(try touched(next, now))
+                }
+            case .project: break
+            }
+            return try await apply("taskEdited", [touched(task, now)] + edits, now, by: .aiApproved)
 
         case .moveEvent(let id, let interval, _):
             guard var block = try await store.find(ScheduledWorkBlock.self, id), block.value.deletedAt == nil else {
@@ -733,7 +973,13 @@ extension PlanningActions {
             task.estimatedDuration = proposal.minutes.map { TimeInterval($0 * 60) }
             if let priority = proposal.priority { task.priority = priority }
             try task.startRepeating(rule, start: start, at: now.date)
-            return try await apply("taskCreated", [.create(try await placed(task))], now, by: .aiApproved)
+            var edits: [Edit] = [.create(try await placed(task))]
+            if let minutes = proposal.minutesBefore {
+                edits.append(.create(try Reminder(
+                    targetType: .task, targetID: task.id, relativeOffset: -TimeInterval(minutes * 60), createdAt: now.date, updatedAt: now.date
+                )))
+            }
+            return try await apply("taskCreated", edits, now, by: .aiApproved)
 
         case .add(let when, let projectID, let categoryID, let reminder):
             var task = try TaskItem(
@@ -777,14 +1023,16 @@ extension PlanningActions {
             }
             var edits: [Edit] = []
             if var booked {
-                let length = booked.value.endDate.timeIntervalSince(booked.value.startDate)
+                let length = proposal.minutes.map { TimeInterval($0 * 60) } ?? booked.value.duration
                 (booked.value.startDate, booked.value.endDate) = (date, date + length)
                 edits.append(try touched(booked, now))
             } else {
+                if let minutes = proposal.minutes { task.value.estimatedDuration = TimeInterval(minutes * 60) }
                 edits.append(.create(try Self.block(for: task.value, date, blockDuration, now)))
             }
-            if task.value.plannedDay != nil {
-                task.value.plannedDay = when.day
+            if task.value.plannedDay != nil || proposal.minutes != nil {
+                if task.value.plannedDay != nil { task.value.plannedDay = when.day }
+                if let minutes = proposal.minutes { task.value.estimatedDuration = TimeInterval(minutes * 60) }
                 edits.append(try touched(task, now))
             }
             return try await apply("taskRescheduled", edits, now, by: .aiApproved)
@@ -829,6 +1077,10 @@ extension PlanningActions {
             taskID: task.id, projectID: task.projectID, title: task.title, startDate: start,
             endDate: start + (task.estimatedDuration ?? duration), source: .suggestedApproved, createdAt: now.date, updatedAt: now.date
         )
+    }
+
+    private static func reminder(ofEvent id: UUID, _ minutes: Int, _ now: Moment) throws -> Reminder {
+        try Reminder(targetType: .workBlock, targetID: id, relativeOffset: -TimeInterval(minutes * 60), createdAt: now.date, updatedAt: now.date)
     }
 
     private static func reminder(
