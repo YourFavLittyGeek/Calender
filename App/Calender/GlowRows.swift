@@ -270,9 +270,15 @@ struct GlowProjectRow: View {
     var body: some View {
         let progress = model.progress(of: project)
         let percent = Int((progress * 100).rounded())
-        Button(action: action) {
+        Button {
+            if !HoldMenu.isOpen { action() }
+        } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                    Circle()
+                        .fill(Color.fill(hex: project.colorHex))
+                        .frame(width: 7, height: 7)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
                     Text(project.title)
                         .font(TypeScale.body)
                         .foregroundStyle(Color.ink)
@@ -294,6 +300,7 @@ struct GlowProjectRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("\(project.title), \(percent) percent, \(counts)")
         .accessibilityAction { action() }
+        .projectMenu(project, radius: 20, bleed: 12)
     }
 
     private var counts: String {

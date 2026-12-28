@@ -118,7 +118,7 @@ final class SwipePlanTests: XCTestCase {
     }
 
     func testRightMovesATaskToTodayOrFromTodayToTomorrow() throws {
-        XCTAssertEqual(try plan(), SwipePlan(left: .complete, .focus, right: .move(today), .chooseDay))
+        XCTAssertEqual(try plan(), SwipePlan(left: .complete, .focus, right: .move(today), .delete))
         XCTAssertEqual(try plan(planned: today).rightShort, .move(tomorrow))
         XCTAssertEqual(try plan(planned: today.adding(days: -2)).rightShort, .move(today))
         XCTAssertEqual(try plan(planned: today.adding(days: 4)).rightShort, .move(today))
@@ -131,9 +131,11 @@ final class SwipePlanTests: XCTestCase {
         XCTAssertEqual(try plan(bookedInHours: 40).rightShort, .move(today), "All day has no time to pass")
     }
 
-    func testATaskThatBelongsNowhereCanBeFiled() throws {
-        XCTAssertEqual(try plan(project: nil), SwipePlan(left: .complete, .focus, right: .move(today), .file))
-        XCTAssertEqual(try plan(planned: today, project: nil).rightLong, .chooseDay)
+    func testEveryOpenTaskCanBeDeleted() throws {
+        for project in [nil, UUID()] {
+            XCTAssertEqual(try plan(project: project).rightLong, .delete)
+            XCTAssertEqual(try plan(planned: today, project: project, bookedInHours: 2, isWaiting: true).rightLong, .delete)
+        }
     }
 
     func testWhatWaitsIsNotStartedAndWhatIsDoneIsPutAway() throws {
@@ -156,7 +158,7 @@ final class SwipePlanTests: XCTestCase {
         XCTAssertNil(SwipePlan.occurrence(on: later, isCompleted: false, isPaused: true, isTask: true, at: now).leftShort)
         let event = try ScheduledWorkBlock(title: "E", startDate: later, endDate: later + 60)
         XCTAssertEqual(
-            SwipePlan.event(event, at: now), SwipePlan(left: .edit, .delete, right: .move(today.adding(days: 4)), .chooseDay)
+            SwipePlan.event(event, at: now), SwipePlan(left: .edit, right: .move(today.adding(days: 4)), .delete)
         )
     }
 }

@@ -456,7 +456,7 @@ struct EventBlockCard: View {
 
     private var card: some View {
         TodaySwipeCard(
-            plan: plan,
+            title: block.title, plan: plan,
             resolve: resolve,
             menuKinds: [.edit, .moveDay, .rescheduleTomorrow, .reschedulePicker, .delete]
         ) {
@@ -493,7 +493,7 @@ struct EventBlockCard: View {
             .padding(.vertical, Spacing.m)
             .cardSurface(radius: Radius.card)
             .contentShape(Rectangle())
-            .onTapGesture { showsEditor = true }
+            .onTapGesture { if !HoldMenu.isOpen { showsEditor = true } }
             // Combine inside the swipe card, so its VoiceOver
             // actions (tomorrow / delete) stay attached outside.
             .accessibilityElement(children: .combine)
@@ -559,7 +559,7 @@ struct EventBlockCard: View {
         case .delete:
             ResolvedSwipeAction(
                 kind: kind, dedupeKey: "event-delete",
-                title: "Delete (Trash)", shortTitle: "Delete",
+                title: "Delete", shortTitle: "Delete",
                 accessibilityTitle: "Delete \(block.title) to Trash",
                 symbol: kind.symbol, swipeSymbol: kind.swipeSymbol,
                 tint: kind.tint, isDestructive: true

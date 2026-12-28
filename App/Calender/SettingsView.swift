@@ -984,7 +984,7 @@ struct SwipeSettingsView: View {
     var body: some View {
         PageList {
             Section {
-                Text("With “What fits”, each card has its own swipes: a task, an event and a repeating item differ, and so do things with and without a day. Left gets it done, right says when. Choose a fixed action here only if you want the same one everywhere it applies.")
+                Text("With “What fits”, each card has its own swipes: a task, an event and a repeating item differ, and so do things with and without a day. Left gets it done; right moves it to another day, or to Trash if you keep going. Choose a fixed action here only if you want the same one everywhere it applies.")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
             }

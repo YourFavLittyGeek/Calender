@@ -159,8 +159,6 @@ extension SwipeActionKind {
         case .skip: .skipOccurrence
         case .edit: .edit
         case .move: .moveDay
-        case .chooseDay: .reschedulePicker
-        case .file: .file
         }
     }
 }
@@ -421,6 +419,8 @@ struct SwipeExtraMenuItem: Identifiable {
 }
 
 struct TodaySwipeCard<Content: View>: View {
+    /// The name on top of the long-press menu.
+    let title: String
     /// What the swipes do on this card.
     let plan: SwipePlan
     let resolve: (SwipeActionKind) -> ResolvedSwipeAction?
@@ -481,21 +481,9 @@ struct TodaySwipeCard<Content: View>: View {
         }
         .contentShape(Rectangle())
         .gesture(drag)
-        .contextMenu {
-            ForEach(menu) { action in
-                Button(
-                    action.title, systemImage: action.symbol,
-                    role: action.isDestructive ? .destructive : nil
-                ) {
-                    action.perform()
-                }
-            }
-            ForEach(extraMenuItems) { item in
-                Button(item.title, systemImage: item.symbol) {
-                    item.perform()
-                }
-            }
-        }
+        .holdMenu(
+            title, radius: isRowInCard ? 20 : Radius.card, bleed: isRowInCard ? 12 : 0, speaks: false
+        ) { holdItems }
         .accessibilityActions {
             ForEach(menu) { action in
                 Button(action.accessibilityTitle) { action.perform() }
@@ -509,6 +497,17 @@ struct TodaySwipeCard<Content: View>: View {
         .task(id: peekActive && !seenSwipeHint) {
             await peekIfNeeded()
         }
+    }
+
+    /// What gets rid of it comes last.
+    private var holdItems: [HoldMenuItem] {
+        let actions = menu
+        func item(_ action: ResolvedSwipeAction) -> HoldMenuItem {
+            HoldMenuItem(action.title, action.symbol, isDestructive: action.isDestructive, action: action.perform)
+        }
+        return actions.filter { !$0.isDestructive }.map(item)
+            + extraMenuItems.map { HoldMenuItem($0.title, $0.symbol, action: $0.perform) }
+            + actions.filter(\.isDestructive).map(item)
     }
 
     /// Every applicable action, for the menu and VoiceOver.
@@ -586,7 +585,7 @@ struct TodaySwipeCard<Content: View>: View {
     private var drag: some Gesture {
         DragGesture(minimumDistance: SwipeThresholds.minimumDistance)
             .onChanged { value in
-                guard !isCommitting else { return }
+                guard !isCommitting, !HoldMenu.isOpen else { return }
                 if axisIsHorizontal == nil {
                     axisIsHorizontal =
                         abs(value.translation.width) > abs(value.translation.height) * 1.4
@@ -795,17 +794,13 @@ struct AutomaticSwipeRow<Content: View>: View {
         }
         .contentShape(Rectangle())
         .gesture(drag)
-        .onTapGesture { onTap?() }
-        .contextMenu {
-            if let tapTitle, let onTap {
-                Button(tapTitle) { onTap() }
-            }
-            if let right {
-                Button(right.title, systemImage: right.symbol) { right.perform() }
-            }
-            if let left {
-                Button(left.title, systemImage: left.symbol) { left.perform() }
-            }
+        .onTapGesture { if !HoldMenu.isOpen { onTap?() } }
+        .holdMenu(spokenLabel, radius: Radius.tile, speaks: false) {
+            var items: [HoldMenuItem] = []
+            if let tapTitle, let onTap { items.append(HoldMenuItem(tapTitle, "hand.tap", action: onTap)) }
+            if let right { items.append(HoldMenuItem(right.title, right.symbol, action: right.perform)) }
+            if let left { items.append(HoldMenuItem(left.title, left.symbol, action: left.perform)) }
+            return items
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
@@ -829,6 +824,7 @@ struct AutomaticSwipeRow<Content: View>: View {
     private var drag: some Gesture {
         DragGesture(minimumDistance: Tuning.swipeMinimumDistance)
             .onChanged { value in
+                guard !HoldMenu.isOpen else { return }
                 if axisIsHorizontal == nil {
                     axisIsHorizontal =
                         abs(value.translation.width) > abs(value.translation.height) * 1.4

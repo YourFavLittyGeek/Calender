@@ -173,7 +173,7 @@ struct AreasRoom: View {
             id: category.id.uuidString, categoryID: category.id,
             name: category.name, iconName: category.iconName,
             colorHex: category.colorHex,
-            openCount: areaOpenCount(category.id), isNew: false
+            openCount: areaOpenCount(category.id), isNew: false, category: category
         )
     }
 
@@ -207,6 +207,8 @@ private struct WheelPage: Identifiable, Equatable {
     let colorHex: String?
     let openCount: Int
     let isNew: Bool
+    /// Nil for All and New.
+    var category: Domain.Category?
 }
 
 /// The areas as pages that turn past the front. Equal linear pitch (88pt)
@@ -247,9 +249,16 @@ private struct AreaWheel: View {
             }
             .accessibilityAction { openLanded() }
             .accessibilityAction(named: "Open") { openLanded() }
-            .accessibilityAction(named: "Manage Areas") { showsManageAreas = true }
-            .accessibilityAction(named: "New Area") { showsNewArea = true }
+            // One menu for the wheel, about the area in front: a menu in each
+            // card would make the wheel heavier to turn.
+            .areaMenu(pages[clamped(landed)].category, radius: Look.isGlow ? 30 : 18, spot: Self.frontSpot, extra: [
+                HoldMenuItem("New Area…", "plus.square.on.square") { showsNewArea = true },
+                HoldMenuItem("Manage Areas", "slider.horizontal.3") { showsManageAreas = true }
+            ])
     }
+
+    /// Where the front card stands in the wheel.
+    private static let frontSpot = HoldMenuSpot(width: Tuning.wheelCardWidth, height: Tuning.wheelCardHeight, y: -10)
 
     // In parts, because the compiler gives up on one long expression.
     private var turning: some View {
@@ -359,11 +368,8 @@ private struct AreaWheel: View {
         return WheelCard(page: page, isFront: index == front)
             .contentShape(RoundedRectangle(cornerRadius: Look.isGlow ? 30 : 18, style: .continuous))
             .onTapGesture {
+                guard !HoldMenu.isOpen else { return }
                 if index == front { open(page) } else { landed = index }
-            }
-            .contextMenu {
-                Button("Manage Areas", systemImage: "slider.horizontal.3") { showsManageAreas = true }
-                Button("New Area", systemImage: "plus") { showsNewArea = true }
             }
             .visualEffect { content, geometry in
                 let middle: CGFloat = geometry.frame(in: .scrollView(axis: .horizontal)).midX
@@ -592,7 +598,7 @@ private struct RecentProjects: View {
 
     private func tile(_ project: Project) -> some View {
         Button {
-            openedRoute = .project(project.id)
+            if !HoldMenu.isOpen { openedRoute = .project(project.id) }
         } label: {
             HStack(alignment: .top, spacing: 8) {
                 Text(project.title)
@@ -614,6 +620,7 @@ private struct RecentProjects: View {
         .accessibilityLabel(
             "\(project.title), \(Int((model.progress(of: project) * 100).rounded())) percent"
         )
+        .projectMenu(project)
     }
 }
 
@@ -625,7 +632,7 @@ enum AreasRoute: Hashable {
 }
 
 /// The small ring on recent tiles and list rows: 34pt, the
-/// project's area colour, % centred and nothing else.
+/// project's own colour, % centred and nothing else.
 struct CompactProjectRing: View {
     @Environment(AppModel.self) private var model
     let project: Project
@@ -634,10 +641,7 @@ struct CompactProjectRing: View {
         let progress = model.progress(of: project)
         ProgressRing(
             progress: progress,
-            color: Color.fill(
-                hex: model.category(project.categoryID)?.colorHex
-                    ?? project.colorHex
-            ),
+            color: Color.fill(hex: project.colorHex),
             size: 34, lineWidth: 2.8,
             label: "\(Int((progress * 100).rounded()))%",
             labelSize: 9.5
@@ -771,6 +775,21 @@ struct AreaProjectsScreen: View {
         .accessibilityIdentifier("area-projects")
     }
 
+    private func edit(_ routine: Routine) {
+        if !HoldMenu.isOpen { editingRoutine = routine }
+    }
+
+    private func menu(for routine: Routine) -> [HoldMenuItem] {
+        [
+            HoldMenuItem("Edit Routine…", "pencil") { editingRoutine = routine },
+            HoldMenuItem("New Routine…", "plus") { showsNewRoutine = true },
+            HoldMenuItem("Delete", "trash", isDestructive: true, kind: .page(
+                note: "The whole routine goes to Trash, with all its days.",
+                [HoldMenuItem("Delete to Trash", "trash", isDestructive: true) { Task { await model.trashRoutine(routine) } }]
+            ))
+        ]
+    }
+
     // MARK: In the Glow design
 
     @ViewBuilder
@@ -791,7 +810,8 @@ struct AreaProjectsScreen: View {
                 GlowQuietRow(text: "No routines" + (category.map { " in \($0.name)" } ?? " yet"))
             }
             ForEach(routines) { routine in
-                RoutineCardView(routine: routine) { editingRoutine = routine }
+                RoutineCardView(routine: routine) { edit(routine) }
+                    .holdMenu(routine.title, radius: 20, bleed: 12) { menu(for: routine) }
             }
             GlowLinkRow(title: "New routine") { showsNewRoutine = true }
                 .accessibilityIdentifier("new-routine")
@@ -875,13 +895,14 @@ struct AreaProjectsScreen: View {
             }
             ForEach(projects) { project in
                 Button {
-                    openedProjectID = project.id
+                    if !HoldMenu.isOpen { openedProjectID = project.id }
                 } label: {
                     projectRow(project)
                 }
                 .buttonStyle(.plain)
                 .cardSurface(radius: Radius.card)
                 .accessibilityLabel(rowAccessibilityLabel(project))
+                .projectMenu(project)
             }
             Button {
                 showsNewProject = true
@@ -925,10 +946,7 @@ struct AreaProjectsScreen: View {
         return HStack(spacing: 12) {
             Circle()
                 .fill(
-                    Color.fill(
-                        hex: model.category(project.categoryID)?.colorHex
-                            ?? project.colorHex
-                    )
+                    Color.fill(hex: project.colorHex)
                 )
                 .frame(width: 9, height: 9)
             VStack(alignment: .leading, spacing: 2) {
@@ -1011,17 +1029,8 @@ struct AreaProjectsScreen: View {
                     .foregroundStyle(Color.secondaryText)
             }
             ForEach(routines) { routine in
-                RoutineCardView(routine: routine) {
-                    editingRoutine = routine
-                }
-                .contextMenu {
-                    Button("Edit Routine", systemImage: "repeat") {
-                        editingRoutine = routine
-                    }
-                    Button("New Routine", systemImage: "plus") {
-                        showsNewRoutine = true
-                    }
-                }
+                RoutineCardView(routine: routine) { edit(routine) }
+                    .holdMenu(routine.title) { menu(for: routine) }
             }
         }
     }
@@ -1889,7 +1898,7 @@ struct ColorChoiceRow: View {
     /// Colors offered for a new project or area. The stored value is the
     /// hex; text in that color gets its contrast partner from the design
     /// system.
-    private var choices: [(name: String, hex: String)] {
+    static var choices: [(name: String, hex: String)] {
         [
             ("Blue", "#2563EB"), ("Violet", "#7C3AED"), ("Green", "#10B981"),
             ("Teal", "#0891B2"), ("Amber", "#D97706"), ("Orange", "#EA580C"),
@@ -1899,7 +1908,7 @@ struct ColorChoiceRow: View {
 
     var body: some View {
         HStack(spacing: Look.isGlow ? 0 : 10) {
-            ForEach(choices, id: \.hex) { choice in
+            ForEach(Self.choices, id: \.hex) { choice in
                 Button {
                     selectedHex = choice.hex
                 } label: {

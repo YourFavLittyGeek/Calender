@@ -1245,6 +1245,7 @@ struct HistorySheet: View {
         case "workBlockMoved": ("Moved", "calendar", .blue)
         case "workBlockEdited": ("Edited", "calendar", .blue)
         case "workBlockAdded": ("Work block added", "calendar", .blue)
+        case "projectMoved": ("Moved to another area", "tag", .indigo)
         case "categoryChanged", "projectChanged": ("Changed", "pencil", .indigo)
         case "categoryReordered": ("Areas reordered", "arrow.up.arrow.down", .secondaryText)
         case "workingHoursChanged": ("Working hours changed", "clock", .secondaryText)

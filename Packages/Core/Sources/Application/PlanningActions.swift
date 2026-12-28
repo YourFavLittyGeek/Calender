@@ -229,6 +229,26 @@ public struct PlanningActions: Sendable {
         try await place(ids, project: projectID, parent: nil, now)
     }
 
+    /// Files a project under another area, or none. Its tasks that were in the old area go along; one that was given an
+    /// area of its own keeps it.
+    @discardableResult
+    public func move(project id: UUID, toCategory categoryID: UUID?, at now: Moment) async throws -> HistoryEntry {
+        var project = try await get(Project.self, id)
+        let old = project.value.categoryID
+        project.value.categoryID = categoryID
+        var edits = [try touched(project, now)]
+        if let old, old != categoryID {
+            for place in [Place.current, .archive] {
+                let filter = TaskFilter(place: place, category: .to(old), project: .to(id))
+                for var task in try await store.all(TaskItem.self, .tasks(filter)) {
+                    task.value.categoryID = categoryID
+                    edits.append(try touched(task, now))
+                }
+            }
+        }
+        return try await apply("projectMoved", edits, now)
+    }
+
     /// Makes tasks subtasks of `parentID`. They, their subtasks and their work blocks take on its project.
     @discardableResult
     public func move(_ ids: Set<UUID>, under parentID: UUID, at now: Moment) async throws -> HistoryEntry {
