@@ -5,6 +5,12 @@
      the target's build settings. -->
 <plist version="1.0">
 <dict>
+	<!-- The Glow design's typeface, from App/Shared/Fonts. -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>Outfit-Regular.ttf</string>
+		<string>Outfit-Medium.ttf</string>
+	</array>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

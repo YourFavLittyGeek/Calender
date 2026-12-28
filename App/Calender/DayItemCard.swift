@@ -14,7 +14,7 @@ struct DayItemCard: View {
         case .timedTask(let row, let block):
             TaskCardView(row: row, block: block, listedOn: day, compact: true, swipeEnabled: true)
         case .occurrence(let occurrence):
-            OccurrenceCardView(occurrence: occurrence, listedOn: day, compact: true)
+            OccurrenceCardView(occurrence: occurrence, swipeEnabled: true, listedOn: day, compact: true)
         case .block(let block):
             EventBlockCard(block: block)
         case .event(let event):

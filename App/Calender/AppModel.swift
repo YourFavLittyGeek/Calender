@@ -744,10 +744,7 @@ final class AppModel {
                         return nil
                     }.first ?? 30 * 60
                     let interval = DateInterval(start: start, duration: duration)
-                    let found = (try? PlanningCoordinator().evaluateConflicts(
-                        for: interval, events: events, workBlocks: workBlocks
-                    )) ?? []
-                    if let first = found.first {
+                    if let first = assistantAgenda.overlaps(interval, besides: nil).first {
                         warnings.append("That overlaps “\(first.title)”.")
                     }
                 }
@@ -899,19 +896,24 @@ final class AppModel {
             .sorted { $0.startDate < $1.startDate }
     }
 
-    /// Swipe-right on an event: the whole span moves to the day
-    /// after today, wherever it was, keeping its times (and its
-    /// all-day shape). Undoable, like a task reschedule.
-    func moveEventToTomorrow(_ block: ScheduledWorkBlock) async {
+    /// The whole event moves to `day`, keeping its times (and its all-day
+    /// shape). Undoable, like a task reschedule.
+    func moveEvent(_ block: ScheduledWorkBlock, to day: LocalDay) async {
         guard let store else { return }
+        let note = conflict(day: day, time: block, deadline: nil)
         await reportingProblems {
-            let entry = try await PlanningActions(store).moveBlock(
-                block.id, to: todayDay.adding(days: 1), at: now
-            )
-            offerUndo(
-                entry,
-                message: "\u{201C}\(block.title)\u{201D} moved to tomorrow"
-            )
+            let entry = try await PlanningActions(store).moveBlock(block.id, to: day, at: now)
+            offerUndo(entry, message: "“\(block.title)” moved to \(day.shortText)" + (note.map { ". \($0)" } ?? ""))
+        }
+    }
+
+    /// Saves an event that was edited. Returns false with `problem` set when nothing was saved.
+    func updateEvent(_ block: ScheduledWorkBlock, title: String, projectID: UUID?, start: Date, end: Date) async -> Bool {
+        guard let store else { return false }
+        return await reportingProblems {
+            try await PlanningActions(store).edit(ScheduledWorkBlock.self, [block.id], action: "workBlockEdited", at: now) {
+                ($0.title, $0.projectID, $0.startDate, $0.endDate) = (title, projectID, start, end)
+            }
         }
     }
 
@@ -1286,28 +1288,47 @@ final class AppModel {
         }
     }
 
-    /// Moves a task's planned day. The deadline is left alone: rescheduling
-    /// when you will do something is not moving when it is due.
-    /// A task with a booked time moves with that time: `block` if the
-    /// card shows one, else its next one. Changing only the planned day
-    /// would leave the time behind on the old day.
+    /// The booked time that stands for a task; see `PlanningActions.booking`.
+    func booking(of row: TaskRow) -> ScheduledWorkBlock? {
+        row.nextBlock ?? PlanningActions.booking(of: row.task, among: workBlocks.filter { $0.taskID == row.id }, at: now)
+    }
+
+    /// Moves a task to another day, with its booked time: `block` if the card
+    /// shows one, else the one that stands for it. The deadline is left alone:
+    /// rescheduling when you will do something is not moving when it is due.
     func reschedule(_ row: TaskRow, to day: LocalDay, block: ScheduledWorkBlock? = nil) async {
         guard let store else { return }
-        let booked = block ?? row.nextBlock.flatMap { next in
-            let planned = row.task.plannedDay
-            let isItsDay = planned == nil || planned == LocalDay(containing: next.startDate, in: .current)
-            return isItsDay ? next : nil
-        }
+        let booked = block ?? booking(of: row)
+        let note = conflict(day: day, time: booked, deadline: row.task.deadline)
         await reportingProblems {
-            let entry = if let booked {
-                try await PlanningActions(store).moveBlock(booked.id, to: day, at: now)
-            } else {
-                try await PlanningActions(store).edit(
-                    TaskItem.self, [row.id], action: "taskRescheduled", at: now
-                ) { $0.plannedDay = day }
-            }
-            offerUndo(entry, message: "“\(row.task.title)” planned for \(day.shortText)")
+            let entry = try await PlanningActions(store).place(row.id, .day(day), booking: booked?.id, at: now)
+            offerUndo(entry, message: "“\(row.task.title)” planned for \(day.shortText)" + (note.map { ". \($0)" } ?? ""))
         }
+    }
+
+    // MARK: Conflicts
+
+    /// What is wrong with doing something then, in one sentence: it would be
+    /// after its deadline, or at the time of something else. Nil if nothing is.
+    func conflict(start: Date?, day: LocalDay, length: TimeInterval, deadline: Deadline?, besides id: UUID?) -> String? {
+        if let deadline {
+            let isLate = switch deadline.due {
+            case .day(let due): day > due
+            case .moment(let due): start.map { $0 >= due } ?? (day > deadline.day)
+            }
+            if isLate { return "That is after its deadline, \(deadline.text)." }
+        }
+        guard AppSettings.conflictWarnings, let start else { return nil }
+        let interval = DateInterval(start: start, duration: max(60, length))
+        return assistantAgenda.overlaps(interval, besides: id?.uuidString).first.map {
+            "That overlaps “\($0.title)”, \($0.interval.start.rangeText(to: $0.interval.end))."
+        }
+    }
+
+    /// The same for a booked time that goes to another day.
+    private func conflict(day: LocalDay, time block: ScheduledWorkBlock?, deadline: Deadline?) -> String? {
+        let start = block.flatMap { $0.isAllDaySpan ? nil : LocalDateTime($0.startDate, in: .current).on(day).date(in: .current) }
+        return conflict(start: start, day: day, length: block?.duration ?? 0, deadline: deadline, besides: block?.id)
     }
 
     /// Archives a completed task. The core refuses open tasks (and open
@@ -1401,6 +1422,10 @@ final class AppModel {
         /// Canonical or as typed (`+errands`); normalized on save, and a
         /// tag that cannot be one refuses the whole save.
         var tags: [String] = []
+        /// Nil leaves the task where it is. Else it decides `plannedDay` too.
+        var placement: TaskPlacement?
+        /// The booked time that `placement` changes.
+        var bookingID: UUID?
     }
 
     /// Saves the editor. Returns a readable problem, or nil. The
@@ -1425,13 +1450,15 @@ final class AppModel {
         }
         do {
             let actions = PlanningActions(store)
-            try await actions.edit(
-                TaskItem.self, [task.id], action: "taskEdited", at: now
+            // The day and the booked time change together, so that every
+            // screen shows the same.
+            try await actions.place(
+                task.id, edits.placement, booking: edits.bookingID, action: "taskEdited", at: now
             ) { item in
                 item.title = title
                 item.notes = edits.notes
                 item.categoryID = edits.categoryID
-                item.plannedDay = edits.plannedDay
+                if edits.placement == nil { item.plannedDay = edits.plannedDay }
                 item.deadline = edits.deadline
                 item.estimatedDuration = edits.estimatedDuration
                 item.priority = edits.priority
@@ -1963,10 +1990,8 @@ final class AppModel {
     }
 
     /// Books a suggested slot the user tapped. Nothing is scheduled without
-    /// that tap, and the time must still be free when it is booked. This
-    /// creates exactly the work block `PlanningCoordinator.accept` would
-    /// (source `.suggestedApproved`); the coordinator's slot type itself
-    /// cannot be named from the app target.
+    /// that tap, and the time must still be free when it is booked. A
+    /// planned day moves along with it.
     func acceptSuggestion(_ interval: DateInterval, for task: TaskItem) async {
         guard let store else { return }
         await reportingProblems {
@@ -1977,21 +2002,8 @@ final class AppModel {
                 problem = "That time is no longer free. Nothing was scheduled."
                 return
             }
-            let block = try ScheduledWorkBlock(
-                taskID: task.id, projectID: task.projectID, title: task.title,
-                startDate: interval.start, endDate: interval.end,
-                source: .suggestedApproved, createdAt: now.date, updatedAt: now.date
-            )
-            try await PlanningActions(store).create(block, at: now)
+            try await PlanningActions(store).place(task.id, .time(interval.start, length: interval.duration), at: now)
         }
-    }
-
-    /// Titles a proposed time would collide with, for the week timeline.
-    func conflictTitles(for interval: DateInterval) -> [String] {
-        let found = (try? PlanningCoordinator().evaluateConflicts(
-            for: interval, events: events, workBlocks: workBlocks
-        )) ?? []
-        return found.map(\.title)
     }
 
     /// The working window of a day, if working hours are set for it.

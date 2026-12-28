@@ -86,6 +86,10 @@ struct WatchFocus: Codable, Equatable, Sendable {
     var nextTaskID: String?
     var nextTaskTitle: String?
     var startMinutes: Int
+    /// For the ring and the plus button. Optional, so snapshots
+    /// stored before they existed still decode.
+    var plannedDuration: TimeInterval?
+    var extendMinutes: Int?
 }
 
 /// Everything the watch draws, as values.
@@ -102,6 +106,8 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
     var items: [WatchItem]
     var areas: [WatchArea]
     var focus: WatchFocus
+    /// Settings → Design on the phone is Glow.
+    var isGlow: Bool?
 
     var openCount: Int { max(0, totalCount - doneCount) }
     var doneFraction: Double {
@@ -162,6 +168,7 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
 struct WatchCommand: Codable, Equatable, Sendable, Identifiable {
     enum Kind: String, Codable, Sendable {
         case complete, tomorrow, focus, focusToggle, capture
+        case focusExtend, focusFinish
     }
 
     var id: String

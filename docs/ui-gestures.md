@@ -4,53 +4,52 @@ Status key: **Implemented** is in the app now (uncompiled — first build is
 macOS CI, and gesture feel needs a device). **Recommended** is advice for
 later work, not built.
 
-## Swipe actions in Today
+## Swipe actions
 
-**Implemented.** Task and occurrence cards in Today have exactly four
-swipe actions: a short and a long swipe in each direction, each running
-automatically on release. There are no revealed button rows — a short
-swipe does one thing, a longer swipe does another, and letting go early
-does nothing. All four slots are configurable in Settings → Swipe
-Actions (one picker per slot, plus reset to defaults):
+**Implemented.** A card has four swipes: a short and a long one in each
+direction, each running on release. What they do is worked out from the
+thing on the card, not from the screen it is on. The rules are in
+`SwipePlan` (Packages/Core, with tests).
 
-| Direction | Short swipe | Long swipe |
-|---|---|---|
-| Swipe left (right to left) | **Complete / Reopen** | **Focus** |
-| Swipe right (left to right) | **Tomorrow** | **Delete (Trash)** |
+**Left gets it done. Right says when.** The short swipe is what is wanted
+most often, the long one goes further. Where nothing sensible is left for
+the long swipe, it does the same as the short one.
 
-The catalog for any slot is Complete/Reopen, Reschedule to Tomorrow,
-Reschedule… (date picker), Focus, Skip Occurrence, Archive, Delete
-(Trash) and None. Settings warns when Delete sits on a *short* slot:
-short is too easy to trigger by accident, including while paging
-between rooms. On the default layout Delete is long-only, with Trash +
-Undo behind it.
+| On the card | Left short | Left long | Right short | Right long |
+|---|---|---|---|---|
+| Task without a day, project or area | Complete | Focus | Today | Choose project |
+| Task in a project or area, or with a deadline, without a day | Complete | Focus | Today | Choose day |
+| Task planned for today, with or without a time | Complete | Focus | Tomorrow | Choose day |
+| Task from an earlier or for a later day | Complete | Focus | Today (tomorrow if its time has passed today) | Choose day |
+| Task that waits for another | Complete | Complete | as above | as above |
+| Finished task | Reopen | Reopen | Archive | Delete |
+| Repeating task, as a task | Focus (Edit if it waits) | the same | Edit | Edit |
+| One day of a repeating task | Complete | Focus | Next day | Skip |
+| One day of a routine | Complete | Complete | Next day | Skip |
+| Finished day of one | Reopen | Reopen | – | – |
+| Paused one | – | – | – | – |
+| Event of this app | Edit | Delete | Next day | Choose day |
+| Event of another calendar | – | – | – | – |
 
-Everything else a card can do lives in its long-press menu and
-VoiceOver custom actions, which always carry every applicable action —
-that is where Archive and Reschedule… live by default. Nothing is
-swipe-only, and the common actions keep visible buttons (checkbox,
-focus timer, repetition options).
+"Next day" is the day after its own, or tomorrow if that has passed. A move
+takes the booked time along and says so when it lands after the deadline or on
+something else. Delete goes to Trash; both offer Undo.
 
-An action that does not apply to a card is inert on that card: its tier
-shows muted behind the card and releasing does nothing, but dragging
-further still reaches the other tier. Archive only applies to completed
-tasks (the core refuses open ones), reschedule/focus only while open,
-Skip only on occurrences, and a repeating task reschedules by
-occurrence rather than planned day. Deleting an occurrence is labelled
-**Skip Occurrence** — a swipe never deletes a series. Events and work
-blocks do not swipe at all; their cards do not move. Rescheduling a
-task sets its planned day and leaves its deadline alone; rescheduling
-an occurrence moves only that occurrence, keeping its time.
+Settings → Swipe Actions sets each of the four to "What fits" (the table) or to
+one fixed action. Where a fixed action does not apply to a card, the table
+counts. Everything a card can do is also in its long-press menu and in the
+VoiceOver actions; an open task is deleted there.
 
-### Short vs long swipe semantics
+## One place for the day and the time
 
-- **Short swipe = the frequent thing, done at once.** Complete and
-  Tomorrow are safe, reversible and unambiguous, so they commit on
-  release with no second tap.
-- **Long swipe = the deliberate thing.** Focus (a mode change) and
-  Delete (destructive) need the extra travel. The card shows which
-  action will run the whole way — colour and icon behind it, swapping
-  at the long threshold — so a long swipe is never a surprise.
+A task's day (`plannedDay`) and its booked time (a work block) are stored
+apart. `PlanningActions.place` changes both as one step in the history, and
+swipes, the reschedule sheet, the editor, suggested times and Ask all use it. Before, the
+editor changed only the day, and Today and the Calendar went on showing the
+booked time where it was.
+
+### How a swipe is measured
+
 - Thresholds are custom constants in one place (`SwipeThresholds` /
   `SwipeMotion` in `SwipeActions.swift`), tuned together on a device:
   engage after 12pt of clearly horizontal travel, short at 72pt, long

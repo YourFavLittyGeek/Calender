@@ -26,7 +26,7 @@
 		566562E01DE4EFCB80438CE0 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (3AF2C815ECA61760D0A5EC39, BCF4914564DBBEF935B0D18C, D2164027A5C9848430A8DFE1, 410537DEA93A93BDA772976A, D8A850A301E76913E6A4971B);
+			files = (3AF2C815ECA61760D0A5EC39, BCF4914564DBBEF935B0D18C, D2164027A5C9848430A8DFE1, 410537DEA93A93BDA772976A, D8A850A301E76913E6A4971B, 06A2C03DF2EFCAA92DFC3DA0);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B3FAEE2BDB50EB68925373B8 = {
@@ -38,7 +38,7 @@
 		CF4A6A70AEEDBC0B171A912A = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (FC739DE67ED34B72A76CFA62, 805142BF39433A5D9CA5108E, 665070383E3DBEA4A99E0202, 42FDDC417C22AC2CE793AF0F, F57FCF9E7C1EAD4530990F4D);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		18DA344302D0A476D04D2169 = {
@@ -289,7 +289,7 @@
 		3C32BF0E47ABEB831CA4C00E /* Exceptions for "CalenderNotificationContent" folder in "CalenderNotificationContent" target */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 4F3D2AC46B9B0BBBB388D0EF; };
 		82D5C3387CDCFACA1F38E34E /* CalenderWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A066DF0947FAA7211F42CDC3, ); path = CalenderWidgets; sourceTree = "<group>"; };
 		425FD485D8EB4AE0BC692FED /* CalenderNotificationContent */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (3C32BF0E47ABEB831CA4C00E, ); path = CalenderNotificationContent; sourceTree = "<group>"; };
-		42DBCADE8DE260556A116F42 /* Shared */ = {isa = PBXGroup; children = (569BC978187D47B619F00941, B649E99B7698182EE46970ED, 3D716F494B06F5F23FBFF919, C7B5D640624CE0EA0A771AF4, 68441247CD29DDEE1CA28FBD, ); path = Shared; sourceTree = "<group>"; };
+		42DBCADE8DE260556A116F42 /* Shared */ = {isa = PBXGroup; children = (569BC978187D47B619F00941, B649E99B7698182EE46970ED, 3D716F494B06F5F23FBFF919, C7B5D640624CE0EA0A771AF4, 68441247CD29DDEE1CA28FBD, CAC83CCDCF654782C6AD4D3B, 90C9757755E5F58017D024F5, CEF8E08FA8892375D9931682, 454EFC286A84C6A7F462F44F, 80CD7BCB18DC7619870709FD, 471E9598CE6BFEDE1CFD56DA, ); path = Shared; sourceTree = "<group>"; };
 		71851B3C321CABCD42382546 /* Entitlements */ = {isa = PBXGroup; children = (36CF5C5534CE5D09EB75BA72, 44F0496FF23CECE9AEF9DDD7, 4D67BE6EE200B2D882769FE0, 57B5077A1890682E6F3D5068, E950C3C5086FFC296FEA6309, 746B38008F44EB1B0086FD4E, ); path = Entitlements; sourceTree = "<group>"; };
 		1D57794EE16C737D0446430A /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
@@ -303,7 +303,7 @@
 		A12AABFC62ECE7F1C8DDF788 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (81006A282504C7FC09D7134D, A22C1ED0C926CB325F0331F6, 40A3F9C5518EDF85FB10E4A7, 001699D9D77113F0BE5D2D72);
+			files = (81006A282504C7FC09D7134D, A22C1ED0C926CB325F0331F6, 40A3F9C5518EDF85FB10E4A7, 001699D9D77113F0BE5D2D72, 4DADA23D1B2862255CD1DB9F);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DC0F54607F7E406AEB58B692 = {
@@ -315,7 +315,7 @@
 		578B130976D7FCF0728519CB = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (FE70682445D1454183F6A0F6, F20B70B83B7283741AB7FBD7, 7917853997F02B14A086373E);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		080E1430E066DF1131D3F8D3 = {
@@ -610,11 +610,35 @@
 		5EE153F4AF162A003933204B /* CalenderWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CalenderWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BE3DD1D3BD1537AA01097464 /* CalenderWatchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CalenderWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C7B5D640624CE0EA0A771AF4 /* WatchShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchShared.swift; sourceTree = "<group>"; };
+		CAC83CCDCF654782C6AD4D3B /* GlowShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "GlowShared.swift"; path = "GlowShared.swift"; sourceTree = "<group>"; };
+		06A2C03DF2EFCAA92DFC3DA0 /* GlowShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAC83CCDCF654782C6AD4D3B; };
+		4DADA23D1B2862255CD1DB9F /* GlowShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAC83CCDCF654782C6AD4D3B; };
+		4A7CCF0EE7EC724971F931A1 /* GlowShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAC83CCDCF654782C6AD4D3B; };
+		9B659C07EDED52A51CD443DC /* GlowShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAC83CCDCF654782C6AD4D3B; };
+		90C9757755E5F58017D024F5 /* Outfit-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Outfit-ExtraLight.ttf"; path = "Fonts/Outfit-ExtraLight.ttf"; sourceTree = "<group>"; };
+		CEF8E08FA8892375D9931682 /* Outfit-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Outfit-Light.ttf"; path = "Fonts/Outfit-Light.ttf"; sourceTree = "<group>"; };
+		454EFC286A84C6A7F462F44F /* Outfit-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Outfit-Regular.ttf"; path = "Fonts/Outfit-Regular.ttf"; sourceTree = "<group>"; };
+		80CD7BCB18DC7619870709FD /* Outfit-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Outfit-Medium.ttf"; path = "Fonts/Outfit-Medium.ttf"; sourceTree = "<group>"; };
+		471E9598CE6BFEDE1CFD56DA /* Outfit-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Outfit-SemiBold.ttf"; path = "Fonts/Outfit-SemiBold.ttf"; sourceTree = "<group>"; };
+		FC739DE67ED34B72A76CFA62 /* Outfit-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 90C9757755E5F58017D024F5; };
+		805142BF39433A5D9CA5108E /* Outfit-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CEF8E08FA8892375D9931682; };
+		665070383E3DBEA4A99E0202 /* Outfit-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 454EFC286A84C6A7F462F44F; };
+		42FDDC417C22AC2CE793AF0F /* Outfit-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 80CD7BCB18DC7619870709FD; };
+		F57FCF9E7C1EAD4530990F4D /* Outfit-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 471E9598CE6BFEDE1CFD56DA; };
+		FE70682445D1454183F6A0F6 /* Outfit-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 90C9757755E5F58017D024F5; };
+		F20B70B83B7283741AB7FBD7 /* Outfit-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 454EFC286A84C6A7F462F44F; };
+		7917853997F02B14A086373E /* Outfit-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 80CD7BCB18DC7619870709FD; };
+		11AC4E8DAC70F532BD5B4577 /* Outfit-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 90C9757755E5F58017D024F5; };
+		523A9737BB79D03DA7D74A9D /* Outfit-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 454EFC286A84C6A7F462F44F; };
+		52A552D37C2A3104F82FAEB2 /* Outfit-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 80CD7BCB18DC7619870709FD; };
+		3CAB690F8B53E36344BF05FC /* Outfit-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 454EFC286A84C6A7F462F44F; };
+		577720DFF6BE0BD971EE2EBF /* Outfit-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 80CD7BCB18DC7619870709FD; };
+		CDF6062263A7DB2577FD7726 /* Exceptions for "CalenderWatch" folder in "CalenderWatch" target */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 22665DE18FA99347A04B91B0; };
 		68441247CD29DDEE1CA28FBD /* DesignTokensShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokensShared.swift; sourceTree = "<group>"; };
 		E950C3C5086FFC296FEA6309 /* CalenderWatch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CalenderWatch.entitlements; sourceTree = "<group>"; };
 		746B38008F44EB1B0086FD4E /* CalenderWatchWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CalenderWatchWidgets.entitlements; sourceTree = "<group>"; };
 		D5BE9C2AB5602E2361A39BED /* Exceptions for "CalenderWatchWidgets" folder in "CalenderWatchWidgets" target */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 2A1E1BC4D6D499DA64E6D506; };
-		A4DCA4F243C4292D926E069A /* CalenderWatch */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CalenderWatch; sourceTree = "<group>"; };
+		A4DCA4F243C4292D926E069A /* CalenderWatch */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (CDF6062263A7DB2577FD7726, ); path = CalenderWatch; sourceTree = "<group>"; };
 		D98D15264D591DB75989A649 /* CalenderWatchWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (D5BE9C2AB5602E2361A39BED, ); path = CalenderWatchWidgets; sourceTree = "<group>"; };
 		7378B438B9AF8E474A456AF0 /* Embed Watch Content */ = {
 			isa = PBXCopyFilesBuildPhase;
@@ -637,7 +661,7 @@
 		439FBE1C9BED3DA5EBE3EE23 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (DEB82660C968B18B5C6A34BE, CD2EF033D8490D9BD2E59766);
+			files = (DEB82660C968B18B5C6A34BE, CD2EF033D8490D9BD2E59766, 4A7CCF0EE7EC724971F931A1);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		90E762358DAF619630F29CE2 = {
@@ -649,13 +673,13 @@
 		87DC1DE90E69FCC4F97AAD6B = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (11AC4E8DAC70F532BD5B4577, 523A9737BB79D03DA7D74A9D, 52A552D37C2A3104F82FAEB2);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DA458A037FF2D5A28796DDCA = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (0736E7B0FEEE60AE16230D65, 34533AD2FAC0566B20DAD40F);
+			files = (0736E7B0FEEE60AE16230D65, 34533AD2FAC0566B20DAD40F, 9B659C07EDED52A51CD443DC);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		9FF5CBE6115187CCE7110544 = {
@@ -667,7 +691,7 @@
 		0E62DE937DD7BFCE57AEB8B6 = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (3CAB690F8B53E36344BF05FC, 577720DFF6BE0BD971EE2EBF);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		22665DE18FA99347A04B91B0 /* CalenderWatch */ = {
@@ -705,6 +729,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CalenderWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Calender;
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.yourfavlittygeek.calender;
@@ -728,6 +753,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CalenderWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Calender;
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.yourfavlittygeek.calender;

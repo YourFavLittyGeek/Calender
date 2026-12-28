@@ -162,6 +162,12 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var monthName: String
     var year: Int
     var focus: WidgetFocus
+    /// Settings → Design is Glow. Optional, like the next one, so
+    /// snapshots written before it existed still decode.
+    var isGlow: Bool?
+    /// The last things finished today, newest first. Empty when
+    /// titles are hidden.
+    var doneTitles: [String]?
 
     var openCount: Int { max(0, totalCount - doneCount) }
     var doneFraction: Double {
@@ -192,6 +198,9 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         items.removeAll { $0.id == itemID }
         upcoming.removeAll { $0.id == itemID }
         if wasToday {
+            if let title = removed.title {
+                doneTitles = Array(([title] + (doneTitles ?? [])).prefix(3))
+            }
             doneCount += 1
             if removed.isOverdue { overdueCount = max(0, overdueCount - 1) }
         }

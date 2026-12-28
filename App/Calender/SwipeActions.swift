@@ -1,37 +1,44 @@
 import SwiftUI
+import Domain
+import Application
 
 // MARK: - Swipe action catalog
 //
-// Today cards have exactly four swipe actions: a short and a long swipe
-// in each direction, and each one runs automatically on release. There
-// are no revealed button rows — a short swipe does one thing, a longer
-// swipe does another, and letting go early does nothing. Defaults:
-//
-//   Swipe left  short = Complete / Reopen    long = Focus
-//   Swipe right short = Tomorrow             long = Delete (Trash)
+// A card has four swipes: a short and a long one in each direction, and each
+// runs automatically on release. There are no revealed button rows, and
+// letting go early does nothing. What they do is worked out from the thing on
+// the card, not from the screen: `SwipePlan` in Packages/Core has the rules
+// and their tests, docs/ui-gestures.md the table. Left gets it done, right
+// says when. In Settings a swipe can be given one fixed action instead; where
+// that does not apply to a card, the card's own one runs.
 //
 // Native list swipe actions cannot express this (a short swipe there only
 // reveals buttons; the one automatic action is the full swipe), so the
 // drag is custom: the card follows the finger, the action it would run
 // shows behind it, and crossing into the long tier swaps that action.
-// Everything else a card can do — Archive, Reschedule…, Skip — lives in
-// the long-press menu and VoiceOver actions, which keep every applicable
-// action; any of them can also be put on a swipe slot in Settings.
+// Everything a card can do is also in the long-press menu and in the
+// VoiceOver actions.
 //
 // Direction naming follows the finger, not the edge, because that is how
 // the user described it: "right to left" is a leftward swipe, "left to
 // right" is rightward.
 
 /// Everything a swipe slot (or the long-press menu) can do to a Today
-/// card. A slot whose action does not apply to a card is inert on that
-/// card: it shows muted and releasing does nothing.
+/// card.
 enum SwipeActionKind: String, CaseIterable, Identifiable {
+    /// Only in Settings: what fits the card.
+    case automatic
     case complete
+    /// Today, tomorrow or the next day, whichever the plan of the card says.
+    case moveDay
     case rescheduleTomorrow
     case reschedulePicker
     case focus
     case skipOccurrence
     case archive
+    /// Choose the project.
+    case file
+    case edit
     case delete
     case none
 
@@ -40,6 +47,10 @@ enum SwipeActionKind: String, CaseIterable, Identifiable {
     /// Full name, for Settings and menus.
     var title: String {
         switch self {
+        case .automatic: "What fits"
+        case .moveDay: "Today / Next Day"
+        case .file: "Choose Project…"
+        case .edit: "Edit…"
         case .complete: "Complete / Reopen"
         case .rescheduleTomorrow: "Reschedule to Tomorrow"
         case .reschedulePicker: "Reschedule…"
@@ -54,6 +65,10 @@ enum SwipeActionKind: String, CaseIterable, Identifiable {
     /// Short name shown behind the card while swiping.
     var shortTitle: String {
         switch self {
+        case .automatic: "What fits"
+        case .moveDay: "Move"
+        case .file: "Project"
+        case .edit: "Edit"
         case .complete: "Complete"
         case .rescheduleTomorrow: "Tomorrow"
         case .reschedulePicker: "Reschedule"
@@ -72,6 +87,10 @@ enum SwipeActionKind: String, CaseIterable, Identifiable {
     /// This mapping is the one place to swap an icon.
     var symbol: String {
         switch self {
+        case .automatic: "sparkles"
+        case .moveDay: "sun.max"
+        case .file: "folder"
+        case .edit: "pencil"
         case .complete: "checkmark.circle"
         case .rescheduleTomorrow: "sunrise"
         case .reschedulePicker: "calendar"
@@ -102,6 +121,10 @@ enum SwipeActionKind: String, CaseIterable, Identifiable {
     /// mid-swipe; delete uses the destructive red.
     var tint: Color {
         switch self {
+        case .automatic: Color.secondaryText
+        case .moveDay: Color.actionTomorrow
+        case .file: Color.actionReschedule
+        case .edit: Color.actionReschedule
         case .complete: Color.actionComplete
         case .rescheduleTomorrow: Color.actionTomorrow
         case .reschedulePicker: Color.actionReschedule
@@ -120,17 +143,55 @@ enum SwipeActionKind: String, CaseIterable, Identifiable {
     /// the reschedule picker open something over Today; the card stays.
     var removesCard: Bool {
         switch self {
-        case .complete, .rescheduleTomorrow, .skipOccurrence, .archive, .delete: true
-        case .reschedulePicker, .focus, .none: false
+        case .complete, .moveDay, .rescheduleTomorrow, .skipOccurrence, .archive, .delete: true
+        case .automatic, .reschedulePicker, .focus, .file, .edit, .none: false
         }
+    }
+}
+
+extension SwipeActionKind {
+    init(_ action: SwipePlan.Action) {
+        self = switch action {
+        case .complete, .reopen: .complete
+        case .focus: .focus
+        case .archive: .archive
+        case .delete: .delete
+        case .skip: .skipOccurrence
+        case .edit: .edit
+        case .move: .moveDay
+        case .chooseDay: .reschedulePicker
+        case .file: .file
+        }
+    }
+}
+
+extension SwipePlan {
+    /// The day that the short swipe to the right moves to.
+    var day: LocalDay? {
+        if case .move(let day) = rightShort { day } else { nil }
+    }
+}
+
+/// What moving to a day is called and looks like.
+struct SwipeDayWords {
+    let name: String
+    let symbol: String
+    /// Moving to tomorrow is one action, however it was asked for.
+    let dedupeKey: String
+
+    init(_ day: LocalDay, today: LocalDay) {
+        let isTomorrow = day == today.adding(days: 1)
+        name = day == today ? "Today" : isTomorrow ? "Tomorrow" : day.shortText
+        symbol = day == today ? "sun.max" : isTomorrow ? "sunrise" : "calendar.badge.plus"
+        dedupeKey = isTomorrow ? SwipeActionKind.rescheduleTomorrow.rawValue : SwipeActionKind.moveDay.rawValue
     }
 }
 
 /// Which way the finger moves.
 enum SwipeDirection {
-    /// Right to left. The primary direction: Complete, then Focus.
+    /// Right to left: get it done.
     case left
-    /// Left to right: Tomorrow, then Delete.
+    /// Left to right: say when.
     case right
 
     var title: String {
@@ -285,25 +346,8 @@ enum SwipeSettings {
         "swipe.rightward.revealed3", "swipe.rightward.revealed4"
     ]
 
-    // Defaults: left is the working direction — a quick swipe completes
-    // (safe, reversible, most common), pushing further starts Focus.
-    // Right pushes a task to tomorrow quickly, and only a deliberate
-    // long swipe deletes (to Trash, with Undo). Delete is deliberately
-    // NOT on a short slot: short is too easy to trigger while paging
-    // between rooms, and Settings warns if the user puts it there.
-    static let defaultLeftShort = SwipeActionKind.complete
-    static let defaultLeftLong = SwipeActionKind.focus
-    static let defaultRightShort = SwipeActionKind.rescheduleTomorrow
-    static let defaultRightLong = SwipeActionKind.delete
-
-    static func defaultAction(_ direction: SwipeDirection, _ tier: SwipeTier) -> SwipeActionKind {
-        switch (direction, tier) {
-        case (.left, .short): defaultLeftShort
-        case (.left, .long): defaultLeftLong
-        case (.right, .short): defaultRightShort
-        case (.right, .long): defaultRightLong
-        }
-    }
+    /// All four follow the card until one is given a fixed action.
+    static let defaultAction = SwipeActionKind.automatic
 }
 
 /// A swipe action resolved for one card: what it is called on this card
@@ -334,13 +378,13 @@ struct ResolvedSwipeAction: Identifiable {
 /// re-renders the moment Settings changes one.
 struct SwipePreferences: DynamicProperty {
     @AppStorage(SwipeSettings.leftShortKey)
-    var leftShortRaw = SwipeSettings.defaultLeftShort.rawValue
+    var leftShortRaw = SwipeSettings.defaultAction.rawValue
     @AppStorage(SwipeSettings.leftLongKey)
-    var leftLongRaw = SwipeSettings.defaultLeftLong.rawValue
+    var leftLongRaw = SwipeSettings.defaultAction.rawValue
     @AppStorage(SwipeSettings.rightShortKey)
-    var rightShortRaw = SwipeSettings.defaultRightShort.rawValue
+    var rightShortRaw = SwipeSettings.defaultAction.rawValue
     @AppStorage(SwipeSettings.rightLongKey)
-    var rightLongRaw = SwipeSettings.defaultRightLong.rawValue
+    var rightLongRaw = SwipeSettings.defaultAction.rawValue
 
     func action(_ direction: SwipeDirection, _ tier: SwipeTier) -> SwipeActionKind {
         let raw: String
@@ -350,7 +394,7 @@ struct SwipePreferences: DynamicProperty {
         case (.right, .short): raw = rightShortRaw
         case (.right, .long): raw = rightLongRaw
         }
-        return SwipeActionKind(rawValue: raw) ?? SwipeSettings.defaultAction(direction, tier)
+        return SwipeActionKind(rawValue: raw) ?? SwipeSettings.defaultAction
     }
 }
 
@@ -377,6 +421,8 @@ struct SwipeExtraMenuItem: Identifiable {
 }
 
 struct TodaySwipeCard<Content: View>: View {
+    /// What the swipes do on this card.
+    let plan: SwipePlan
     let resolve: (SwipeActionKind) -> ResolvedSwipeAction?
     /// Catalog order for the long-press menu, before filtering.
     let menuKinds: [SwipeActionKind]
@@ -479,23 +525,27 @@ struct TodaySwipeCard<Content: View>: View {
 
     // MARK: What shows behind the card
 
-    /// The slot the current drag would run, resolved for this card. Nil
-    /// when the drag is below the short threshold, or when that slot is
-    /// None or does not apply here (shown muted instead, below).
-    private var currentAction: ResolvedSwipeAction? {
-        guard tier > 0, offset != 0 else { return nil }
-        let direction: SwipeDirection = offset < 0 ? .left : .right
-        let kind = preferences.action(direction, tier == 2 ? .long : .short)
-        return resolve(kind)
+    /// The kind for one swipe: the fixed one from Settings if it applies to
+    /// this card, else what the plan of the card says.
+    private func kind(_ direction: SwipeDirection, _ tier: SwipeTier) -> SwipeActionKind {
+        let chosen = preferences.action(direction, tier)
+        if chosen == .none || (chosen != .automatic && resolve(chosen) != nil) { return chosen }
+        let action = switch (direction, tier) {
+        case (.left, .short): plan.leftShort
+        case (.left, .long): plan.leftLong
+        case (.right, .short): plan.rightShort
+        case (.right, .long): plan.rightLong
+        }
+        return action.map { SwipeActionKind($0) } ?? .none
     }
 
-    /// The configured kind for the current tier, applicable or not, so an
-    /// inert slot can still say what it is.
+    /// The kind for the current tier. Nil below the short threshold.
     private var currentKind: SwipeActionKind? {
         guard tier > 0, offset != 0 else { return nil }
-        let direction: SwipeDirection = offset < 0 ? .left : .right
-        return preferences.action(direction, tier == 2 ? .long : .short)
+        return kind(offset < 0 ? .left : .right, tier == 2 ? .long : .short)
     }
+
+    private var currentAction: ResolvedSwipeAction? { currentKind.flatMap(resolve) }
 
     @ViewBuilder
     private var actionLayer: some View {
@@ -579,10 +629,7 @@ struct TodaySwipeCard<Content: View>: View {
                     return
                 }
                 let direction: SwipeDirection = translation < 0 ? .left : .right
-                let kind = preferences.action(
-                    direction,
-                    abs(projected) >= SwipeThresholds.long ? .long : .short
-                )
+                let kind = self.kind(direction, abs(projected) >= SwipeThresholds.long ? .long : .short)
                 guard let action = resolve(kind) else {
                     // None, or does not apply to this card: nothing runs.
                     tier = 0

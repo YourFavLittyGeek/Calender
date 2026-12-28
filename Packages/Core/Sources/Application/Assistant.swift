@@ -1009,18 +1009,10 @@ extension PlanningActions {
                 task.value.deadline = Deadline(due: date.map(Deadline.Due.moment) ?? .day(when.day))
                 return try await apply("taskRescheduled", [touched(task, now)], now, by: .aiApproved)
             }
-            // The next booked time moves, unless the task is planned for another day than that.
-            let booked = try await store.all(ScheduledWorkBlock.self, .workBlocksOfTasks([id]))
-                .filter { $0.value.endDate > now.date }.min { $0.value.startDate < $1.value.startDate }
-                .flatMap { block in
-                    let day = LocalDay(containing: block.value.startDate, in: now.timeZone)
-                    return task.value.plannedDay == nil || task.value.plannedDay == day ? block : nil
-                }
-            guard let date else {
-                if let booked { return try await moveBlock(booked.value.id, to: when.day, at: now) }
-                task.value.plannedDay = when.day
-                return try await apply("taskRescheduled", [touched(task, now)], now, by: .aiApproved)
-            }
+            guard let date else { return try await place(id, .day(when.day), by: .aiApproved, at: now) }
+            let blocks = try await store.all(ScheduledWorkBlock.self, .workBlocksOfTasks([id]))
+            let chosen = Self.booking(of: task.value, among: blocks.map(\.value), at: now)?.id
+            let booked = blocks.first { $0.value.id == chosen }
             var edits: [Edit] = []
             if var booked {
                 let length = proposal.minutes.map { TimeInterval($0 * 60) } ?? booked.value.duration
@@ -1062,7 +1054,7 @@ extension PlanningActions {
         return task
     }
 
-    private func touched<Value: Storable>(_ value: Versioned<Value>, _ now: Moment) throws -> Edit {
+    func touched<Value: Storable>(_ value: Versioned<Value>, _ now: Moment) throws -> Edit {
         let record = value.value.record.touched(at: now.date)
         try record.validateForSaving()
         return Edit(id: record.id, record: record, basedOn: value.version)

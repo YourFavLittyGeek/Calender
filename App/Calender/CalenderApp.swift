@@ -51,7 +51,11 @@ struct CalenderApp: App {
                 followDesign()
             }
         }
-        .onChange(of: designRaw) { followDesign() }
+        .onChange(of: designRaw) {
+            followDesign()
+            // Widgets and the Watch change with it.
+            if model.state == .ready { WidgetSnapshotWriter.shared.write(from: model) }
+        }
         .onChange(of: appearanceRaw) { followDesign() }
     }
 }

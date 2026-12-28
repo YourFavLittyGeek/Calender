@@ -7,6 +7,17 @@ Activity). Mockups: `calender-widgets.html`, `calender-widget-small.html`,
 shared snapshot/intents: `App/Shared/WidgetSnapshotShared.swift`;
 app-side writer: `App/Calender/WidgetSnapshot.swift`.
 
+## The Glow design
+
+With Settings → Design on Glow, the snapshot carries `isGlow` and every widget,
+the Live Activity, the Watch app and its complications draw their Glow form:
+`App/CalenderWidgets/GlowWidgets.swift`, `GlowFocusLockCard`,
+`App/CalenderWatch/GlowWatch.swift`; colors, surfaces and Outfit are shared
+(`App/Shared/GlowShared.swift`, `App/Shared/Fonts`). Widgets follow the
+iPhone's light or dark appearance; the Watch is always blue on black and gets a
+Focus page while a session runs. On a tinted or clear Home Screen sunken
+surfaces become faint ones. What follows describes the Paper design.
+
 ## The family
 
 - **Today, small** — layout C (chosen 2026-12-25): next task left

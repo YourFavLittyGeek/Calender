@@ -24,6 +24,9 @@ struct WatchEntry: TimelineEntry {
         }
         return snapshot
     }
+
+    /// Settings → Design on the phone; also right on a later day.
+    var isGlow: Bool { snapshot?.isGlow == true }
 }
 
 struct WatchProvider: TimelineProvider {
@@ -62,6 +65,7 @@ struct WatchProvider: TimelineProvider {
 struct ComplicationRing: View {
     var fraction: Double
     var label: String
+    var isGlow = false
 
     var body: some View {
         ZStack {
@@ -72,13 +76,13 @@ struct ComplicationRing: View {
             Circle()
                 .trim(from: 0, to: max(0, min(1, fraction)))
                 .stroke(
-                    Color.watchGreen,
+                    isGlow ? GlowColor.litTop : Color.watchGreen,
                     style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
                 .padding(2)
             Text(label)
-                .font(.system(size: 13, weight: .semibold))
+                .font(isGlow ? .outfit(17) : .system(size: 13, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -109,6 +113,12 @@ struct RingView: View {
     @Environment(\.widgetFamily) private var family
     let entry: WatchEntry
 
+    /// Glow counts what is left, Paper shows how much is done.
+    private func label(_ snapshot: WatchSnapshot, _ percent: Int) -> String {
+        if snapshot.openCount == 0, snapshot.totalCount > 0 { return "✓" }
+        return entry.isGlow ? "\(snapshot.openCount)" : "\(percent)%"
+    }
+
     var body: some View {
         if let snapshot = entry.fresh {
             let percent = Int(
@@ -119,9 +129,8 @@ struct RingView: View {
                 HStack(spacing: 8) {
                     ComplicationRing(
                         fraction: snapshot.doneFraction,
-                        label: snapshot.openCount == 0
-                            && snapshot.totalCount > 0
-                            ? "✓" : "\(percent)%"
+                        label: label(snapshot, percent),
+                        isGlow: entry.isGlow
                     )
                     .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 1) {
@@ -145,9 +154,8 @@ struct RingView: View {
             default:
                 ComplicationRing(
                     fraction: snapshot.doneFraction,
-                    label: snapshot.openCount == 0
-                        && snapshot.totalCount > 0
-                        ? "✓" : "\(percent)%"
+                    label: label(snapshot, percent),
+                    isGlow: entry.isGlow
                 )
             }
         } else {
@@ -196,7 +204,8 @@ struct FocusView: View {
     @Environment(\.widgetFamily) private var family
     let entry: WatchEntry
 
-    private var amber: Color { Color.watchAmber }
+    private var amber: Color { entry.isGlow ? GlowColor.link : Color.watchAmber }
+    private var symbol: String { entry.isGlow ? "clock" : "scope" }
 
     var body: some View {
         let focus = entry.fresh?.focus
@@ -206,8 +215,8 @@ struct FocusView: View {
                 ZStack {
                     AccessoryWidgetBackground()
                     Image(systemName: focus?.isActive == true
-                        ? (focus?.isPaused == true ? "pause" : "scope")
-                        : "scope")
+                        ? (focus?.isPaused == true ? "pause" : symbol)
+                        : symbol)
                         .font(TypeScale.icon(18))
                         .foregroundStyle(amber)
                 }
@@ -253,7 +262,7 @@ struct FocusView: View {
             ZStack {
                 AccessoryWidgetBackground()
                 Image(systemName: focus?.isActive == true
-                    && focus?.isPaused == true ? "pause" : "scope")
+                    && focus?.isPaused == true ? "pause" : symbol)
                     .font(TypeScale.icon(20))
                     .foregroundStyle(amber)
             }
@@ -290,6 +299,7 @@ struct CaptureView: View {
                     AccessoryWidgetBackground()
                     Image(systemName: "mic")
                         .font(TypeScale.icon(18))
+                        .foregroundStyle(entry.isGlow ? GlowColor.link : Color.primary)
                 }
                 .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 1) {
@@ -307,6 +317,7 @@ struct CaptureView: View {
                 AccessoryWidgetBackground()
                 Image(systemName: "mic")
                     .font(TypeScale.icon(20))
+                    .foregroundStyle(entry.isGlow ? GlowColor.link : Color.primary)
             }
         }
     }

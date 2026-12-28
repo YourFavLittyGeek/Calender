@@ -93,15 +93,22 @@ final class WatchSyncManager: NSObject {
     private func apply(_ command: WatchCommand) {
         guard claim(command.id) else { return }
         switch command.kind {
-        case .focusToggle:
+        case .focusToggle, .focusExtend, .focusFinish:
             // The lamp widget's command: through the Live Activity
             // if there is one, else straight to the session.
             Task { @MainActor in
-                let paused = FocusSharedStore.mirror?.state.isPaused
-                    ?? WidgetSharedStore.snapshot?.focus.isPaused
-                    ?? false
-                await performWidgetFocusCommand(paused ? .resume : .pause)
+                switch command.kind {
+                case .focusExtend: await performWidgetFocusCommand(.extend)
+                case .focusFinish: await performWidgetFocusCommand(.finish)
+                default:
+                    let paused = FocusSharedStore.mirror?.state.isPaused
+                        ?? WidgetSharedStore.snapshot?.focus.isPaused
+                        ?? false
+                    await performWidgetFocusCommand(paused ? .resume : .pause)
+                }
                 await FocusActivityController.shared.drainCommands()
+                // The send below may have left before this was applied.
+                if model?.state == .ready { resendCurrent() }
             }
         case .complete, .tomorrow, .focus:
             guard let recordID = command.recordID else { return }
@@ -224,8 +231,11 @@ extension WatchSnapshot {
                     ?? snapshot.focus.nextTaskTitle,
                 nextTaskID: snapshot.focus.nextTaskID,
                 nextTaskTitle: snapshot.focus.nextTaskTitle,
-                startMinutes: snapshot.focus.startMinutes
-            )
+                startMinutes: snapshot.focus.startMinutes,
+                plannedDuration: snapshot.focus.plannedDuration,
+                extendMinutes: snapshot.focus.extendMinutes
+            ),
+            isGlow: snapshot.isGlow
         )
     }
 }

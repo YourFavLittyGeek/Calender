@@ -151,6 +151,10 @@ enum AppSettings {
             : UserDefaults.standard.bool(forKey: key)
     }
 
+    static var design: DesignSetting {
+        DesignSetting(rawValue: string(designKey, default: DesignSetting.paper.rawValue)) ?? .paper
+    }
+
     static var appearance: AppearanceSetting {
         AppearanceSetting(rawValue: string(appearanceKey, default: AppearanceSetting.system.rawValue)) ?? .system
     }

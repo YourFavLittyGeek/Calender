@@ -33,6 +33,8 @@ struct TaskCardView: View {
     @State private var showsReschedule = false
     @State private var showsRepetition = false
     @State private var showsEditor = false
+    /// What the editor opens with, if it was opened for one thing.
+    @State private var editorPicker: TaskEditorSheet.PickerKind?
     /// Chosen in the reschedule sheet, and used once it has closed, so
     /// that a question or a problem can appear.
     @State private var pickedDay: LocalDay?
@@ -46,6 +48,7 @@ struct TaskCardView: View {
         Group {
             if swipeEnabled {
                 TodaySwipeCard(
+                    plan: plan,
                     resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
                     peekActive: peekActive,
                     extraMenuItems: editorMenuItems + repetitionMenuItems
@@ -80,18 +83,27 @@ struct TaskCardView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsEditor) {
-            TaskEditorSheet(task: task)
+            TaskEditorSheet(task: task, booking: booking, opening: editorPicker)
                 .environment(\.isRowInCard, false)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
     }
 
+    private var booking: ScheduledWorkBlock? { block ?? model.booking(of: row) }
+
+    private var plan: SwipePlan {
+        .task(task, booking: booking, isWaiting: !row.waitingFor.isEmpty, at: model.now)
+    }
+
+    private func edit(_ picker: TaskEditorSheet.PickerKind? = nil) {
+        editorPicker = picker
+        showsEditor = true
+    }
+
     /// Tap opens the editor; long-press and VoiceOver carry Edit too.
     private var editorMenuItems: [SwipeExtraMenuItem] {
-        [SwipeExtraMenuItem(title: "Edit…", symbol: "pencil") {
-            showsEditor = true
-        }]
+        [SwipeExtraMenuItem(title: "Edit…", symbol: "pencil") { edit() }]
     }
 
     /// Long-press (and VoiceOver) entry to the repetition editor.
@@ -108,7 +120,7 @@ struct TaskCardView: View {
     }
 
     private static let menuKinds: [SwipeActionKind] = [
-        .complete, .rescheduleTomorrow, .reschedulePicker, .focus, .archive, .delete
+        .complete, .moveDay, .rescheduleTomorrow, .reschedulePicker, .focus, .file, .archive, .delete
     ]
 
     /// How a catalog action applies to this task, or nil when it does not:
@@ -117,18 +129,38 @@ struct TaskCardView: View {
     /// by occurrence, not by planned day.
     private func resolveSwipeAction(_ kind: SwipeActionKind) -> ResolvedSwipeAction? {
         func action(
-            title: String, shortTitle: String, accessibilityTitle: String,
+            dedupeKey: String? = nil, title: String, shortTitle: String, accessibilityTitle: String,
             symbol: String? = nil, swipeSymbol: String? = nil,
             perform: @escaping () -> Void
         ) -> ResolvedSwipeAction {
             ResolvedSwipeAction(
-                kind: kind, dedupeKey: kind.rawValue, title: title, shortTitle: shortTitle,
+                kind: kind, dedupeKey: dedupeKey ?? kind.rawValue, title: title, shortTitle: shortTitle,
                 accessibilityTitle: accessibilityTitle, symbol: symbol ?? kind.symbol,
                 swipeSymbol: swipeSymbol ?? kind.swipeSymbol,
                 tint: kind.tint, isDestructive: kind.isDestructive, perform: perform
             )
         }
         switch kind {
+        case .moveDay:
+            guard !task.isCompleted, task.schedule == nil, let day = plan.day else { return nil }
+            let words = SwipeDayWords(day, today: model.todayDay)
+            return action(
+                dedupeKey: words.dedupeKey, title: "Reschedule to \(words.name)", shortTitle: words.name,
+                accessibilityTitle: "Reschedule \(task.title) to \(words.name)",
+                symbol: words.symbol, swipeSymbol: words.symbol
+            ) {
+                Task { await model.reschedule(row, to: day, block: block) }
+            }
+        case .file:
+            guard !task.isCompleted, task.projectID == nil, task.parentTaskID == nil else { return nil }
+            return action(
+                title: "Choose Project…", shortTitle: "Project",
+                accessibilityTitle: "Choose a project for \(task.title)"
+            ) {
+                edit(.project)
+            }
+        case .edit:
+            return action(title: "Edit…", shortTitle: "Edit", accessibilityTitle: "Edit \(task.title)") { edit() }
         case .complete:
             let title = task.isCompleted ? "Reopen" : "Complete"
             return action(
@@ -141,7 +173,7 @@ struct TaskCardView: View {
             }
         case .rescheduleTomorrow:
             guard !task.isCompleted, task.schedule == nil,
-                  !(block.map(model.isTomorrow) ?? false) else { return nil }
+                  !(booking.map(model.isTomorrow) ?? false) else { return nil }
             return action(
                 title: "Reschedule to Tomorrow", shortTitle: "Tomorrow",
                 accessibilityTitle: "Reschedule \(task.title) to tomorrow"
@@ -180,7 +212,7 @@ struct TaskCardView: View {
             ) {
                 Task { await model.trash(row) }
             }
-        case .skipOccurrence, .none:
+        case .automatic, .skipOccurrence, .none:
             return nil
         }
     }
@@ -214,8 +246,8 @@ struct TaskCardView: View {
         } trailing: {
             rowEnd
         }
-        .onTapGesture { showsEditor = true }
-        .accessibilityAction(named: "Edit \(task.title)") { showsEditor = true }
+        .onTapGesture { edit() }
+        .accessibilityAction(named: "Edit \(task.title)") { edit() }
     }
 
     /// Where it belongs, and what is special about it.
@@ -318,8 +350,8 @@ struct TaskCardView: View {
         .padding(.trailing, Spacing.l)
         .cardSurface()
         .contentShape(Rectangle())
-        .onTapGesture { showsEditor = true }
-        .accessibilityAction(named: "Edit \(task.title)") { showsEditor = true }
+        .onTapGesture { edit() }
+        .accessibilityAction(named: "Edit \(task.title)") { edit() }
     }
 
     /// The one date that matters most: overdue, then the booked time,
@@ -392,8 +424,8 @@ struct TaskCardView: View {
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
         .cardSurface()
         .contentShape(Rectangle())
-        .onTapGesture { showsEditor = true }
-        .accessibilityAction(named: "Edit \(task.title)") { showsEditor = true }
+        .onTapGesture { edit() }
+        .accessibilityAction(named: "Edit \(task.title)") { edit() }
     }
 
     private var isOverdue: Bool {
@@ -530,6 +562,7 @@ struct OccurrenceCardView: View {
         Group {
             if swipeEnabled {
                 TodaySwipeCard(
+                    plan: plan,
                     resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
                     peekActive: peekActive,
                     extraMenuItems: [SwipeExtraMenuItem(
@@ -558,8 +591,15 @@ struct OccurrenceCardView: View {
         }
     }
 
+    private var plan: SwipePlan {
+        .occurrence(
+            on: occurrence.effectiveDate, isCompleted: occurrence.isCompleted, isPaused: occurrence.isPaused,
+            isTask: occurrence.owner.kind == .task, at: model.now
+        )
+    }
+
     private static let menuKinds: [SwipeActionKind] = [
-        .complete, .rescheduleTomorrow, .reschedulePicker, .focus, .skipOccurrence, .delete
+        .complete, .moveDay, .rescheduleTomorrow, .reschedulePicker, .focus, .skipOccurrence, .delete
     ]
 
     /// How a catalog action applies to this occurrence. Rescheduling moves
@@ -583,6 +623,23 @@ struct OccurrenceCardView: View {
             )
         }
         switch kind {
+        case .moveDay:
+            guard let day = plan.day else { return nil }
+            let words = SwipeDayWords(day, today: model.todayDay)
+            return action(
+                dedupeKey: words.dedupeKey, title: "Reschedule to \(words.name)", shortTitle: words.name,
+                accessibilityTitle: "Move \(occurrence.title) to \(words.name)",
+                symbol: words.symbol, swipeSymbol: words.symbol
+            ) {
+                Task { model.report(await model.moveOccurrence(occurrence, to: day)) }
+            }
+        case .edit:
+            return action(
+                title: "Repetition Options…", shortTitle: "Options",
+                accessibilityTitle: "Repetition options for \(occurrence.title)"
+            ) {
+                showsRecurrence = true
+            }
         case .complete:
             let title = occurrence.isCompleted ? "Reopen" : "Complete"
             return action(
@@ -642,7 +699,7 @@ struct OccurrenceCardView: View {
                     model.report(await model.occurrence(.skip, of: occurrence, undoMessage: message))
                 }
             }
-        case .archive, .none:
+        case .automatic, .archive, .file, .none:
             return nil
         }
     }
@@ -752,6 +809,8 @@ struct OccurrenceCardView: View {
         }
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
         .cardSurface()
+        .contentShape(Rectangle())
+        .onTapGesture { showsRecurrence = true }
     }
 
     private var timeText: String {
@@ -769,10 +828,8 @@ struct OccurrenceCardView: View {
 
 /// An event, a work block or an occurrence, by time.
 struct EntryCardView: View {
+    @Environment(AppModel.self) private var model
     let entry: Today.Entry
-    /// Swipe actions for occurrence entries in Today. Plain events and
-    /// work blocks get none: there is nothing safe to do to them here,
-    /// and their cards do not move.
     var swipeEnabled = false
     var peekActive = false
     @Environment(\.isRowInCard) private var isRowInCard
@@ -789,12 +846,20 @@ struct EntryCardView: View {
                 isDone: false
             )
         case .block(let block, let isDone):
-            plainCard(
-                title: block.title,
-                time: block.startDate.rangeText(to: block.endDate),
-                symbol: "clock",
-                isDone: isDone
-            )
+            // The booked time of a task is that task, with everything a task
+            // can do. A repeating one is completed by its occurrence.
+            if let row = model.taskRow(block.taskID), row.task.schedule == nil {
+                TaskCardView(row: row, block: block, swipeEnabled: swipeEnabled, peekActive: peekActive)
+            } else if block.taskID == nil {
+                EventBlockCard(block: block)
+            } else {
+                plainCard(
+                    title: block.title,
+                    time: block.startDate.rangeText(to: block.endDate),
+                    symbol: "clock",
+                    isDone: isDone
+                )
+            }
         }
     }
 
