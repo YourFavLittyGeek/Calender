@@ -11,16 +11,15 @@ direction, each running on release. What they do is worked out from the
 thing on the card, not from the screen it is on. The rules are in
 `SwipePlan` (Packages/Core, with tests).
 
-**Left gets it done. Right says when.** The short swipe is what is wanted
-most often, the long one goes further. Where nothing sensible is left for
+**Left gets it done. Right gets it out of the way:** short to another day,
+long to Trash. The short swipe is what is wanted most often, the long one goes further. Where nothing sensible is left for
 the long swipe, it does the same as the short one.
 
 | On the card | Left short | Left long | Right short | Right long |
 |---|---|---|---|---|
-| Task without a day, project or area | Complete | Focus | Today | Choose project |
-| Task in a project or area, or with a deadline, without a day | Complete | Focus | Today | Choose day |
-| Task planned for today, with or without a time | Complete | Focus | Tomorrow | Choose day |
-| Task from an earlier or for a later day | Complete | Focus | Today (tomorrow if its time has passed today) | Choose day |
+| Task without a day | Complete | Focus | Today | Delete |
+| Task planned for today, with or without a time | Complete | Focus | Tomorrow | Delete |
+| Task from an earlier or for a later day | Complete | Focus | Today (tomorrow if its time has passed today) | Delete |
 | Task that waits for another | Complete | Complete | as above | as above |
 | Finished task | Reopen | Reopen | Archive | Delete |
 | Repeating task, as a task | Focus (Edit if it waits) | the same | Edit | Edit |
@@ -28,7 +27,7 @@ the long swipe, it does the same as the short one.
 | One day of a routine | Complete | Complete | Next day | Skip |
 | Finished day of one | Reopen | Reopen | – | – |
 | Paused one | – | – | – | – |
-| Event of this app | Edit | Delete | Next day | Choose day |
+| Event of this app | Edit | Edit | Next day | Delete |
 | Event of another calendar | – | – | – | – |
 
 "Next day" is the day after its own, or tomorrow if that has passed. A move
@@ -38,7 +37,26 @@ something else. Delete goes to Trash; both offer Undo.
 Settings → Swipe Actions sets each of the four to "What fits" (the table) or to
 one fixed action. Where a fixed action does not apply to a card, the table
 counts. Everything a card can do is also in its long-press menu and in the
-VoiceOver actions; an open task is deleted there.
+VoiceOver actions, such as choosing a day or a project.
+
+## The long-press menu
+
+`holdMenu` (`HoldMenu.swift`) replaces the system's menu everywhere, because that
+one can only be gray glass. In Glow it is a raised card whose rows are buried while
+pushed or chosen; in Paper it is a sheet of paper with hairlines; both follow light
+and dark. The page behind it blurs as under the +, and what was held stays clear. It
+opens below the held card, or above it if there is no room. Rows with an arrow turn
+to a second page: areas, colors, or a question before deleting.
+
+| Held | Rows |
+|---|---|
+| Task, repeating item, event | Everything that applies to it, Delete last |
+| Project (Areas, an area, Manage Projects) | Add Task, Rename, Change Color, Move to Area, Edit, Archive, Delete |
+| Area (the front of the wheel, Manage Areas) | New Project, Rename, Change Color, Edit, Delete; on the wheel also New Area and Manage Areas |
+| Routine (in an area) | Edit, New Routine, Delete |
+
+A project that moves takes along its tasks that were in the old area. An area cannot
+be archived, only deleted to Trash. In lists a project has its own color.
 
 ## One place for the day and the time
 
@@ -150,7 +168,7 @@ engage distance and the axis ratio, in `SwipeThresholds` and
 | Short swipe right | Today card | Reschedule to tomorrow | Implemented |
 | Long swipe right | Today card | Delete to Trash (occurrence: Skip) | Implemented |
 | Vertical scroll | Each room | Scroll content | Implemented |
-| Long press | Today card | Menu with every applicable action | Implemented |
+| Long press | Task, event, routine, project, area | The menu above | Implemented |
 | Vertical drag on pad top edge | Calendar | Flip month/week (chevrons do the same) | Implemented |
 | Drag down | Sheets | Dismiss (detents + drag indicator) | Implemented |
 | Tap + | Floating button | Quick capture from any room | Implemented |

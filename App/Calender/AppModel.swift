@@ -2177,6 +2177,7 @@ final class AppModel {
 
     // MARK: Manage areas and projects (Settings)
 
+    @discardableResult
     func updateCategory(
         _ category: Domain.Category, name: String, colorHex: String, iconName: String
     ) async -> Bool {
@@ -2229,11 +2230,13 @@ final class AppModel {
         guard let store else { return false }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return await reportingProblems {
+            if categoryID != project.categoryID {
+                try await PlanningActions(store).move(project: project.id, toCategory: categoryID, at: now)
+            }
             try await PlanningActions(store).edit(
                 Project.self, [project.id], action: "projectChanged", at: now
             ) { item in
                 item.title = trimmed
-                item.categoryID = categoryID
                 item.colorHex = colorHex
                 item.progressMethod = progressMethod
             }
@@ -2246,9 +2249,36 @@ final class AppModel {
         guard let store else { return }
         let date = now.date
         await reportingProblems {
-            try await PlanningActions(store).edit(
+            let entry = try await PlanningActions(store).edit(
                 Project.self, [project.id], action: "projectArchived", at: now
             ) { $0.archive(at: date) }
+            offerUndo(entry, message: "Archived “\(project.title)”")
+        }
+    }
+
+    /// From the long-press menu: one thing at a time, with Undo.
+    @discardableResult
+    func changeProject(
+        _ project: Project, _ message: String, title: String? = nil, colorHex: String? = nil
+    ) async -> Bool {
+        guard let store else { return false }
+        return await reportingProblems {
+            let entry = try await PlanningActions(store).edit(
+                Project.self, [project.id], action: "projectChanged", at: now
+            ) { item in
+                if let title { item.title = title }
+                if let colorHex { item.colorHex = colorHex }
+            }
+            offerUndo(entry, message: message)
+        }
+    }
+
+    /// Its tasks go along, except those with an area of their own.
+    func moveProject(_ project: Project, to area: Domain.Category?) async {
+        guard let store, project.categoryID != area?.id else { return }
+        await reportingProblems {
+            let entry = try await PlanningActions(store).move(project: project.id, toCategory: area?.id, at: now)
+            offerUndo(entry, message: "Moved “\(project.title)” to \(area?.name ?? "no area")")
         }
     }
 

@@ -150,13 +150,16 @@ struct WorkingHoursEditor: View {
 struct ManageAreasScreen: View {
     @Environment(AppModel.self) private var model
     @State private var deleting: Domain.Category?
+    @State private var opened: UUID?
+    @State private var editMode = EditMode.inactive
 
     var body: some View {
         List {
             Section {
                 ForEach(model.categories) { category in
-                    NavigationLink {
-                        EditAreaScreen(category: category)
+                    // A button, so that a long press opens the menu and not the page.
+                    Button {
+                        if !HoldMenu.isOpen { opened = category.id }
                     } label: {
                         HStack(spacing: 10) {
                             SettingsIconBadge(
@@ -174,8 +177,15 @@ struct ManageAreasScreen: View {
                                 .font(TypeScale.caption)
                                 .foregroundStyle(Color.secondaryText)
                                 .monospacedDigit()
+                            ManageRowArrow()
                         }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .areaMenu(category, radius: 14)
+                    // Otherwise a long press would pick the row up.
+                    .moveDisabled(!editMode.isEditing)
                     .swipeActions(edge: .trailing) {
                         Button("Delete", role: .destructive) { deleting = category }
                     }
@@ -186,12 +196,16 @@ struct ManageAreasScreen: View {
                     Task { await model.reorderCategories(ids) }
                 }
             } footer: {
-                Text("Drag to reorder — the order here is the order of the area cards and filter pills. Deleting an area moves it to Trash; its tasks and projects stay, unfiled. Built-in areas can be renamed or deleted and are not recreated.")
+                Text("Touch and hold an area for its menu. Tap Edit and drag to reorder — the order here is the order of the area cards and filter pills. Deleting an area moves it to Trash; its tasks and projects stay, unfiled. Built-in areas can be renamed or deleted and are not recreated.")
             }
         }
         .settingsPaperList()
         .navigationTitle("Manage Areas")
+        .navigationDestination(item: $opened) { id in
+            if let category = model.category(id) { EditAreaScreen(category: category) }
+        }
         .toolbar { EditButton() }
+        .environment(\.editMode, $editMode)
         .confirmationDialog(
             deleting.map { "Delete area “\($0.name)”?" } ?? "Delete area?",
             isPresented: Binding(
@@ -217,7 +231,17 @@ struct ManageAreasScreen: View {
     }
 }
 
-private struct EditAreaScreen: View {
+/// The arrow that a link would have.
+private struct ManageRowArrow: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(TypeScale.icon(12))
+            .foregroundStyle(Color.secondaryText)
+            .accessibilityHidden(true)
+    }
+}
+
+struct EditAreaScreen: View {
     let category: Domain.Category
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -299,6 +323,7 @@ private struct EditAreaScreen: View {
 /// area, color, progress method, archive, delete to Trash.
 struct ManageProjectsScreen: View {
     @Environment(AppModel.self) private var model
+    @State private var opened: UUID?
 
     var body: some View {
         PageList {
@@ -309,8 +334,8 @@ struct ManageProjectsScreen: View {
                         .foregroundStyle(Color.secondaryText)
                 }
                 ForEach(model.projects) { project in
-                    RowLink {
-                        EditProjectScreen(project: project)
+                    Button {
+                        if !HoldMenu.isOpen { opened = project.id }
                     } label: {
                         HStack(spacing: 10) {
                             SettingsIconBadge(
@@ -323,15 +348,24 @@ struct ManageProjectsScreen: View {
                                     .font(TypeScale.caption)
                                     .foregroundStyle(Color.secondaryText)
                             }
+                            Spacer(minLength: 0)
+                            ManageRowArrow()
                         }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .projectMenu(project, radius: 14)
                 }
             } footer: {
-                Text("Archiving puts a project away and takes it out of Areas. You can bring it back from Archive in the menu.")
+                Text("Touch and hold a project for its menu. Archiving puts a project away and takes it out of Areas. You can bring it back from Archive in the menu.")
             }
         }
         .settingsPaperList()
         .navigationTitle("Manage Projects")
+        .navigationDestination(item: $opened) { id in
+            if let project = model.project(id) { EditProjectScreen(project: project) }
+        }
     }
 
     private func areaName(_ project: Project) -> String {
@@ -339,7 +373,7 @@ struct ManageProjectsScreen: View {
     }
 }
 
-private struct EditProjectScreen: View {
+struct EditProjectScreen: View {
     let project: Project
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss

@@ -48,7 +48,7 @@ struct TaskCardView: View {
         Group {
             if swipeEnabled {
                 TodaySwipeCard(
-                    plan: plan,
+                    title: task.title, plan: plan,
                     resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
                     peekActive: peekActive,
                     extraMenuItems: editorMenuItems + repetitionMenuItems
@@ -57,12 +57,8 @@ struct TaskCardView: View {
                 }
             } else {
                 card
-                    .contextMenu {
-                        ForEach(editorMenuItems + repetitionMenuItems) { item in
-                            Button(item.title, systemImage: item.symbol) {
-                                item.perform()
-                            }
-                        }
+                    .holdMenu(task.title, radius: isRowInCard ? 20 : Radius.card, bleed: isRowInCard ? 12 : 0) {
+                        (editorMenuItems + repetitionMenuItems).map { HoldMenuItem($0.title, $0.symbol, action: $0.perform) }
                     }
             }
         }
@@ -97,6 +93,7 @@ struct TaskCardView: View {
     }
 
     private func edit(_ picker: TaskEditorSheet.PickerKind? = nil) {
+        guard !HoldMenu.isOpen else { return }
         editorPicker = picker
         showsEditor = true
     }
@@ -207,7 +204,7 @@ struct TaskCardView: View {
             }
         case .delete:
             return action(
-                title: "Delete (Trash)", shortTitle: "Delete",
+                title: "Delete", shortTitle: "Delete",
                 accessibilityTitle: "Delete \(task.title) to Trash"
             ) {
                 Task { await model.trash(row) }
@@ -224,6 +221,7 @@ struct TaskCardView: View {
 
     private var checkbox: some View {
         Button {
+            guard !HoldMenu.isOpen else { return }
             Task { await model.setCompleted(row, !task.isCompleted) }
         } label: {
             AnimatedCheckbox(
@@ -297,6 +295,7 @@ struct TaskCardView: View {
 
     private var focusButton: some View {
         Button {
+            guard !HoldMenu.isOpen else { return }
             let minutes = AppSettings.focusMinutes(estimate: task.estimatedDuration)
             Task { await model.startFocus(on: task.id, minutes: minutes) }
         } label: {
@@ -562,7 +561,7 @@ struct OccurrenceCardView: View {
         Group {
             if swipeEnabled {
                 TodaySwipeCard(
-                    plan: plan,
+                    title: occurrence.title, plan: plan,
                     resolve: resolveSwipeAction, menuKinds: Self.menuKinds,
                     peekActive: peekActive,
                     extraMenuItems: [SwipeExtraMenuItem(
@@ -741,7 +740,7 @@ struct OccurrenceCardView: View {
         } trailing: {
             GlowRowNote(text: rowTime, isDone: occurrence.isCompleted)
         }
-        .onTapGesture { showsRecurrence = true }
+        .onTapGesture { if !HoldMenu.isOpen { showsRecurrence = true } }
         .accessibilityAction(named: "Repetition options for \(occurrence.title)") { showsRecurrence = true }
     }
 
@@ -810,7 +809,7 @@ struct OccurrenceCardView: View {
         .padding(.horizontal, preferences.cardDensity.cardHorizontalPadding)
         .cardSurface()
         .contentShape(Rectangle())
-        .onTapGesture { showsRecurrence = true }
+        .onTapGesture { if !HoldMenu.isOpen { showsRecurrence = true } }
     }
 
     private var timeText: String {

@@ -229,6 +229,30 @@ final class PlanningActionsTests: XCTestCase {
         }
     }
 
+    func testAProjectTakesTheTasksOfItsAreaAlong() async throws {
+        let areas = try ["A", "B", "C"].map { try Domain.Category(name: $0, colorHex: "#2563EB") }
+        for area in areas { try await actions.create(area, at: now) }
+        let project = try Project(title: "P", categoryID: areas[0].id)
+        try await actions.create(project, at: now)
+        let tasks = try [areas[0].id, areas[2].id, nil].map { try TaskItem(title: "T", categoryID: $0, projectID: project.id) }
+        let outside = try TaskItem(title: "O", categoryID: areas[0].id)
+        for task in tasks + [outside] { try await actions.create(task, at: now) }
+        func area(_ task: TaskItem) async throws -> UUID? { try await store.find(TaskItem.self, task.id)?.value.categoryID }
+
+        let entry = try await actions.move(project: project.id, toCategory: areas[1].id, at: now)
+        var found = try await store.find(Project.self, project.id)
+        XCTAssertEqual(found?.value.categoryID, areas[1].id)
+        var after: [UUID?] = []
+        for task in tasks + [outside] { after.append(try await area(task)) }
+        XCTAssertEqual(after, [areas[1].id, areas[2].id, nil, areas[0].id])
+
+        _ = try await store.undo(entry.id, at: now.date)
+        found = try await store.find(Project.self, project.id)
+        XCTAssertEqual(found?.value.categoryID, areas[0].id)
+        let first = try await area(tasks[0])
+        XCTAssertEqual(first, areas[0].id)
+    }
+
     // MARK: Archive
 
     func testFinishedTreesAreArchivedAfterSevenDays() async throws {

@@ -3,16 +3,13 @@ import Domain
 
 /// What the four swipes of a card do, worked out from the thing on the card and not from the screen it is on.
 ///
-/// Left gets it done, right says when. In each direction the short swipe is what is wanted most often, and the long one
-/// goes further. Where nothing sensible is left for the long swipe, it does the same as the short one.
+/// Left gets it done, right gets it out of the way: short to another day, long to Trash. In each direction the short swipe
+/// is what is wanted most often, and the long one goes further. Where nothing sensible is left for the long swipe, it does the same as the short one.
 public struct SwipePlan: Equatable, Sendable {
     public enum Action: Hashable, Sendable {
         case complete, reopen, focus, archive, delete, skip, edit
         /// To this day; a booked time comes along.
         case move(LocalDay)
-        case chooseDay
-        /// Choose its project.
-        case file
     }
 
     public var leftShort: Action?
@@ -36,10 +33,7 @@ public struct SwipePlan: Equatable, Sendable {
         let work: Action? = isWaiting ? nil : .focus
         if task.schedule != nil { return SwipePlan(left: work ?? .edit, right: .edit) }
         let day = booking.map { LocalDay(containing: $0.startDate, in: now.timeZone) } ?? task.plannedDay
-        if day == nil, task.deadline == nil, task.projectID == nil, task.categoryID == nil, task.parentTaskID == nil {
-            return SwipePlan(left: .complete, work, right: .move(now.today), .file)
-        }
-        return SwipePlan(left: .complete, work, right: .move(nextDay(from: day, startingAt: booking?.startDate, now)), .chooseDay)
+        return SwipePlan(left: .complete, work, right: .move(nextDay(from: day, startingAt: booking?.startDate, now)), .delete)
     }
 
     /// One day of a routine or of a repeating task.
@@ -51,7 +45,7 @@ public struct SwipePlan: Equatable, Sendable {
 
     /// An event of this app. There is nothing to complete: it is changed or moved.
     public static func event(_ block: ScheduledWorkBlock, at now: Moment) -> SwipePlan {
-        SwipePlan(left: .edit, .delete, right: .move(dayAfter(block.startDate, now)), .chooseDay)
+        SwipePlan(left: .edit, right: .move(dayAfter(block.startDate, now)), .delete)
     }
 
     /// Today for what is not on today, and tomorrow for what is, or whose time today has passed.
