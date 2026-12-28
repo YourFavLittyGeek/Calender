@@ -17,18 +17,25 @@ struct TaskEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let task: TaskItem
+    /// The booked time that is shown and changed here.
+    let booking: ScheduledWorkBlock?
+    /// Opens with this choice.
+    let opening: PickerKind?
 
     @State private var title: String
     @State private var notes: String
     @State private var categoryID: UUID?
     @State private var projectID: UUID?
     @State private var plannedDay: LocalDay?
+    /// Minutes after midnight.
+    @State private var time: Int?
     @State private var deadline: Deadline?
     @State private var estimate: TimeInterval?
     @State private var priority: Priority
     /// Tags as typed, `+errands +home`. Parsed on save; see `parsedTags`.
     @State private var tagsText: String
     @State private var picker: PickerKind?
+    @State private var hasOpened = false
     @State private var showsRepetition = false
     @State private var newSubtask = ""
     @State private var problem: String?
@@ -36,21 +43,72 @@ struct TaskEditorSheet: View {
     @State private var confirmsDiscard = false
 
     enum PickerKind: String, Identifiable {
-        case area, project, planned, deadline, estimate, priority
+        case area, project, planned, time, deadline, estimate, priority
         var id: Self { self }
     }
 
-    init(task: TaskItem) {
+    init(task: TaskItem, booking: ScheduledWorkBlock?, opening: PickerKind? = nil) {
         self.task = task
+        // A repeating task has its times from its repetition.
+        self.booking = task.schedule == nil ? booking : nil
+        self.opening = opening
         _title = State(initialValue: task.title)
         _notes = State(initialValue: task.notes)
         _categoryID = State(initialValue: task.categoryID)
         _projectID = State(initialValue: task.projectID)
-        _plannedDay = State(initialValue: task.plannedDay)
+        _plannedDay = State(initialValue: Self.day(of: task, self.booking))
+        _time = State(initialValue: Self.time(of: self.booking))
         _deadline = State(initialValue: task.deadline)
         _estimate = State(initialValue: task.estimatedDuration)
         _priority = State(initialValue: task.priority)
         _tagsText = State(initialValue: task.tags.map { "+\($0)" }.joined(separator: " "))
+    }
+
+    /// The day of the booked time counts: that is where the other screens show it.
+    private static func day(of task: TaskItem, _ booking: ScheduledWorkBlock?) -> LocalDay? {
+        booking.map { LocalDay(containing: $0.startDate, in: .current) } ?? task.plannedDay
+    }
+
+    private static func time(of booking: ScheduledWorkBlock?) -> Int? {
+        guard let booking, !booking.isAllDaySpan else { return nil }
+        let start = LocalDateTime(booking.startDate, in: .current)
+        return start.hour * 60 + start.minute
+    }
+
+    private var hasMoved: Bool {
+        plannedDay != Self.day(of: task, booking) || time != Self.time(of: booking)
+    }
+
+    /// When it starts, if it has a time.
+    private var start: Date? {
+        guard let plannedDay, let time else { return nil }
+        return try? LocalDateTime(day: plannedDay, hour: time / 60, minute: time % 60).date(in: .current)
+    }
+
+    private var length: TimeInterval {
+        if estimate != task.estimatedDuration, let estimate { return estimate }
+        return booking?.duration ?? estimate ?? defaultLength
+    }
+
+    private var defaultLength: TimeInterval {
+        let minutes = AppSettings.defaultDurationMinutes
+        return TimeInterval((minutes > 0 ? minutes : 30) * 60)
+    }
+
+    /// Where saving puts the task. Nil if neither its day, its time nor its length has changed.
+    private var placement: TaskPlacement? {
+        guard task.schedule == nil else { return nil }
+        guard hasMoved || (start != nil && estimate != task.estimatedDuration && estimate != nil) else { return nil }
+        guard let plannedDay else { return .nowhere }
+        if let start { return .time(start, length: length) }
+        // All day stays all day.
+        return booking?.isAllDaySpan == true ? .day(plannedDay) : .dayOnly(plannedDay)
+    }
+
+    /// After its deadline, or at the time of something else.
+    private var conflict: String? {
+        guard let plannedDay, !task.isCompleted, hasMoved || deadline != task.deadline else { return nil }
+        return model.conflict(start: start, day: plannedDay, length: length, deadline: deadline, besides: booking?.id)
     }
 
     /// The tags in the field, canonical, or nil if one cannot be a tag.
@@ -71,7 +129,7 @@ struct TaskEditorSheet: View {
     private var hasUnsavedChanges: Bool {
         title != task.title || notes != task.notes
             || categoryID != task.categoryID || projectID != task.projectID
-            || plannedDay != task.plannedDay || deadline != task.deadline
+            || hasMoved || deadline != task.deadline
             || estimate != task.estimatedDuration || priority != task.priority
             || parsedTags != task.tags
             || !newSubtask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -102,6 +160,11 @@ struct TaskEditorSheet: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .task {
+            guard let opening, !hasOpened else { return }
+            hasOpened = true
+            picker = opening
+        }
         .sheet(item: $picker) { kind in
             pickerSheet(kind)
                 .presentationDetents([.medium])
@@ -238,6 +301,25 @@ struct TaskEditorSheet: View {
             identifier: "editor-planned",
             next: { stepPlanned(1) }, previous: { stepPlanned(-1) }
         ) { picker = .planned }
+        if task.schedule == nil {
+            ledgerRow(
+                icon: "clock", label: "Time",
+                value: time.map(Self.timeText) ?? "None",
+                identifier: "editor-time",
+                next: { stepTime(1) }, previous: { stepTime(-1) }
+            ) {
+                setSuggestedTime()
+                picker = .time
+            }
+        }
+        if let conflict {
+            Text(conflict)
+                .font(TypeScale.caption)
+                .foregroundStyle(Color.overdue)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
+                .accessibilityIdentifier("editor-conflict")
+        }
         ledgerRow(
             icon: "flag", label: "Deadline",
             value: deadline?.text ?? "None",
@@ -245,7 +327,7 @@ struct TaskEditorSheet: View {
             next: { stepDeadline(1) }, previous: { stepDeadline(-1) }
         ) { picker = .deadline }
         ledgerRow(
-            icon: "clock", label: "Estimate",
+            icon: "hourglass", label: "Estimate",
             value: estimate.map(durationText) ?? "None",
             identifier: "editor-estimate",
             next: { cycleEstimate(1) }, previous: { cycleEstimate(-1) }
@@ -540,7 +622,8 @@ struct TaskEditorSheet: View {
                 title: title, notes: notes, categoryID: categoryID,
                 projectID: projectID, plannedDay: plannedDay,
                 deadline: deadline, estimatedDuration: estimate,
-                priority: priority, tags: tags
+                priority: priority, tags: tags,
+                placement: placement, bookingID: booking?.id
             ))
             if let failure {
                 problem = failure
@@ -578,10 +661,63 @@ struct TaskEditorSheet: View {
                            current: projectID, by: step)
     }
 
+    private static func timeText(_ minutes: Int) -> String {
+        let day = LocalDay(containing: Date(), in: .current)
+        let date = try? LocalDateTime(day: day, hour: minutes / 60, minute: minutes % 60).date(in: .current)
+        return date?.timeText ?? ""
+    }
+
+    /// A time needs a day. The first one is at nine, or at the next full hour if that has passed.
+    private func setSuggestedTime() {
+        guard time == nil else { return }
+        let day = plannedDay ?? model.todayDay
+        plannedDay = day
+        time = (day.suggestedHour(usual: 9, now: Date(), in: .current) ?? 23) * 60
+    }
+
+    private func stepTime(_ step: Int) {
+        guard let time else {
+            if step > 0 { setSuggestedTime() }
+            return
+        }
+        let next = (time / 15 + step) * 15
+        self.time = next < 0 ? nil : min(next, 23 * 60 + 45)
+    }
+
+    private var timePicker: some View {
+        VStack(spacing: 12) {
+            DatePicker(
+                "Time",
+                selection: Binding(
+                    get: { start ?? Date() },
+                    set: { date in
+                        let chosen = LocalDateTime(date, in: .current)
+                        time = chosen.hour * 60 + chosen.minute
+                    }
+                ),
+                displayedComponents: .hourAndMinute
+            )
+            .datePickerStyle(.wheel)
+            .labelsHidden()
+            Button("No time", role: .destructive) {
+                time = nil
+                picker = nil
+            }
+            .frame(minHeight: 44)
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.xl)
+    }
+
+    private func setDay(_ day: LocalDay?) {
+        plannedDay = day
+        if day == nil { time = nil }
+    }
+
     private func stepPlanned(_ step: Int) {
         if let plannedDay {
             let next = plannedDay.adding(days: step)
-            self.plannedDay = (step < 0 && plannedDay <= model.todayDay) ? nil : next
+            setDay((step < 0 && plannedDay <= model.todayDay) ? nil : next)
         } else if step > 0 {
             plannedDay = model.todayDay
         }
@@ -656,7 +792,9 @@ struct TaskEditorSheet: View {
                         selected: projectID
                     ) { projectID = $0 }
                 case .planned:
-                    dayPicker(day: plannedDay) { plannedDay = $0 }
+                    dayPicker(day: plannedDay) { setDay($0) }
+                case .time:
+                    timePicker
                 case .deadline:
                     deadlinePicker
                 case .estimate:
@@ -1104,6 +1242,8 @@ struct HistorySheet: View {
         case "dependencyAdded": ("Link added", "link", .indigo)
         case "dependencyRemoved": ("Link removed", "link", .secondaryText)
         case "reminderCreated": ("Reminder set", "bell", .orange)
+        case "workBlockMoved": ("Moved", "calendar", .blue)
+        case "workBlockEdited": ("Edited", "calendar", .blue)
         case "workBlockAdded": ("Work block added", "calendar", .blue)
         case "categoryChanged", "projectChanged": ("Changed", "pencil", .indigo)
         case "categoryReordered": ("Areas reordered", "arrow.up.arrow.down", .secondaryText)

@@ -973,18 +973,18 @@ private struct AcknowledgementsView: View {
 /// there is no save step.
 struct SwipeSettingsView: View {
     @AppStorage(SwipeSettings.leftShortKey)
-    private var leftShort = SwipeSettings.defaultLeftShort.rawValue
+    private var leftShort = SwipeSettings.defaultAction.rawValue
     @AppStorage(SwipeSettings.leftLongKey)
-    private var leftLong = SwipeSettings.defaultLeftLong.rawValue
+    private var leftLong = SwipeSettings.defaultAction.rawValue
     @AppStorage(SwipeSettings.rightShortKey)
-    private var rightShort = SwipeSettings.defaultRightShort.rawValue
+    private var rightShort = SwipeSettings.defaultAction.rawValue
     @AppStorage(SwipeSettings.rightLongKey)
-    private var rightLong = SwipeSettings.defaultRightLong.rawValue
+    private var rightLong = SwipeSettings.defaultAction.rawValue
 
     var body: some View {
         PageList {
             Section {
-                Text("Swipe a card in Today and let go: a short swipe does one thing, a longer swipe does another. Nothing is revealed to tap, and letting go early does nothing.")
+                Text("With “What fits”, each card has its own swipes: a task, an event and a repeating item differ, and so do things with and without a day. Left gets it done, right says when. Choose a fixed action here only if you want the same one everywhere it applies.")
                     .font(TypeScale.subhead)
                     .foregroundStyle(Color.secondaryText)
             }
@@ -1011,7 +1011,7 @@ struct SwipeSettingsView: View {
             }
                 .frame(minHeight: 44)
             } footer: {
-                Text("A short swipe is about a quarter of the card's width; keep going for the long swipe, and the card shows which action will run — a quick flick counts too, and flicking back cancels. An action that does not apply to a card (Archive on an open task, Focus on a completed one) does nothing on that card; deleting a repeating occurrence skips it instead of deleting the series. Everything a card can do, including Archive and Reschedule…, is always in its long-press menu. Events and work blocks do not swipe. Delete always goes to Trash, and swipe actions offer Undo for a few seconds.")
+                Text("A short swipe is about a quarter of the card's width; keep going for the long swipe, and the card shows which action will run — a quick flick counts too, and flicking back cancels. Where a fixed action does not apply, the card uses its own. Everything a card can do is also in its long-press menu. Events from other calendars do not swipe. Delete always goes to Trash, and swipe actions offer Undo for a few seconds.")
             }
         }
         .settingsPaperList()
@@ -1035,8 +1035,8 @@ struct SwipeSettingsView: View {
             Text(direction.title)
         } footer: {
             Text(direction == .left
-                ? "The working direction: a quick swipe completes, pushing further starts Focus."
-                : "A quick swipe pushes the task to tomorrow; only a deliberate long swipe deletes.")
+                ? "Short: complete a task, reopen a finished one, edit an event. Long: start Focus, or delete an event."
+                : "Short: to today, or from today to tomorrow; an event goes to its next day. Long: choose a day, choose a project for a task that has nothing yet, skip one repetition, or delete what is finished.")
         }
     }
 
@@ -1077,9 +1077,9 @@ struct SwipeSettingsView: View {
     }
 
     private func reset() {
-        leftShort = SwipeSettings.defaultLeftShort.rawValue
-        leftLong = SwipeSettings.defaultLeftLong.rawValue
-        rightShort = SwipeSettings.defaultRightShort.rawValue
-        rightLong = SwipeSettings.defaultRightLong.rawValue
+        leftShort = SwipeSettings.defaultAction.rawValue
+        leftLong = SwipeSettings.defaultAction.rawValue
+        rightShort = SwipeSettings.defaultAction.rawValue
+        rightLong = SwipeSettings.defaultAction.rawValue
     }
 }

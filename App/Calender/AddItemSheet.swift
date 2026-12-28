@@ -55,6 +55,8 @@ struct AddItemSheet: View {
     private static var problemRed: Color { Look.isGlow ? Color.overdue : paperRed }
     private static var text: Font { Look.isGlow ? TypeScale.body : .system(size: 17) }
 
+    /// The event that is changed here; nil for something new.
+    private let editing: ScheduledWorkBlock?
     @State private var kind: Kind
     @State private var title = ""
     @State private var notes = ""
@@ -87,6 +89,7 @@ struct AddItemSheet: View {
     ///     the task's date and the event's starts/ends land here.
     ///   - startsAsEvent: Opens on Event instead of Task.
     init(projectID: UUID? = nil, initialDay: LocalDay? = nil, startsAsEvent: Bool = false) {
+        editing = nil
         _kind = State(initialValue: startsAsEvent ? .event : .task)
         _panel = State(initialValue: startsAsEvent ? nil : .date)
         let base = (initialDay
@@ -100,6 +103,25 @@ struct AddItemSheet: View {
         let start = Self.suggested(10, on: base) ?? Self.at(hour: 23, on: base)
         _eventStart = State(initialValue: start)
         _eventEnd = State(initialValue: start.addingTimeInterval(3600))
+    }
+
+    /// Opens an event of this app to change it.
+    init(editing block: ScheduledWorkBlock) {
+        editing = block
+        let isAllDay = block.isAllDaySpan
+        // The last day itself, not the midnight after it.
+        let end = isAllDay
+            ? LocalDay(containing: block.endDate, in: .current).adding(days: -1).start(in: .current) : block.endDate
+        _kind = State(initialValue: .event)
+        _panel = State(initialValue: nil)
+        _title = State(initialValue: block.title)
+        _selectedProjectID = State(initialValue: block.projectID)
+        _day = State(initialValue: block.startDate)
+        _time = State(initialValue: block.startDate)
+        _timeOn = State(initialValue: false)
+        _eventStart = State(initialValue: isAllDay ? Self.at(hour: 10, on: block.startDate) : block.startDate)
+        _eventEnd = State(initialValue: isAllDay ? Self.at(hour: 11, on: end) : end)
+        _allDay = State(initialValue: isAllDay)
     }
 
     /// The usual hour on this day, or the next full hour if today is
@@ -118,6 +140,11 @@ struct AddItemSheet: View {
 
     /// Something typed that closing would lose.
     private var hasUnsavedText: Bool {
+        if let editing { return title != editing.title || !tags.isEmpty }
+        return hasNewText
+    }
+
+    private var hasNewText: Bool {
         savedTaskID == nil && (!tags.isEmpty || [title, notes, tagText].contains {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         })
@@ -167,7 +194,7 @@ struct AddItemSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 titleField
-                notesField
+                if editing == nil { notesField }
                 projectGroup
                 if kind == .task {
                     if Look.isGlow {
@@ -184,7 +211,7 @@ struct AddItemSheet: View {
                     eventWhenGroup
                         .padding(.top, 10)
                 }
-                repeatGroup
+                if editing == nil { repeatGroup }
                 if let saveProblem {
                     Label(saveProblem, systemImage: "exclamationmark.triangle")
                         .font(TypeScale.subhead)
@@ -199,7 +226,7 @@ struct AddItemSheet: View {
         .scrollIndicators(.hidden)
         .background(PageBackground())
         .liveTheme()
-        .onAppear { titleFocused = true }
+        .onAppear { titleFocused = editing == nil }
         .onChange(of: kind) { _, newKind in
             panel = newKind == .task ? .date : nil
             if newKind == .event {
@@ -215,7 +242,9 @@ struct AddItemSheet: View {
                 time = after
             }
         }
-        .onChange(of: eventStart) { _, start in
+        .onChange(of: eventStart) { old, start in
+            // An event that exists keeps its length.
+            if editing != nil { eventEnd += start.timeIntervalSince(old) }
             if !allDay, eventEnd <= start {
                 eventEnd = start.addingTimeInterval(3600)
             }
@@ -249,7 +278,13 @@ struct AddItemSheet: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("add-item-close")
 
-            if Look.isGlow {
+            if editing != nil {
+                Text("Event")
+                    .font(TypeScale.bodyMedium)
+                    .foregroundStyle(Color.ink)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .accessibilityAddTraits(.isHeader)
+            } else if Look.isGlow {
                 GlowSegments(options: Kind.allCases.map { ($0.rawValue, $0) }, selection: $kind)
             } else {
                 Picker("Kind", selection: $kind) {
@@ -276,7 +311,7 @@ struct AddItemSheet: View {
             .buttonStyle(.plain)
             .disabled(!canSave)
             .accessibilityLabel(
-                savedTaskID == nil
+                editing != nil ? "Save event" : savedTaskID == nil
                     ? "Add \(kind.rawValue.lowercased())" : "Done"
             )
             .accessibilityIdentifier("add-item-save")
@@ -910,6 +945,14 @@ struct AddItemSheet: View {
         } else {
             start = eventStart
             end = eventEnd
+        }
+        if let editing {
+            if await model.updateEvent(
+                editing, title: cleanTitle, projectID: selectedProjectID, start: start, end: end
+            ) {
+                dismiss()
+            }
+            return
         }
         if await model.addEvent(
             title: cleanTitle, projectID: selectedProjectID,

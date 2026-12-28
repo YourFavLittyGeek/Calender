@@ -364,7 +364,7 @@ struct AskRoom: View {
         .sheet(item: $opened) { opened in
             switch opened {
             case .task(let task):
-                TaskEditorSheet(task: task)
+                TaskEditorSheet(task: task, booking: model.taskRow(task.id).flatMap(model.booking))
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             case .day(let day):

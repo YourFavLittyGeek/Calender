@@ -410,8 +410,7 @@ struct TodayRoom: View {
     }
 
     /// The first card a swipe can act on, in reading order, for the
-    /// one-time peek. Events and work blocks do not swipe, so they are
-    /// skipped; completed tasks are not peeked at.
+    /// one-time peek. Events and completed tasks are skipped.
     private func firstSwipeableKey(
         overdue: [Today.Overdue], schedule: [Today.Entry], toDo: [TaskRow],
         tomorrow: [Today.Entry], comingUp: [TaskRow]
@@ -434,10 +433,11 @@ struct TodayRoom: View {
     }
 
     private func entryKey(_ entry: Today.Entry) -> String? {
-        if case .occurrence(let row) = entry {
-            return CalendarOccurrence(row).id
+        switch entry {
+        case .occurrence(let row): CalendarOccurrence(row).id
+        case .block(let block, false) where block.taskID != nil: "block-\(block.id.uuidString)"
+        default: nil
         }
-        return nil
     }
 
     private func peekActive(for key: String?, peekKey: String?) -> Bool {

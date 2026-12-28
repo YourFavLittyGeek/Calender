@@ -420,21 +420,45 @@ struct DaySheet: View {
     }
 }
 
-/// An event created in Calender (a manual work block), as a
-/// card with the swipe actions that honestly apply to it:
-/// right short moves it to tomorrow, right long sends it to
-/// Trash (both with Undo). Complete/Focus do not apply to an
-/// event, so those slots are inert on this card. External
-/// events never get this card — they are read-only.
+/// An event created in Calender (a manual work block). A tap opens it, and
+/// the swipes are its own: there is nothing to complete about an event.
+/// External events never get this card; they are read-only.
 struct EventBlockCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.isRowInCard) private var isRowInCard
     let block: ScheduledWorkBlock
+    @State private var showsEditor = false
+    @State private var showsReschedule = false
+    /// Chosen in the sheet, and used once it has closed, so that a problem can appear.
+    @State private var pickedDay: LocalDay?
+
+    private var plan: SwipePlan { .event(block, at: model.now) }
 
     var body: some View {
+        card
+            .sheet(isPresented: $showsEditor) {
+                AddItemSheet(editing: block)
+                    .environment(\.isRowInCard, false)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showsReschedule, onDismiss: {
+                guard let day = pickedDay else { return }
+                pickedDay = nil
+                Task { await model.moveEvent(block, to: day) }
+            }) {
+                RescheduleSheet(title: block.title, initialDay: model.todayDay.adding(days: 1)) { pickedDay = $0 }
+                    .environment(\.isRowInCard, false)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+    }
+
+    private var card: some View {
         TodaySwipeCard(
+            plan: plan,
             resolve: resolve,
-            menuKinds: [.rescheduleTomorrow, .delete]
+            menuKinds: [.edit, .moveDay, .rescheduleTomorrow, .reschedulePicker, .delete]
         ) {
             HStack(spacing: 12) {
                 Image(systemName: "calendar")
@@ -468,6 +492,8 @@ struct EventBlockCard: View {
             .padding(.horizontal, isRowInCard ? 0 : Spacing.cardPadding)
             .padding(.vertical, Spacing.m)
             .cardSurface(radius: Radius.card)
+            .contentShape(Rectangle())
+            .onTapGesture { showsEditor = true }
             // Combine inside the swipe card, so its VoiceOver
             // actions (tomorrow / delete) stay attached outside.
             .accessibilityElement(children: .combine)
@@ -487,15 +513,48 @@ struct EventBlockCard: View {
         _ kind: SwipeActionKind
     ) -> ResolvedSwipeAction? {
         switch kind {
+        case .moveDay:
+            plan.day.map { day in
+                let words = SwipeDayWords(day, today: model.todayDay)
+                return ResolvedSwipeAction(
+                    kind: kind, dedupeKey: words.dedupeKey,
+                    title: "Move to \(words.name)", shortTitle: words.name,
+                    accessibilityTitle: "Move \(block.title) to \(words.name)",
+                    symbol: words.symbol, swipeSymbol: words.symbol,
+                    tint: kind.tint, isDestructive: false
+                ) {
+                    Task { await model.moveEvent(block, to: day) }
+                }
+            }
+        case .edit:
+            ResolvedSwipeAction(
+                kind: kind, dedupeKey: "event-edit",
+                title: "Edit…", shortTitle: "Edit",
+                accessibilityTitle: "Edit \(block.title)",
+                symbol: kind.symbol, swipeSymbol: kind.swipeSymbol,
+                tint: kind.tint, isDestructive: false
+            ) {
+                showsEditor = true
+            }
+        case .reschedulePicker:
+            ResolvedSwipeAction(
+                kind: kind, dedupeKey: "event-day",
+                title: "Move…", shortTitle: "Move",
+                accessibilityTitle: "Move \(block.title) to a chosen day",
+                symbol: kind.symbol, swipeSymbol: kind.swipeSymbol,
+                tint: kind.tint, isDestructive: false
+            ) {
+                showsReschedule = true
+            }
         case .rescheduleTomorrow where !model.isTomorrow(block):
             ResolvedSwipeAction(
-                kind: kind, dedupeKey: "event-tomorrow",
+                kind: kind, dedupeKey: kind.rawValue,
                 title: "Move to Tomorrow", shortTitle: "Tomorrow",
                 accessibilityTitle: "Move \(block.title) to tomorrow",
                 symbol: kind.symbol, swipeSymbol: kind.swipeSymbol,
                 tint: kind.tint, isDestructive: false
             ) {
-                Task { await model.moveEventToTomorrow(block) }
+                Task { await model.moveEvent(block, to: model.todayDay.adding(days: 1)) }
             }
         case .delete:
             ResolvedSwipeAction(
